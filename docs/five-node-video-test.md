@@ -394,3 +394,13 @@ The [completion-validation follow-up](completion-validation-review-2026-10-30.md
 requires every completed output to match its retained receipt records on EOF
 and completion replay. Keep receipts after publication; readable output alone
 does not establish completion.
+
+### Plain delivery interoperability test
+
+For the mixed Rust-to-C lab test, set `BPNODE_DEMO_PLAIN_SINK=1` on node
+5 and use a trusted loopback contact. The plain sink profile accepts a
+two-block bundle to `ipn:50.1` with a checksummed primary, an optional
+payload CRC, and a video record matching the run session. The default
+video sink requires BPSec protection. The Rust repository's
+`examples/check_plain_delivery.py --reverse` test checks the resulting
+application receipt byte for byte.
