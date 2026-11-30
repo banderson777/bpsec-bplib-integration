@@ -21,6 +21,10 @@ int BPLib_BSL_SecurityInit(const uint8_t key[32]);
  * A NULL integrity key selects the legacy single-BCB policy. */
 int BPLib_BSL_SecurityInitWithIntegrity(const uint8_t key[32], const uint8_t integrity_key[64]);
 
+/** Initialize the lab keys and bind protected application data to ipn:allocator.50.1.
+ * Source and security-source identities remain in allocator zero. */
+int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t integrity_key[64], uint32_t allocator);
+
 /** Release the library and its key store. Safe to call when uninitialized. */
 void BPLib_BSL_SecurityClose(void);
 

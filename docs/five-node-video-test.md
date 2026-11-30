@@ -397,6 +397,19 @@ does not establish completion.
 
 ### Plain delivery interoperability test
 
+For protected video data, set `BPNODE_DEMO_PROTECTED_DEST_ALLOCATOR=7`
+on the C source, relays, and sink to address service 1 on node 50 in allocator
+7. The default is zero. This setting selects the channel destination, enables
+the downstream route, and binds the endpoint security policy to that destination.
+The security source remains `ipn:10.0`.
+
+To route plain application data to `ipn:7.50.1`, set
+`BPNODE_DEMO_PLAIN_DEST_ALLOCATOR=7` on C relay 4 and C sink 5, and enable
+`BPNODE_DEMO_PLAIN_SINK=1` on node 5. The allocator accepts decimal values
+from 0 (default) to 4294967295. The relay adds a route for service 1 and
+the plain sink checks the complete destination before writing a receipt.
+TCPCL contacts and the protected video profile use the existing lab identities.
+
 For the mixed Rust-to-C lab test, set `BPNODE_DEMO_PLAIN_SINK=1` on node
 5 and use a trusted loopback contact. The plain sink profile accepts a
 two-block bundle to `ipn:50.1` with a checksummed primary, an optional
@@ -418,3 +431,8 @@ custody acceptance independently of TCPCL acknowledgments.
 Run that harness with `--rust-relay --restart-relay --keep-upstream-running`
 to restart only Rust node 3 while C node 2 stays up. The verified case
 recovered all six bundles and reproduced the source video byte for byte.
+
+The mixed plain-delivery harness also accepts `--explicit-ipn` to send
+three-element default-allocator EIDs in the primary block. Both C and
+Rust normalize these wire EIDs to the same packed identity for the lab
+route. The fixture verifies the application bytes in each direction.

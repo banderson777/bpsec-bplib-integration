@@ -16,6 +16,7 @@
 static BSL_LibCtx_t library;
 static bool initialized;
 static bool integrity_enabled;
+static uint32_t destination_allocator;
 static bool creating_bib_bcb;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static const char key_name[] = "five-node-video";
@@ -28,12 +29,12 @@ static int security_source(void *unused, BSL_HostEID_t *eid)
     return mock_bpa_eid_from_text(eid, "ipn:10.0", NULL);
 }
 
-/** Match the decoded endpoint against a zero-authority IPN node and service pair. */
-static bool ipn(const BSL_HostEID_t *eid, uint64_t node, uint64_t service)
+/** Match the decoded endpoint against an allocator, node, and service tuple. */
+static bool ipn(const BSL_HostEID_t *eid, uint32_t allocator, uint64_t node, uint64_t service)
 {
     const bsl_mock_eid_t *value = eid->handle;
     return value && value->scheme == BSL_MOCK_EID_IPN &&
-        value->ssp.as_ipn.auth_num == 0 && value->ssp.as_ipn.node_num == node &&
+        value->ssp.as_ipn.auth_num == allocator && value->ssp.as_ipn.node_num == node &&
         value->ssp.as_ipn.svc_num == service;
 }
 
@@ -86,6 +87,11 @@ int BPLib_BSL_SecurityInit(const uint8_t key[32])
 
 int BPLib_BSL_SecurityInitWithIntegrity(const uint8_t key[32], const uint8_t integrity_key[64])
 {
+    return BPLib_BSL_SecurityInitForAllocator(key, integrity_key, 0);
+}
+
+int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t integrity_key[64], uint32_t allocator)
+{
     if (!key || initialized) return -1;
     BSL_HostDescriptors_t descriptors = MockBPA_Agent_Descriptors(NULL);
     descriptors.get_sec_src_eid_fn = security_source;
@@ -106,6 +112,7 @@ int BPLib_BSL_SecurityInitWithIntegrity(const uint8_t key[32], const uint8_t int
         if (result) { int cleanup = BSL_API_DeinitLib(&library); (void)cleanup; }
     }
     if (result) { MockBPA_KeyStore_Deinit(); BSL_HostDescriptors_Clear(); return -1; }
+    destination_allocator = allocator;
     integrity_enabled = integrity_key != NULL;
     initialized = true;
     return 0;
@@ -142,7 +149,7 @@ static bool accept_bcb(const MockBPA_CanonicalBlock_t *block, uint64_t *number, 
     BSL_Data_t nonce = BSL_DATA_INIT_NULL;
     bool valid = !BSL_CBOR_Decode(&data, (BSL_CBOR_Decode_f)BSL_AbsSecBlock_Decode, &asb);
     valid = valid && asb.sec_context_id == RFC9173_CONTEXTID_BCB_AES_GCM &&
-        ipn(&asb.source_eid, 10, 0) && BSL_AbsSecBlock_TargetList_size(asb.target_results) == 1 &&
+        ipn(&asb.source_eid, 0, 10, 0) && BSL_AbsSecBlock_TargetList_size(asb.target_results) == 1 &&
         parameter(&asb, RFC9173_BCB_SECPARAM_AESVARIANT, RFC9173_BCB_AES_VARIANT_A256GCM) &&
         parameter(&asb, RFC9173_BCB_SECPARAM_AADSCOPE, 7);
     if (valid)
@@ -171,7 +178,7 @@ static bool accept_bib(const MockBPA_CanonicalBlock_t *block)
     BSL_Data_t data = BSL_DATA_INIT_VIEW(block->btsd, block->btsd_len);
     bool valid = !BSL_CBOR_Decode(&data, (BSL_CBOR_Decode_f)BSL_AbsSecBlock_Decode, &asb);
     valid = valid && asb.sec_context_id == RFC9173_CONTEXTID_BIB_HMAC_SHA2 &&
-        ipn(&asb.source_eid, 10, 0) && BSL_AbsSecBlock_TargetList_size(asb.target_results) == 1 &&
+        ipn(&asb.source_eid, 0, 10, 0) && BSL_AbsSecBlock_TargetList_size(asb.target_results) == 1 &&
         parameter(&asb, RFC9173_BIB_PARAMID_SHA_VARIANT, RFC9173_BIB_SHA_HMAC512) &&
         parameter(&asb, RFC9173_BIB_PARAMID_INTEG_SCOPE_FLAG, 7) &&
         !BSLB_VariantPtrMap_cget(asb.params, RFC9173_BIB_PARAMID_WRAPPED_KEY);
@@ -314,8 +321,8 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
     mock_bpa_ctr_init(&container);
     if (BSL_Data_CopyFrom(&container.encoded, input_size, input) || mock_bpa_ctr_decode(&container)) goto done;
     MockBPA_Bundle_t *bundle = container.bundle;
-    if (!ipn(&bundle->primary_block.src_node_id, 10, 1) ||
-        !ipn(&bundle->primary_block.dest_eid, 50, 1) || bundle->primary_block.flags & 3) goto done;
+    if (!ipn(&bundle->primary_block.src_node_id, 0, 10, 1) ||
+        !ipn(&bundle->primary_block.dest_eid, destination_allocator, 50, 1) || bundle->primary_block.flags & 3) goto done;
     uint64_t next_number = 2, bib_number = 0;
     uint64_t bcb_numbers[2], bcb_targets[2];
     uint8_t nonces[2][12];
