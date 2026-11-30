@@ -404,3 +404,17 @@ payload CRC, and a video record matching the run session. The default
 video sink requires BPSec protection. The Rust repository's
 `examples/check_plain_delivery.py --reverse` test checks the resulting
 application receipt byte for byte.
+
+### Combined protection across C and Rust
+
+For mixed native runs, use the Rust repository's
+`examples/check_c_source_combined.py` harness and its README instructions.
+It stages the run's BIB key for the C video source and configures the
+Rust video sink with the matching BIB and BCB keys. Intermediate relays
+forward the protected bytes without either endpoint key. The harness
+checks reconstructed video bytes and, in restart scenarios, downstream
+custody acceptance independently of TCPCL acknowledgments.
+
+Run that harness with `--rust-relay --restart-relay --keep-upstream-running`
+to restart only Rust node 3 while C node 2 stays up. The verified case
+recovered all six bundles and reproduced the source video byte for byte.
