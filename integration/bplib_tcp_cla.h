@@ -32,6 +32,9 @@ typedef enum
  */
 typedef struct
 {
+    /** Optional synchronous admission callback invoked before the final TCPCL ACK.
+     * Configure before starting the contact. It must not reenter this transport. */
+    BPLib_Status_t (*BeforeAcknowledge)(void *data, size_t size);
     intptr_t ListenFd;
     intptr_t SocketFd;
     size_t   MaxBundleSize;

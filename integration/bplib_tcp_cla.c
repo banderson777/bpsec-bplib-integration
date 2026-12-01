@@ -334,6 +334,11 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
     cla->RxSize += (size_t)len;
     if (flags & END_FLAG)
     {
+        if (cla->BeforeAcknowledge != NULL)
+        {
+            status = cla->BeforeAcknowledge(cla->RxData, cla->RxSize);
+            if (status != BPLIB_SUCCESS) return status;
+        }
         BPLib_TCPCLA_Pending_t *pending = malloc(sizeof(*pending));
         if (!pending) return BPLIB_NO_STOR_ERR;
         pending->data = cla->RxData;
