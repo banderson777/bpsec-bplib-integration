@@ -134,6 +134,12 @@ BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *Cla, void *Bundle,
                                     size_t BufferSize, size_t *Size,
                                     uint32_t TimeoutMs);
 
+/** Receive with the normal frame deadline once data is available. Return an
+ * idle timeout immediately when the socket has no data or the dispatcher is busy.
+ */
+BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *Cla, void *Bundle,
+                                       size_t BufferSize, size_t *Size, uint32_t TimeoutMs);
+
 /** Dequeue and send one bundle for ContactId. Allocates/frees a MaxBundleSize
  * buffer. Queue wait and send each get TimeoutMs; no automatic retry/requeue.
  * Propagates queue/send status; NO_STOR_ERR indicates buffer allocation failure.

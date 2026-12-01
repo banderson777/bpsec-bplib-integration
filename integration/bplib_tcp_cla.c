@@ -717,13 +717,34 @@ BPLib_Status_t BPLib_TCPCLA_Send(BPLib_TCPCLA_t *cla, const void *bundle,
 
 /** Try the dispatcher lock and receive one encoded bundle into caller storage; report zero
  * bytes on failure. */
-BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *bundle,
-                                    size_t buffer_size, size_t *size, uint32_t timeout_ms)
+static BPLib_Status_t receive_bundle(BPLib_TCPCLA_t *cla, void *bundle,
+                                     size_t buffer_size, size_t *size, uint32_t timeout_ms,
+                                     bool wait_when_idle)
 {
     if (cla == NULL || bundle == NULL || size == NULL) return BPLIB_NULL_PTR_ERROR;
     *size = 0;
     if (!try_lock(cla)) return BPLIB_CLA_TIMEOUT;
     if (cla->SocketFd == BPLIB_INVALID_SOCKET) { unlock(cla); return BPLIB_APP_STATE_ERR; }
+    if (!wait_when_idle && cla->PendingHead == NULL)
+    {
+        struct pollfd pfd = {.fd = (bplib_socket_t)cla->SocketFd, .events = POLLIN};
+#ifdef _WIN32
+        int ready = WSAPoll(&pfd, 1, 0);
+#else
+        int ready = poll(&pfd, 1, 0);
+#endif
+        if (ready == 0 || (ready < 0 && bplib_socket_interrupted(bplib_socket_last_error())))
+        {
+            unlock(cla);
+            return BPLIB_CLA_TIMEOUT;
+        }
+        if (ready < 0)
+        {
+            close_unlocked(cla);
+            unlock(cla);
+            return BPLIB_OS_ERROR;
+        }
+    }
     begin_io(cla, timeout_ms);
     BPLib_Status_t status = cla->Protocol == BPLib_TCPCLA_TCPCLV4 ?
         receive_v4(cla, bundle, buffer_size, size, timeout_ms) :
@@ -731,4 +752,16 @@ BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *bundle,
     status = finish_io(cla, status);
     unlock(cla);
     return status;
+}
+
+BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *bundle,
+                                    size_t buffer_size, size_t *size, uint32_t timeout_ms)
+{
+    return receive_bundle(cla, bundle, buffer_size, size, timeout_ms, true);
+}
+
+BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *cla, void *bundle,
+                                       size_t buffer_size, size_t *size, uint32_t timeout_ms)
+{
+    return receive_bundle(cla, bundle, buffer_size, size, timeout_ms, false);
 }

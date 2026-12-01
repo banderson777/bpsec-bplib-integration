@@ -98,10 +98,15 @@ static void timeouts(void)
     BPLib_TCPCLA_t a, b;
     char out[64]; size_t n;
     pair(&a, &b, false);
+    assert(BPLib_TCPCLA_TryReceive(&b, out, sizeof(out), &n, 0) == BPLIB_CLA_TIMEOUT);
+    assert(n == 0 && b.SocketFd != BPLIB_INVALID_SOCKET);
+    assert(BPLib_TCPCLA_Send(&a, "AB", 2, 100) == BPLIB_SUCCESS);
+    assert(BPLib_TCPCLA_TryReceive(&b, out, sizeof(out), &n, 100) == BPLIB_SUCCESS);
+    assert(n == 2 && memcmp(out, "AB", n) == 0);
     assert(BPLib_TCPCLA_Receive(&b, out, sizeof(out), &n, 10) == BPLIB_CLA_TIMEOUT);
     assert(b.SocketFd != BPLIB_INVALID_SOCKET);
     raw(&a, "\0\0", 2);
-    assert(BPLib_TCPCLA_Receive(&b, out, sizeof(out), &n, 10) == BPLIB_CLA_TIMEOUT);
+    assert(BPLib_TCPCLA_TryReceive(&b, out, sizeof(out), &n, 10) == BPLIB_CLA_TIMEOUT);
     assert(b.SocketFd == BPLIB_INVALID_SOCKET);
     assert(BPLib_TCPCLA_Receive(&b, out, sizeof(out), &n, 10) == BPLIB_APP_STATE_ERR);
     BPLib_TCPCLA_Destroy(&a); BPLib_TCPCLA_Destroy(&b);
@@ -151,7 +156,7 @@ static void *worker(void *arg)
     {
         for (unsigned i = 0; i < 4000; ++i)
         {
-            w->status = BPLib_TCPCLA_Receive(w->cla, w->data, sizeof(w->data), &n, 0);
+            w->status = BPLib_TCPCLA_TryReceive(w->cla, w->data, sizeof(w->data), &n, 0);
             if (w->status != BPLIB_CLA_TIMEOUT) break;
             struct timespec pause = {0, 1000000}; nanosleep(&pause, NULL);
         }
@@ -166,6 +171,10 @@ static void concurrent(void)
     for (unsigned run = 0; run < 50; ++run)
     {
         BPLib_TCPCLA_t a, b; pair(&a, &b, true);
+        char scratch[8];
+        size_t received;
+        assert(BPLib_TCPCLA_TryReceive(&a, scratch, sizeof(scratch), &received, 0) == BPLIB_CLA_TIMEOUT);
+        assert(received == 0 && a.SessionReady);
         Worker workers[4] = {{.cla=&a,.sending=true}, {.cla=&b,.sending=true},
                              {.cla=&a}, {.cla=&b}};
         pthread_t threads[4];
@@ -176,9 +185,7 @@ static void concurrent(void)
         assert(pthread_create(&threads[0], NULL, worker, &workers[0]) == 0);
         struct pollfd peer = {.fd = b.SocketFd, .events = POLLIN};
         assert(poll(&peer, 1, -1) == 1 && (peer.revents & POLLIN));
-        size_t received;
-        char scratch[8];
-        assert(BPLib_TCPCLA_Receive(&a, scratch, sizeof(scratch), &received, 0) == BPLIB_CLA_TIMEOUT);
+        assert(BPLib_TCPCLA_TryReceive(&a, scratch, sizeof(scratch), &received, 0) == BPLIB_CLA_TIMEOUT);
         for (unsigned i = 1; i < 4; ++i) assert(pthread_create(&threads[i], NULL, worker, &workers[i]) == 0);
         for (unsigned i = 0; i < 4; ++i)
         { assert(pthread_join(threads[i], NULL) == 0); assert(workers[i].status == BPLIB_SUCCESS); }

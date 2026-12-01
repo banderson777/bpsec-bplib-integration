@@ -141,6 +141,8 @@ flow is intended when you want to observe each node in its own terminal window.
 
 - [Code guide](docs/code-guide.md): architecture, source inventory, ownership,
   failure behavior, demo formats, and documentation maintenance.
+- [Node performance](docs/node-performance.md) covers stage timing, bundle
+  residence, and the five-node receive comparison.
 - [Build and validation](docs/build-and-test.md): dependency setup, CMake options,
   test coverage, and troubleshooting.
 - [Integration guide](integration/README.md): TCP contacts and the optional video sink.
