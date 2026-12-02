@@ -231,10 +231,12 @@ static void constructed(void)
 }
 static BPLib_CT_OpenCcs_t sent_ccs[128];
 static size_t sent_count;
+static bool reject_ccs;
 /** Capture serialized outgoing custody collections for sender assertions. */
-void BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t *inst, BPLib_CT_OpenCcs_t *open)
+BPLib_Status_t BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t *inst, BPLib_CT_OpenCcs_t *open)
 {
     (void)inst;
+    if (reject_ccs) return BPLIB_CT_CUSTODY_REFUSED_ERR;
     assert(sent_count<128 && open->InProgress && open->Size>=BPLIB_MINIMUM_ENCODED_CCS_LEN);
     BPLib_CT_DeserializedCcs_t body={0};
     for (size_t i=0;i<BPLIB_CT_MAX_SEQ_COLLECTIONS;++i)
@@ -260,6 +262,7 @@ void BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t *inst, BPLib_CT_OpenCcs_t *
         assert(span<=BPLIB_CT_MAX_CCS_SEQUENCE_SPAN && span-1<=UINT64_MAX-parsed[i].FirstSeqNum);
     }
     sent_ccs[sent_count++]=*open;
+    return BPLIB_SUCCESS;
 }
 /** Return the fixed remote endpoint for outgoing CCS fixtures. */
 static BPLib_EID_t sender_peer(void)
@@ -339,7 +342,12 @@ static void ccs_sender(void)
     assert(sender_contains(1,7,1) && sender_contains(2,7,1));
     sender_reset();
     for (uint64_t id=1;id<=BPLIB_CT_MAX_OPEN_CCS;++id) sender_add(1,id,-1);
-    BPLib_EID_t peer=sender_peer(); slot=BPLib_CT_GetOpenCcsIdx(&instance,&peer,999);
+    BPLib_EID_t peer=sender_peer();
+    reject_ccs=true;
+    assert(BPLib_CT_GetOpenCcsIdx(&instance,&peer,999)==BPLIB_CT_MAX_OPEN_CCS);
+    assert(sent_count==0);
+    reject_ccs=false;
+    slot=BPLib_CT_GetOpenCcsIdx(&instance,&peer,999);
     assert(sent_count==1 && instance.Ct.OpenCcss[slot].BundleSeqCollections[0].SeqId==999);
     sender_add(2,999,-1);
     assert(BPLib_CT_GetOpenCcsIdx(&instance,&peer,999)==slot && sent_count==1);
