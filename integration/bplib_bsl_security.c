@@ -1,3 +1,4 @@
+#include <bsl/dynamic/BundleRefState.h>
 #include "bplib_bsl_security.h"
 #include <bsl/BPSecLib_Private.h>
 #include <bsl/dynamic/PublicInterfaceImpl.h>
@@ -44,27 +45,8 @@ static int create_security_block(BSL_BundleRef_t *ref, uint64_t type, uint64_t *
     int status = MockBPA_CreateBlock(ref, type, number);
     if (!status && creating_bib_bcb && type == BSL_SECBLOCKTYPE_BCB)
     {
-        MockBPA_Bundle_t *bundle = ref->data;
+        MockBPA_Bundle_t *bundle = ref->handle;
         (*MockBPA_BlockByNum_get(bundle->blocks_num, *number))->flags = 0;
-    }
-    return status;
-}
-
-/** Refresh the number index because the mock list can move surviving entries. */
-static int remove_security_block(BSL_BundleRef_t *ref, uint64_t number)
-{
-    int status = MockBPA_RemoveBlock(ref, number);
-    if (!status)
-    {
-        MockBPA_Bundle_t *bundle = ref->data;
-        MockBPA_BlockByNum_reset(bundle->blocks_num);
-        MockBPA_BlockList_it_t iterator;
-        for (MockBPA_BlockList_it(iterator, bundle->blocks); !MockBPA_BlockList_end_p(iterator);
-             MockBPA_BlockList_next(iterator))
-        {
-            MockBPA_CanonicalBlock_t *block = MockBPA_BlockList_ref(iterator);
-            MockBPA_BlockByNum_set_at(bundle->blocks_num, block->blk_num, block);
-        }
     }
     return status;
 }
@@ -96,7 +78,7 @@ int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t inte
     BSL_HostDescriptors_t descriptors = MockBPA_Agent_Descriptors(NULL);
     descriptors.get_sec_src_eid_fn = security_source;
     descriptors.block_create_fn = create_security_block;
-    descriptors.block_remove_fn = remove_security_block;
+    descriptors.block_remove_fn = MockBPA_RemoveBlock;
     if (BSL_HostDescriptors_Set(descriptors)) return -1;
     MockBPA_KeyStore_Init();
     int result = load_key(key, 32, key_name);
@@ -204,7 +186,7 @@ static bool apply_security(mock_bpa_ctr_t *container, bool protect, bool integri
     BSL_SecOper_Populate(&operation,
         integrity ? RFC9173_CONTEXTID_BIB_HMAC_SHA2 : RFC9173_CONTEXTID_BCB_AES_GCM,
         target, security, integrity ? BSL_SECBLOCKTYPE_BIB : BSL_SECBLOCKTYPE_BCB,
-        protect ? BSL_SECROLE_SOURCE : BSL_SECROLE_ACCEPTOR, BSL_POLICYACTION_DROP_BUNDLE);
+        protect ? BSL_SECROLE_SOURCE : BSL_SECROLE_ACCEPTOR, BSL_POLICYACTION_DROP_BUNDLE, 0);
     if (integrity)
     {
         BSL_Variant_SetTextstr(BSL_SecOper_AddOption(&operation, BSLX_BIB_OPT_KEY_ID), integrity_name);
@@ -256,7 +238,7 @@ static int audit_source_iv(const MockBPA_Bundle_t *bundle)
     MockBPA_BlockList_it_t iterator;
     for (MockBPA_BlockList_it(iterator, bundle->blocks); !MockBPA_BlockList_end_p(iterator); MockBPA_BlockList_next(iterator))
     {
-        const MockBPA_CanonicalBlock_t *block = MockBPA_BlockList_ref(iterator);
+        const MockBPA_CanonicalBlock_t *block = MockBPA_CanonicalBlockPtr_ref(*MockBPA_BlockList_ref(iterator));
         if (block->blk_type != 12) continue;
         BSL_AbsSecBlock_t asb;
         BSL_AbsSecBlock_Init(&asb);
@@ -293,7 +275,7 @@ static bool order_combined_blocks(MockBPA_Bundle_t *bundle, uint64_t bib_number)
     for (MockBPA_BlockList_it(iterator, bundle->blocks); !MockBPA_BlockList_end_p(iterator);
          MockBPA_BlockList_next(iterator))
     {
-        MockBPA_CanonicalBlock_t *block = MockBPA_BlockList_ref(iterator);
+        MockBPA_CanonicalBlock_t *block = MockBPA_CanonicalBlockPtr_ref(*MockBPA_BlockList_ref(iterator));
         if (block->blk_num >= bib_number && block->blk_num <= bib_number + 2)
         {
             if (count == 3) return false;
@@ -330,7 +312,7 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
     MockBPA_BlockList_it_t iterator;
     for (MockBPA_BlockList_it(iterator, bundle->blocks); !MockBPA_BlockList_end_p(iterator); MockBPA_BlockList_next(iterator))
     {
-        const MockBPA_CanonicalBlock_t *block = MockBPA_BlockList_ref(iterator);
+        const MockBPA_CanonicalBlock_t *block = MockBPA_CanonicalBlockPtr_ref(*MockBPA_BlockList_ref(iterator));
         if (find_block(bundle, block->blk_num) != block) goto done;
         if (block->blk_num >= next_number)
         {
@@ -346,6 +328,10 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
         if (block->blk_type == 12)
         {
             if (protect || bcbs == 2 || !accept_bcb(block, &bcb_targets[bcbs], nonces[bcbs])) goto done;
+            /* Direct policy execution requires BSL to cache the received BCB first. */
+            BSL_CanonicalBlock_t metadata;
+            if (MockBPA_GetBlockMetadata(&container.bundle_ref, block->blk_num, &metadata) ||
+                BSL_BundleRefState_CacheASB(container.bundle_ref.bsl_data, &container.bundle_ref, &metadata)) goto done;
             bcb_numbers[bcbs++] = block->blk_num;
         }
     }

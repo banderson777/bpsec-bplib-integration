@@ -27,7 +27,7 @@ int main(void)
     bpl_bundle.blocks.PayloadHeader.BlockNum = 1;
     bpl_bundle.blocks.PayloadHeader.BlockType = BPLib_BlockType_Payload;
     bpl_bundle.blocks.PayloadHeader.DataSize = sizeof(payload) - 1;
-    BSL_BundleRef_t ref = {.data = &bpl_bundle};
+    BSL_BundleRef_t ref = {.handle = &bpl_bundle};
     BSL_PrimaryBlock_t metadata;
     if (BPLib_BSL_BundleMetadata(&ref, &metadata) != 0 || metadata.block_count != 1)
         return 1;

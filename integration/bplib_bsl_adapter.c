@@ -12,7 +12,7 @@
  * reference or payload. */
 static BPLib_Bundle_t *bundle(const BSL_BundleRef_t *r)
 {
-    return (r && r->data) ? (BPLib_Bundle_t *)r->data : NULL;
+    return (r && r->handle) ? (BPLib_Bundle_t *)r->handle : NULL;
 }
 
 /** Export primary scalar metadata and the payload block number to a newly initialized BSL
