@@ -13,7 +13,7 @@
 #include <stdio.h>
 
 static size_t live_blocks, allocations;
-static bool fail_allocation;
+static bool fail_allocation, fail_signal;
 /** Allocate an instrumented custody database block or inject allocation failure. */
 BPLib_MEM_Block_t *BPLib_MEM_BlockAlloc(BPLib_MEM_Pool_t *pool, size_t size)
 {
@@ -59,6 +59,7 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *inst,size_t slot,uint32_t
                                   BPLib_CustodyBlockData_t *cteb,BPLib_CT_DispositionCode_t code)
 {
     (void)inst;(void)slot;(void)contact;(void)cteb;
+    if (fail_signal) return BPLIB_BUF_LEN_ERROR;
     signals++; if(code==BPLib_CT_CustodyAccepted)accepted++;else refused++;
     return BPLIB_SUCCESS;
 }
@@ -81,6 +82,17 @@ int main(void)
     bundle.Meta.TotalBytes=64;
     assert(BPLib_CT_InitEntry(&inst,11)==BPLIB_SUCCESS);
     BPLib_CT_DbEntry_t *original=lookup(&inst);
+    bundle.blocks.PrimaryBlock.BundleId=identifier;
+    fail_signal=true;
+    assert(BPLib_CT_SignalCustody(&inst,&bundle,BPLib_CT_CustodyAccepted,true)==BPLIB_BUF_LEN_ERROR);
+    assert(original->State==BPLib_CT_InCustody && inst.Ct.BundleCountInCustody==1);
+    fail_signal=false;
+    assert(BPLib_CT_SignalCustody(&inst,&bundle,BPLib_CT_CustodyAccepted,true)==BPLIB_SUCCESS);
+    assert(accepted==1 && inst.Ct.BundleCountInCustody==1);
+    assert(BPLib_CT_CompleteDelivery(&inst,&bundle)==BPLIB_SUCCESS);
+    assert(BPLib_CT_CompleteDelivery(&inst,&bundle)==BPLIB_SUCCESS);
+    assert(inst.Ct.BundleCountInCustody==0);
+    reset_signals();
     original->State=BPLib_CT_InCustody;inst.Ct.BundleCountInCustody=1;
     inst.BundleStorage.BytesStorageInUse=BPLIB_MAX_STORED_BUNDLE_BYTES;
     inst.Ct.CurrDbSize=BPLIB_CT_DB_MAX_ENTRIES;
