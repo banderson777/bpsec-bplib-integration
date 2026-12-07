@@ -6,7 +6,8 @@ import sys
 import unittest
 import cbor2
 
-LIBRARY = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else Path('demo/build/integration/libbplib_bsl_security.so').resolve()
+DEFAULT_LIBRARY = Path(__file__).resolve().parents[1] / 'demo/build/integration/libbplib_bsl_security.so'
+LIBRARY = Path(os.environ.get('BPSEC_SECURITY_TEST_LIBRARY', DEFAULT_LIBRARY)).resolve()
 
 
 def wire(blocks):
@@ -117,4 +118,6 @@ class EndpointSecurity(unittest.TestCase):
         self.assertEqual(length.value, 0)
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1].endswith('.so'):
+        LIBRARY = Path(sys.argv.pop(1)).resolve()
     unittest.main(verbosity=2)
