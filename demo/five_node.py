@@ -432,7 +432,15 @@ def node_command(directory, number, port_base):
     """Return the native cFS invocation and environment for one isolated node."""
     manifest = json.loads((directory / 'manifest.json').read_text())
     env = dict(os.environ, BPNODE_DEMO_NODE=str(number), BPNODE_DEMO_PORT_BASE=str(port_base), CFE_RAM_MOUNT=f'/ram{number}')
-    libraries = [Path(manifest['build']) / 'integration', ROOT / 'BSL/build/default/src', ROOT / 'BSL/testroot/usr/lib/x86_64-linux-gnu']
+    integration = Path(manifest['build']) / 'integration'
+    bsl_build = ROOT / 'BSL/build/default'
+    cache = integration / 'CMakeCache.txt'
+    if cache.is_file():
+        for line in cache.read_text().splitlines():
+            if line.startswith('BSL_BUILD:PATH='):
+                bsl_build = Path(line.split('=', 1)[1])
+                break
+    libraries = [integration, bsl_build / 'src', ROOT / 'BSL/testroot/usr/lib/x86_64-linux-gnu']
     env['LD_LIBRARY_PATH'] = ':'.join(str(path) for path in libraries) + ':' + env.get('LD_LIBRARY_PATH', '')
     return ['./core-cpu1', '-C', str(number), '-N', f'node{number}'], env
 
