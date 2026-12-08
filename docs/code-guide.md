@@ -75,6 +75,12 @@ databases are outside this inventory.
 | `client-test/test_security.py` | Authentication/storage/CLI regression suite |
 | `client-test/requirements.txt` | Python package requirements |
 | `demo/five_node.py` | Native mission build, runtime preparation, input queue, process launch, live playback, and output verification |
+| `demo/bundle_residence.py` | Correlates native node logs to measure bundle residence time |
+| `demo/measure_five_node.py` | Runs the five-node performance workload and records its measurements |
+| `demo/node_profile.c` | Collects native BPNode processing timings |
+| `demo/profile_node_build.py` | Builds a native BPNode with profiling enabled |
+| `demo/summarize_node_profile.py` | Summarizes native BPNode timing records by processing stage |
+| `demo/test_report_archive.py` | Tests report archive persistence and validation |
 | `demo/test_five_node.py` | Baseline transfer, custody drain, and optional security, storage, and endpoint restart scenarios |
 | `demo/test_five_node_faults.py` | Link outage, relay restart, and retained duplicate replay scenarios |
 | `demo/test_five_node_stream.py` | Streaming record encoding, growing playlist, and archive verification tests |
