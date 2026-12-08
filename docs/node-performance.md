@@ -92,3 +92,19 @@ workload. Saturation throughput and performance under mission link delays
 require larger repeated runs. The native C integration suite passed all 39
 tests with idle polling enabled, including partial-frame handling and
 bidirectional transport.
+
+### BPNode worker pacing
+
+Set `BPNODE_WORKER_SLEEP_MS` before launching a node. Both native cFS BPNode
+implementations default to 1 ms. Set 0 to disable worker pacing.
+
+```sh
+export BPNODE_WORKER_SLEEP_MS=125
+```
+
+C accepts decimal milliseconds through 4,294,967,295, the OSAL task-delay
+argument limit. It paces each child work cycle and checks for shutdown between
+slices of at most 100 ms. Rust uses the same limit and slice size for ingress and egress pacing.
+A stop signal wakes the Rust workers immediately. Invalid settings fail startup.
+Longer waits can reduce polling frequency and throughput and increase
+queueing latency. Link and protocol timeouts are independent.
