@@ -22,6 +22,21 @@ jobs:
         env:
           BPSEC_BSL_TESTS: "ON"
         run: bash scripts/bootstrap.sh --native-test
+      - name: Verify reserved task IDs and 100 native BPNode startups
+        run: |
+          cmake -S cfs-bundle/osal -B "$RUNNER_TEMP/osal-tests" -G Ninja \
+            -DENABLE_UNIT_TESTS=ON -DOSAL_SYSTEM_BSPTYPE=generic-linux -DOSAL_CONFIG_DEBUG_PERMISSIVE_MODE=TRUE
+          cmake --build "$RUNNER_TEMP/osal-tests" --target coverage-shared-task-testrunner -j4
+          ctest --test-dir "$RUNNER_TEMP/osal-tests" -R '^coverage-shared-task$' --no-tests=error --output-on-failure
+          python3 demo/test_child_startup.py --build-dir build/native --run-dir "$RUNNER_TEMP/child-startup" --rounds 20
+      - name: Collect child startup evidence
+        if: always()
+        run: |
+          if test -d "$RUNNER_TEMP/child-startup"; then
+            mkdir -p build/validation/child-startup
+            cd "$RUNNER_TEMP/child-startup"
+            find . -type f \( -name result.json -o -name 'node*.log' \) -exec cp --parents {} "$GITHUB_WORKSPACE/build/validation/child-startup/" \;
+          fi
       - name: Require complete ten-node delivery and durable custody drain
         run: |
           python3 demo/test_orbit_contact_trace.py

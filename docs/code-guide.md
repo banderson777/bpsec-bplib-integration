@@ -107,6 +107,8 @@ databases are outside this inventory.
 | `demo/test_orbit_contact_trace.py` | Verifies listener attribution, missing peer ports, observation boundaries and wait units |
 | `demo/test_lunar_resources.py` | Checks resource units, timing boundaries, relay deduplication and contact attribution |
 | `demo/test_five_node_stream.py` | Streaming record encoding, growing playlist, and archive verification tests |
+| `demo/test_child_startup.py` | Repeated cold native starts, with per-node child identity and readiness checks |
+| `demo/delay_task_publication.c` | Linux test preload that holds the CLA Out 1 creator before OSAL publishes its task ID |
 | `demo/test_node_health.py` | Host process and BPNode application readiness tests |
 | `demo/test_endpoint_restart.py` | Launch an isolated native mission and verify same-process BPNode restart and key rotation |
 | `demo/test_security.py` | Endpoint wire security tests against the compiled BSL bridge |

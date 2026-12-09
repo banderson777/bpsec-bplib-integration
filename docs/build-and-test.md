@@ -12,6 +12,34 @@ commands for Linux terminals or Windows Terminal with WSL2. The Linux automated
 baseline transfer and custody drain have passed; fault-injection and restart
 scenarios are listed separately in that runbook.
 
+## Native child-task startup regression
+
+The five-node mission expects twelve BPNode child tasks per node. A new POSIX thread can
+start while its creator still holds its OSAL ID in the reserved state. The old startup
+path treated an exhausted contention retry as a permanent lookup failure and exited before
+calling BPNode. Delaying publication of node 2's second CLA output worker by 500 ms
+reproduces the recorded 11-of-12 failure, including the missing worker identity. The
+original hosted log identified the missing worker but did not trace OSAL scheduling.
+
+The pinned OSAL retries a reserved ID during task entry. Shutdown and invalid IDs still
+stop registration. The OSAL unit regression covers eventual success after two contention
+returns and an invalid ID after contention. BPNode still requires every child within its
+original startup deadline.
+
+After building the five-node mission, run the native regression on Linux with a new
+output directory:
+
+```sh
+python3 demo/test_child_startup.py --build-dir build/native --run-dir /tmp/bpnode-startup-run --rounds 20
+```
+
+Each round launches five new cFS processes with fresh runtime directories. Ten rounds
+use normal scheduling. In the other ten a test-only preload delays one creator on node 2.
+Each node must report its twelve distinct worker identities exactly once and reach custody
+recovery. CI runs the OSAL unit regression and this 100-start test on Ubuntu. The
+`complete-source-and-validation` artifact contains the summary and per-node startup logs
+under `build/validation/child-startup/`. A failed round preserves its logs and fails the job.
+
 ## Ten-node acceptance in GitHub Actions
 
 The standard Ubuntu `native-linux` job builds the instrumented C mission from the pinned

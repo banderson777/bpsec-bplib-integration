@@ -9,7 +9,8 @@ files when redistributing source or binary packages.
 | BPLib | https://github.com/nasa/bplib | banderson777/bplib, codex/integration |
 | BPNode | https://github.com/nasa/bp | banderson777/bp, codex/integration |
 | BSL | https://github.com/NASA-AMMOS/BSL | banderson777/BSL, codex/integration |
-| cFS bundle | https://github.com/nasa/cFS | banderson777/cFS, codex/integration |
+| cFS bundle | https://github.com/nasa/cFS | banderson777/cFS, native-upstream-sync |
+| OSAL (cFS submodule) | https://github.com/nasa/osal | banderson777/osal, native-task-publication |
 | cFE | https://github.com/nasa/cFE | banderson777/cFE, codex/integration |
 
 The cFE change provides per-process RAM mount selection for the multi-node native

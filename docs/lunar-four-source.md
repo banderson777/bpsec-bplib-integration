@@ -192,6 +192,8 @@ custody, and all 10,571 matched positive signals had committed releases. These a
 from one run on shared runner hardware. The first attempt stopped in five-node startup
 when node 2 reported 11 of 12 child tasks. The second passed the baseline and both lunar
 audits, then exposed a separate link failure in the standalone delivery sanitizer test.
+The [child startup regression](build-and-test.md#native-child-task-startup-regression)
+reproduces the missing CLA output worker and exercises the corrected OSAL startup path.
 The pinned BPNode keeps its worker lookup local to startup so this test can link independently.
 [Hosted validation for the original integration commit](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48366150221/attempts/2)
 
