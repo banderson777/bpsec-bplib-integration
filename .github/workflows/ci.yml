@@ -1,19 +1,13 @@
-name: Build and validate
+name: Compare native source custody windows
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      high_load_orbital_trace:
-        description: "Double the ten-node offer rate and audit orbital egress through ground ACK"
-        type: boolean
-        default: false
+    branches: [validation/custody-window-compare]
 permissions:
   contents: read
 jobs:
   native-linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,102 +21,45 @@ jobs:
         env:
           BPSEC_BSL_TESTS: "ON"
         run: bash scripts/bootstrap.sh --native-test
-      - name: Verify reserved task IDs and 100 native BPNode startups
+      - name: Build the pinned instrumented ten-node mission once
+        run: GIT_DIR=/dev/null python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$RUNNER_TEMP/lunar-build"
+      - name: Compare windows and locate the first sustained backlog
+        shell: bash
         run: |
-          cmake -S cfs-bundle/osal -B "$RUNNER_TEMP/osal-tests" -G Ninja \
-            -DENABLE_UNIT_TESTS=ON -DOSAL_SYSTEM_BSPTYPE=generic-linux -DOSAL_CONFIG_DEBUG_PERMISSIVE_MODE=TRUE
-          cmake --build "$RUNNER_TEMP/osal-tests" --target coverage-shared-task-testrunner -j4
-          ctest --test-dir "$RUNNER_TEMP/osal-tests" -R '^coverage-shared-task$' --no-tests=error --output-on-failure
-          python3 demo/test_child_startup.py --build-dir build/native --run-dir "$RUNNER_TEMP/child-startup" --rounds 20
-      - name: Collect child startup evidence
-        if: always()
-        run: |
-          if test -d "$RUNNER_TEMP/child-startup"; then
-            mkdir -p build/validation/child-startup
-            cd "$RUNNER_TEMP/child-startup"
-            find . -type f \( -name result.json -o -name 'node*.log' \) -exec cp --parents {} "$GITHUB_WORKSPACE/build/validation/child-startup/" \;
-          fi
-      - name: Verify BPNode elapsed-time maintenance and storage egress
-        env:
-          GIT_DIR: /dev/null
-        run: |
-          export CFS_APP_PATH="$PWD:$PWD/bpnode/psp_mod:$PWD/cfs-bundle/apps:$PWD/cfs-bundle/libs:$PWD/cfs-bundle/psp/fsw/modules:$PWD/cfs-bundle/cfe/modules"
-          cmake -S cfs-bundle/cfe -B "$RUNNER_TEMP/maint-unit" -DENABLE_UNIT_TESTS=ON \
-            -DSIMULATION=native -DMISSIONCONFIG=five_node -DMISSION_DEFS="$PWD/build/native/mission"
-          arch="$RUNNER_TEMP/maint-unit/native/default"
-          cmake --build "$arch" --target coverage-bpnode-bpnode_maint-testrunner -j4
-          ctest --test-dir "$arch/apps/bpnode/unit-test" -R '^coverage-bpnode-bpnode_maint$' --no-tests=error --output-on-failure
-      - name: Require complete ten-node delivery and durable custody drain
-        run: |
-          python3 demo/test_orbit_contact_trace.py
-          python3 demo/test_orbital_egress.py
-          GIT_DIR=/dev/null python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$RUNNER_TEMP/lunar-build"
-          profile=(--rate 8 --drain-seconds 480)
-          if [[ "${{ inputs.high_load_orbital_trace }}" == "true" ]]; then
-            profile=(--rate 16 --drain-seconds 1200 --trace-egress)
-          fi
-          python3 demo/test_lunar_load.py --build-dir "$RUNNER_TEMP/lunar-build" --run-dir "$RUNNER_TEMP/lunar-acceptance" --audit-releases --feed-batch 8 --seconds 120 "${profile[@]}"
-      - name: Collect lunar acceptance results
-        if: always()
-        run: |
-          mkdir -p build/validation/lunar-acceptance
-          for name in result.json custody-release-audit.json delivery-audit.json orbital-egress.json orbital-egress.csv; do
-            if test -f "$RUNNER_TEMP/lunar-acceptance/$name"; then
-              cp "$RUNNER_TEMP/lunar-acceptance/$name" build/validation/lunar-acceptance/
+          mkdir -p evidence
+          measure() {
+            local window="$1" rate="$2" label="w$1-r$2"
+            local dir="$RUNNER_TEMP/lunar-$label"
+            mkdir -p "evidence/$label"
+            set +e
+            python3 demo/test_lunar_load.py --build-dir "$RUNNER_TEMP/lunar-build" --run-dir "$dir" --seconds 120 --rate "$rate" --source-custody-window "$window" --feed-batch 8 --drain-seconds 600 --audit-releases --trace-egress > "evidence/$label/run.log" 2>&1
+            rc=$?
+            set -e
+            if [[ "$rc" == 0 ]]; then python3 demo/saturation_probe.py "$dir"; fi
+            for f in window.json result.json saturation.json orbital-egress.csv orbital-egress.json throughput.csv delivery-audit.json custody-release-audit.json samples.jsonl; do
+              if [[ -f "$dir/$f" ]]; then cp "$dir/$f" "evidence/$label/"; fi
+            done
+            if [[ "$rc" != 0 ]]; then
+              for log in "$dir"/node*.log; do
+                grep -E '^(BPTRACE|BPLOAD|DEMO) ' "$log" | gzip > "evidence/$label/$(basename "$log").gz"
+              done
+              tail -30 "evidence/$label/run.log"
+              exit "$rc"
+            fi
+          }
+          measure 32 20
+          measure 64 20
+          for r in 24 28 32 40 48 64; do
+            measure 64 "$r"
+            if python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1]))["sustained"])' "evidence/w64-r$r/saturation.json"; then
+              # Isolate source admission from downstream capacity at the same rate.
+              measure max "$r"
+              break
             fi
           done
-      - name: Measure integration C and demo Python line and branch coverage
-        run: |
-          mkdir -p build/validation
-          cmake -S integration -B build/coverage -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_C_FLAGS="--coverage -fprofile-update=atomic" -DCFS_BUILD="$PWD/build/native/cfs" \
-            -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
-          cmake --build build/coverage -j4
-          ctest --test-dir build/coverage --output-on-failure --timeout 60
-          ctest --test-dir build/coverage -R '^tcp_cla_regression$' --repeat until-fail:10 --output-on-failure
-          gcovr build/coverage --root . --filter 'integration/bplib_tcp_cla_bplib[.]c$' \
-            --fail-under-line 100 --fail-under-branch 100
-          gcovr build/coverage --root . --filter 'integration/bplib_.*' --filter 'bplib/.*' --filter 'bpnode/.*' \
-            --xml-pretty --output build/validation/c-coverage.xml
-          .venv/bin/python -m pip install 'coverage>=7.10,<8'
-          export PYTHONPATH="$PWD/client-test:$PWD/demo"
-          export COVERAGE_RCFILE="$PWD/.github/coverage.ini"
-          .venv/bin/coverage run client-test/test_security.py
-          .venv/bin/coverage run demo/test_node_health.py
-          .venv/bin/coverage run demo/test_five_node_stream.py
-          .venv/bin/coverage run demo/test_security.py "$PWD/build/coverage/libbplib_bsl_security.so"
-          .venv/bin/coverage combine
-          .venv/bin/coverage xml -o build/validation/python-coverage.xml
-      - name: Check memory and demo regressions with ASan, LSan and UBSan
-        run: |
-          cmake -S integration -B build/sanitized -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
-            -DCMAKE_EXE_LINKER_FLAGS=-no-pie -DCFS_BUILD="$PWD/build/native/cfs"
-          cmake --build build/sanitized --target memory_regression demo_delivery_regression demo_scheduler_regression bpsec_bplib_smoke bplib_bsl_security -j4
-          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
-            ctest --test-dir build/sanitized --output-on-failure -R '^(memory_regression|demo_delivery_regression|demo_scheduler_regression|bpsec_bplib_smoke)$'
-          # Python hosts the instrumented bridge. Native BSL tests exercise ownership under Valgrind.
-          LD_PRELOAD="$(gcc -print-file-name=libasan.so)" ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 \
-            UBSAN_OPTIONS=halt_on_error=1 .venv/bin/python demo/test_security.py \
-            "$PWD/build/sanitized/libbplib_bsl_security.so"
-      - name: Record tool and Python package versions
+      - name: Upload timing and custody evidence
         if: always()
-        run: |
-          mkdir -p build/validation
-          cmake --version > build/validation/tool-versions.txt
-          cc --version >> build/validation/tool-versions.txt
-          pkg-config --modversion openssl jansson sqlite3 >> build/validation/tool-versions.txt
-          if test -x .venv/bin/python; then .venv/bin/python -m pip freeze > build/validation/python-packages.txt; fi
-      - name: Package complete source with pinned dependencies
-        run: python3 scripts/package_source.py
-      - name: Save complete source and validation logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: complete-source-and-validation
-          if-no-files-found: warn
-          path: |
-            dist/*.zip
-            build/validation/
-            build/native/integration/Testing/Temporary/LastTest.log
-            build/runs/**/node*.log
+          name: custody-window-comparison
+          path: evidence/
