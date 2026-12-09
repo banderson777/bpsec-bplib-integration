@@ -19,6 +19,7 @@ def wire(blocks):
 
 
 class EndpointSecurity(unittest.TestCase):
+    """Exercise the compiled C endpoint policy with independent keys and wire fixtures."""
     @classmethod
     def setUpClass(cls):
         """Load the compiled bridge once and declare its pointer and size argument types."""

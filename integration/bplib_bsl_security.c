@@ -63,16 +63,22 @@ static int load_key(const uint8_t *key, size_t size, const char *label)
     return result;
 }
 
+/** Select the confidentiality-only lab profile (DIG DTN.3.00080) for allocator zero. */
 int BPLib_BSL_SecurityInit(const uint8_t key[32])
 {
     return BPLib_BSL_SecurityInitWithIntegrity(key, NULL);
 }
 
+/** Select the allocator-zero profile. A separate 64-byte BIB key enables payload
+ * authentication and integrity (DIG DTN.3.00090 and DTN.3.00180). */
 int BPLib_BSL_SecurityInitWithIntegrity(const uint8_t key[32], const uint8_t integrity_key[64])
 {
     return BPLib_BSL_SecurityInitForAllocator(key, integrity_key, 0);
 }
 
+/** Initialize the process-wide endpoint before starting workers. Register RFC 9173 contexts
+ * for the supplied keys and restrict the destination to the configured allocator. Return zero
+ * on success and -1 on setup failure or repeat initialization. */
 int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t integrity_key[64], uint32_t allocator)
 {
     if (!key || initialized) return -1;

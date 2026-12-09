@@ -1,0 +1,9 @@
+# NASA DIG requirements traceability
+
+[Requirement matrix](dig-requirements-trace.csv) for the four supplied Preliminary Release 3 DIG documents. Each row identifies a requirement and its physical PDF page. L3–L5 are dated December 12, 2025 and L6 January 28, 2026.
+
+The matrix indexes 964 distinct recommendations. Source text was extracted by identifier and may omit text continuing across page breaks. Consult the original clause for conditions, exceptions, rationale and allocation. The two file columns use paths relative to their respective repository roots. The C baseline is fba13de with its pinned bplib, BPNode and BSL revisions. The Rust baseline is 8812b3b.
+
+Most file references identify 30-line source or test passages selected by shared terminology weighted by rarity. They are inspection leads. A blank means no candidate was selected. Neither a match nor a blank establishes implementation status. Destination custody entries incorporate the role-specific review in the Rust conformance document. Final disposition for each other item requires role allocation, inspection of the actual call path, and test evidence for each applicable implementation.
+
+The 18 Level 3 service rows now have individual review dispositions. Their code columns identify implementation or test evidence where available. A blank on these rows means that this pass identified no direct evidence. Service configuration, management operations and end-user controls can require evidence outside the node executables. Security rows refer to the configured five-node lab profile. Existing evidence is summarized in the Rust conformance document. This pass reviewed sources and existing results without executing new tests.

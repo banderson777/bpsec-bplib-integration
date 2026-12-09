@@ -414,6 +414,130 @@ requires every completed output to match its retained receipt records on EOF
 and completion replay. Keep receipts after publication; readable output alone
 does not establish completion.
 
+## Bundle report archive
+
+The native five-node demo archives incoming administrative bundles addressed to
+the node's administrative EID. By default only node 5 archives reports, in
+`bundle-reports/` under its runtime directory. Set
+`BPNODE_DEMO_SAVE_REPORTS=0` to disable the archive or `=1` to enable it on a
+specific node. Set `BPNODE_DEMO_REPORT_DIR` to override the directory. The
+directory's parent must already exist. The native demo build requires zlib
+development headers and libraries.
+
+The destination must match the archive node's administrative EID. To collect
+reports on node 5, set the subject bundle's Report-to EID to `ipn:50.0` and
+configure report authorization to reach it. Set `BPNODE_DEMO_REPORT_TO=ipn:50.0`
+for the native demo source to request this destination.
+
+| File suffix | Contents |
+| --- | --- |
+| `.bsr.cbor.gz` | A gzip-compressed, complete BPv7 bundle carrying an administrative record of type 1. |
+| `.crs.cbor` | A complete BPv7 bundle carrying a CCSDS Compressed Reporting Signal (type 14) or a legacy lab envelope (type 3), in its original wire encoding. |
+
+The viewer can watch for these two suffixes. Files become visible under their
+final names after the write is complete. The archive keeps retransmissions and
+does not expire files, so consumers can deduplicate and apply their own
+retention. Custody signals and video bundles are excluded. The archive
+preserves incoming CRS bytes for decoding by the viewer. Report generation
+and the CRS body codec are outside the archive.
+
+Run the native archive regression against an existing demo build with:
+
+```bash
+python3 demo/test_report_archive.py --build-dir demo/build \
+    --run-dir /tmp/bpnode-report-archive-test
+```
+
+Use a fresh run directory. The test injects a BPv7 deletion report and a
+legacy type-3 envelope and a standard type-14 signal over loopback TCPCL. It also exercises an archive outage and retry. It checks the sink default,
+the sink off switch, the relay default, and relay opt-in with a custom folder.
+
+### Require authenticated reports at the native archive
+
+In the Rust checkout, build the verifier with
+`cargo build --locked --release --example verify_archived_report`. In the
+archiving node's terminal, export both settings before starting BPNode:
+
+```sh
+export RUST_BPSEC_REPORT_KEYS="$HOME/report-verification-keys"
+export BPNODE_DEMO_REPORT_VERIFIER="$HOME/src/bpsec-bplib-rust/target/release/examples/verify_archived_report"
+```
+
+Place one 64-byte binary HMAC key per trusted reporter in the key directory.
+For example, `30-0.key` identifies `ipn:30.0`. Use owner-only permissions
+for the directory and files. Configure the emitting Rust relay with
+`RUST_BPSEC_REPORT_SIGNING_KEY` pointing to its own matching key. Start the
+web viewer with `--report-keys "$RUST_BPSEC_REPORT_KEYS"` in a terminal where
+that variable is also set. Changes to viewer keys take effect after a restart.
+
+The native archive verifies locally addressed reports before publication and
+the final TCPCL acknowledgment. A missing verifier, missing reporter key,
+unsigned report or failed check prevents acknowledgment in this mode. The
+unsigned fixtures below exercise the default configuration with the key
+directory unset.
+
+## Run the five nodes, Rust collector, and web viewer together
+
+Use separate terminals in the same WSL distribution. Complete
+[Build](#build) and [Prepare a video](#prepare-a-video) once. Start nodes
+5, 4, 3, 2, and 1 in their own terminals using the commands in
+[Start five separate sessions](#start-five-separate-sessions). If node 1
+should request `ipn:50.0` as the Report-to destination, set
+`BPNODE_DEMO_REPORT_TO=ipn:50.0` in its terminal before launching it.
+
+Copy these variables into the collector and viewer terminals as well.
+Use the same `BPSEC_RUN` path passed to `prepare`.
+
+```bash
+export BPSEC_WORKSPACE="$HOME/src/bpsec-bplib-integration"
+export BPSEC_RUN="$HOME/bpsec-demo-run"
+export BPSEC_RUST="$HOME/src/bpsec-bplib-rust"
+export BPSEC_VIEWER="$HOME/src/bp-report-viewer-web"
+export BPSEC_REPORT_ARCHIVE="$BPSEC_RUN/node5/bundle-reports"
+```
+
+**Terminal 6, Rust collector.** Start after preparing the run. Port
+`4615` is a separate loopback contact so the collector can run alongside
+the native node 5 listener on `4605`. Both write to the same archive.
+
+```bash
+cd "$BPSEC_RUST"
+RUST_BPSEC_SAVE_REPORTS=1 cargo run --locked --example report_collector -- \
+    4615 50 "$BPSEC_REPORT_ARCHIVE"
+```
+
+**Terminal 7, web viewer.** Start after the collector prints its listening
+address or after the native sink creates the archive.
+
+```bash
+cd "$BPSEC_VIEWER"
+python3 viewer.py "$BPSEC_REPORT_ARCHIVE" --port 8080
+```
+
+Open [BP Report Viewer](http://127.0.0.1:8080) in the browser. Click
+**Refresh archive** after reports arrive.
+
+**Setup terminal, verify the run and populate the viewer.** The video
+path and the collector contact are independent. The five-node video
+test exchanges custody signals and does not generate report traffic
+for the viewer by default. Setting Report-to changes the bundle's
+report destination. It does not by itself request status events or
+redirect the native contact to port `4615`.
+
+Inject a BPv7 deletion report and a synthetic legacy type-3 CRS into the
+Rust collector using the native regression peer:
+
+```bash
+cd "$BPSEC_WORKSPACE"
+PYTHONPATH=demo python3 -c 'from test_report_archive import fixtures, send_reports; send_reports(4615, 5, tuple(fixtures(5)))'
+python3 demo/five_node.py verify --run-dir "$BPSEC_RUN"
+```
+
+After refreshing, expect a **Deletion** row and a **Legacy report** row.
+The legacy row shows the envelope because the fixture's CRS body is
+synthetic. Real type-14 CRS files received by the Rust collector display
+their event and bundle sequence ranges.
+
 ### Plain delivery interoperability test
 
 For protected video data, set `BPNODE_DEMO_PROTECTED_DEST_ALLOCATOR=7`

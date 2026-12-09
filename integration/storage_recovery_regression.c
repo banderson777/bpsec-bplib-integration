@@ -1,3 +1,5 @@
+/* DIG DTN.3.00020 (retention assurance): exercise the SQLite retention profile
+ * across close/reopen, including payload identity and custody metadata. */
 /* Real wire decoding, SQLite persistence, and abrupt process-exit recovery. */
 #include "bplib.h"
 #include "bplib_cbor.h"

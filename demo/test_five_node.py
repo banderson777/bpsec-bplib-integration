@@ -34,6 +34,12 @@ def main():
     parser.add_argument('--run-dir', type=Path, required=True)
     parser.add_argument('--port-base', type=int, default=14600)
     parser.add_argument('--timeout', type=float, default=90)
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument('--segment-dir', type=Path, help='verify a real pre-segmented recording')
+    workload.add_argument('--stress', action='store_true',
+                          help='send 15 deterministic segments with about 1,600 chunks')
+    workload.add_argument('--bundles', type=int,
+                          help='number of deterministic data bundles, plus one end marker')
     parser.add_argument('--drop-ccs-node', type=int, choices=range(1, 6),
                         help='drop one outgoing CCS at this node')
     parser.add_argument('--storage-fail-node', type=int, choices=range(2, 6),
@@ -49,6 +55,8 @@ def main():
     parser.add_argument('--audit-ivs-across-node1-restart', action='store_true',
                         help='audit source IV uniqueness before and after restarting node 1')
     args = parser.parse_args()
+    if args.bundles is not None and not 1 <= args.bundles <= 10000:
+        parser.error('--bundles must be between 1 and 10000')
     if sum((args.drop_ccs_node is not None, args.storage_fail_node is not None, args.wrong_key, args.omit_bcb,
             args.tamper_ciphertext,
             args.audit_ivs_across_node1_restart)) > 1:
@@ -61,10 +69,20 @@ def main():
             raise FileExistsError(f'run directory already exists and is not empty: {run}')
     else:
         run.mkdir(parents=True, exist_ok=True)
-    segments = run / 'segments'
-    segments.mkdir(exist_ok=True)
-    for index, size in enumerate((9000, 17, 8000)):
-        (segments / f'segment-{index:06d}.ts').write_bytes(bytes((i + index) % 256 for i in range(size)))
+    segments = args.segment_dir
+    if segments is None:
+        segments = run / 'segments'
+        segments.mkdir(exist_ok=True)
+        total = 1604 if args.stress else args.bundles
+        if total is None:
+            sizes = (9000, 17, 8000)
+        else:
+            count = min(total, 15)
+            chunks, extra = divmod(total, count)
+            sizes = [4096 * (chunks + (index < extra)) for index in range(count)]
+        for index, size in enumerate(sizes):
+            pattern = bytes((i + index) % 256 for i in range(256))
+            (segments / f'segment-{index:06d}.ts').write_bytes((pattern * ((size + 255) // 256))[:size])
     runtime = run / 'runtime'
     prepare(runtime, args.build_dir.resolve(), segments, 4096)
     if args.restart_node5_after_receipt:
@@ -211,17 +229,8 @@ def main():
                 receiver_restarted = True
                 (runtime / 'node1/input/release').write_text('resume remaining records\n')
             check_nodes({5 - i: process for i, process in enumerate(processes)}, run)
-            custody_pending = False
-            for node in range(1, 6):
-                database = runtime / f'node{node}/bplib-storage.db'
-                try:
-                    with closing(sqlite3.connect(f'file:{database}?mode=ro', uri=True, timeout=1)) as db:
-                        pending = db.execute(
-                            'SELECT count(*) FROM bundle_data WHERE is_custodial=1'
-                        ).fetchone()[0]
-                    custody_pending |= pending != 0
-                except sqlite3.Error:
-                    custody_pending = True
+            pending = {node: custody_count(runtime, node) for node in range(1, 6)}
+            custody_pending = any(count != 0 for count in pending.values())
             if complete.exists() and not custody_pending:
                 if drained_since is None:
                     drained_since = time.monotonic()
@@ -230,7 +239,14 @@ def main():
             else:
                 drained_since = None
             if time.monotonic() >= deadline:
-                raise RuntimeError(f'five-node transfer/custody completion timed out; inspect {run}')
+                manifest = json.loads((runtime / 'manifest.json').read_text())
+                published = sum(1 for _ in (runtime / 'node5/output').glob('ground-*.ts'))
+                receipts = sum(1 for _ in (runtime / 'node5/receipts').glob('*.adu'))
+                raise RuntimeError(
+                    f'five-node transfer timed out: {published}/{len(manifest["segments"])} '
+                    f'segments published, {receipts} chunk receipts, completion={complete.exists()}, '
+                    f'custody by node={pending}; inspect {run}'
+                )
             time.sleep(0.2)
         verify(runtime, 0)
         node5_log = (run / 'node5.log').read_text(errors='replace')

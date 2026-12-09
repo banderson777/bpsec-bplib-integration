@@ -20,6 +20,7 @@ import continuous_video_demo as continuous
 
 
 class SecurityTests(unittest.TestCase):
+    """Exercise record authentication and safe publication in the loopback client simulation."""
     def setUp(self):
         """Give each test a temporary store and a fresh shared record key."""
         self.temp = tempfile.TemporaryDirectory()

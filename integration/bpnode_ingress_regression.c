@@ -54,6 +54,7 @@ CFE_Status_t CFE_SB_Unsubscribe(CFE_SB_MsgId_t msg, CFE_SB_PipeId_t pipe)
 
 /** The SB contact stop cases must never tear down TCP or the video sink. */
 void BPLib_TCPCLA_Close(BPLib_TCPCLA_t *cla) { (void)cla; assert(0); }
+/** Fail if stopping this Software Bus fixture attempts to close an unrelated video sink. */
 void BPNode_VideoSink_Close(void) { assert(0); }
 
 /** Verify normal stops report bus errors and only app deletion skips retired subscriptions. */

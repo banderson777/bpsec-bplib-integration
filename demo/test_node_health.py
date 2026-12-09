@@ -7,6 +7,7 @@ from five_node import check_nodes, wait_for_nodes
 
 
 class NodeHealth(unittest.TestCase):
+    """Distinguish application readiness from a live cFS host process."""
     def test_live_host_with_failed_application(self):
         """Reject application initialization failure even when the host process is alive."""
         with tempfile.TemporaryDirectory() as directory:

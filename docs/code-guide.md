@@ -16,13 +16,27 @@ Endpoint IDs and extension-block enumeration are not translated by this bridge.
 The Mock BPA wire round trip decodes and re-encodes a fixture through BSL; it
 does not apply or verify BIB/BCB security blocks. The separate
 `bplib_bsl_security` endpoint bridge uses Mock BPA host services plus BSL
-AES-GCM to protect/accept complete wire bundles for the optional five-node lab.
+AES-256-GCM and optional HMAC-SHA-512 to protect and accept wire bundles for the optional five-node lab.
 
 The Python path is independent: source, relay, and ground threads exchange
 AES-GCM-protected CBOR maps over loopback UDP. A `bp: 7` map field does not make
 these records BPv7 bundles. All three participants possess the same key, so the
 relay can authenticate/decrypt records. These client-test simulations do not call the C adapter or cFS. The separate
 `demo/five_node.py` controller builds and launches five actual cFS processes.
+
+## Requirements in the C implementation
+
+The [DIG matrix](dig-requirements-trace.md) records the source edition and the
+baseline for each review. The examples below identify specific C execution paths.
+The matrix also includes candidate matches that still need verification.
+
+| Requirement or contract | Implementation and verification |
+| --- | --- |
+| DTN.4.00010, application payload acceptance | `BPLib_PI_Ingress` and `BPLib_PI_TryIngress` share channel validation and bundle creation. `Test_BPLib_PI_TryIngress_FullQueue` checks the queue timeout and release of a refused allocation. |
+| DTN.3.00080, DTN.3.00090 and DTN.3.00180, payload confidentiality, authentication and integrity | The endpoint checks its configured security source, target and RFC 9173 parameters. `demo/test_security.py` exercises the compiled adapter. These checks apply to the configured security profile. |
+| DTN.3.00020, retention assurance | `integration/storage_recovery_regression.c` exercises stored bundle recovery. The five-node delivery test checks that custody is released after signal processing. These tests cover the lab retention policy. |
+| BPNode restart and key rotation (local lifecycle contract) | `integration/bpnode_ingress_regression.c` checks when Software Bus unsubscribe is valid. The native restart test reloads the endpoint under cFS and checks the replacement key. |
+| Ordered video playback (local application contract) | `demo/test_five_node_stream.py` checks delayed segments, corrupt payloads, cancellation and completion markers. |
 
 ## Local source inventory
 
@@ -38,7 +52,7 @@ databases are outside this inventory.
 | `integration/endpoint_restart_probe.c` | Test-only cFS app that requests a BPNode restart and verifies key rotation with the bridge kept resident |
 | `integration/bplib_bsl_adapter.c` | Translate primary/payload metadata; Mock BPA decode/encode |
 | `integration/bplib_bsl_security.h` | Endpoint wire-security API and ownership contract |
-| `integration/bplib_bsl_security.c` | BSL BCB AES-256-GCM protection/acceptance with fixed demo endpoint policy |
+| `integration/bplib_bsl_security.c` | BCB confidentiality and optional BIB payload authentication with the configured demo endpoint policy |
 | `integration/bplib_tcp_cla.h` | Protocol configuration, context lifetime, public transport API |
 | `integration/bplib_tcp_cla.c` | Socket setup, handshake, STCP framing, TCPCLv4 dispatcher/ACKs |
 | `integration/bplib_socket_compat.h` | POSIX/Winsock handle types, errors, polling, socket close |

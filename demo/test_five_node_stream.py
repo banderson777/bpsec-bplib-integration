@@ -4,13 +4,143 @@ import hashlib
 import json
 import struct
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
+from urllib.request import Request, urlopen
 
 from five_node import (
-    file_completion_record, file_marker, live_playlist, segment_records,
-    stream_file_segments, verify, watch_folder,
+    file_completion_record, file_marker, live_playlist, live_segments, segment_records,
+    stream_file_segments, verify, view, wait_for_playback, watch_folder,
 )
+
+
+class PlaybackReadiness(unittest.TestCase):
+    """Exercise verified and live playback when segments arrive late, damaged, or out of order."""
+    def setUp(self):
+        """Create an isolated receive folder and a three-segment manifest with independent digests."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.output = Path(temporary.name)
+        self.manifest = self.output / 'manifest.json'
+        self.manifest.write_text(json.dumps(dict(segments=[
+            dict(segment=i, size=1, sha256=hashlib.sha256(data).hexdigest())
+            for i, data in enumerate((b'a', b'b', b'c'))
+        ])))
+
+    def test_default_waits_through_out_of_order_delivery(self):
+        """Require all indexed segments even when a later segment has already arrived."""
+        (self.output / 'ground-000000.ts').write_bytes(b'a')
+        (self.output / 'ground-000002.ts').write_bytes(b'c')
+
+        def finish_delivery(_):
+            """Publish the missing middle segment before marking the transfer complete."""
+            (self.output / 'ground-000001.ts').write_bytes(b'b')
+            (self.output / 'complete').touch()
+
+        with patch('five_node.time.sleep', side_effect=finish_delivery) as sleep:
+            wait_for_playback(self.manifest, self.output, 0)
+        sleep.assert_called_once()
+
+    def test_verified_playback_rejects_corrupted_segment(self):
+        """Reject a complete transfer whose middle segment has the wrong digest."""
+        for i, data in enumerate((b'a', b'x', b'c')):
+            (self.output / f'ground-{i:06d}.ts').write_bytes(data)
+        (self.output / 'complete').touch()
+        with self.assertRaisesRegex(RuntimeError, 'segment 1 differs from source'):
+            wait_for_playback(self.manifest, self.output, 0)
+
+    def test_verified_timeout_reports_progress(self):
+        """Report how many expected segments are available when the wait expires."""
+        (self.output / 'ground-000000.ts').write_bytes(b'a')
+        with patch('five_node.time.monotonic', side_effect=(0, 2)):
+            with self.assertRaisesRegex(TimeoutError, '1/3 segments published'):
+                wait_for_playback(self.manifest, self.output, 1)
+
+    def test_live_stream_waits_at_gap_then_resumes_without_skipping(self):
+        """Yield the contiguous prefix, wait for the missing segment, and resume in order."""
+        (self.output / 'ground-000000.ts').write_bytes(b'a')
+        (self.output / 'ground-000002.ts').write_bytes(b'c')
+        stop = threading.Event()
+        reported = []
+
+        def waiting(index):
+            """Publish the delayed segment when the consumer reports its index."""
+            reported.append(index)
+            if index == 1:
+                (self.output / 'ground-000001.ts').write_bytes(b'b')
+                (self.output / 'complete').touch()
+
+        with patch.object(stop, 'wait') as wait:
+            payload = b''.join(path.read_bytes() for path in
+                               live_segments(self.manifest, self.output, stop, waiting))
+        self.assertEqual(payload, b'abc')
+        self.assertEqual(reported, [None, 1, None, None])
+        wait.assert_called_once()
+
+    def test_cancel_stops_waiting_without_removing_received_data(self):
+        """Leave already published segments on disk when a viewer cancels its wait."""
+        stop = threading.Event()
+        later = self.output / 'ground-000002.ts'
+        later.write_bytes(b'c')
+
+        def cancel(index):
+            """Cancel the consumer at the first gap."""
+            self.assertEqual(index, 0)
+            stop.set()
+
+        self.assertEqual(list(live_segments(self.manifest, self.output, stop, cancel)), [])
+        self.assertEqual(later.read_bytes(), b'c')
+
+    def test_live_stream_sees_segments_added_after_start(self):
+        """Re-read a growing manifest after playback has begun."""
+        self.manifest.write_text('{"segments":[]}')
+        stop = threading.Event()
+        segment = self.output / 'ground-000000.ts'
+
+        def publish(_):
+            """Publish the first segment and atomically replace the initially empty manifest."""
+            replacement = self.manifest.with_suffix('.tmp')
+            replacement.write_text('{"segments":[{"segment":0}]}')
+            segment.write_bytes(b'a')
+            replacement.replace(self.manifest)
+            (self.output / 'complete').touch()
+
+        with patch.object(stop, 'wait', side_effect=publish):
+            self.assertEqual(list(live_segments(self.manifest, self.output, stop, lambda _: None)), [segment])
+
+    def test_live_stream_rejects_completion_marker_with_gap(self):
+        """Reject a final marker if expected segment files are still missing."""
+        (self.output / 'complete').touch()
+        with self.assertRaisesRegex(RuntimeError, 'complete with missing segments'):
+            list(live_segments(self.manifest, self.output, threading.Event(), lambda _: None))
+
+    def test_browser_can_extend_a_wait_and_cancel_live_playback(self):
+        """Exercise the HTTP controls and verify cancellation terminates the player."""
+        from unittest.mock import Mock
+
+        process = Mock()
+        process.poll.return_value = None
+        output = self.output / 'node5/output'
+        output.mkdir(parents=True)
+
+        def exercise_controls(url):
+            """Read the reported gap, extend the wait, then cancel via the local HTTP interface."""
+            with urlopen(url, timeout=2) as page:
+                self.assertIn(b'Wait for more video', page.read())
+            with urlopen(url + 'status', timeout=2) as response:
+                self.assertEqual(json.load(response)['segment'], 0)
+            with urlopen(Request(url + 'wait', method='POST'), timeout=2) as response:
+                self.assertEqual(response.status, 204)
+            with urlopen(Request(url + 'cancel', method='POST'), timeout=2) as response:
+                self.assertEqual(response.status, 204)
+
+        with patch('five_node.shutil.which', return_value='ffplay'), \
+             patch('five_node.subprocess.Popen', return_value=process), \
+             patch('five_node.open_playback_controls', side_effect=exercise_controls):
+            view(self.output, 'ffplay', 2.0, 0)
+        process.terminate.assert_called_once()
+        self.assertFalse((output / 'complete').exists())
 
 
 class StreamingRecords(unittest.TestCase):
