@@ -490,3 +490,13 @@ python3 demo/test_lunar_load.py --build-dir "$LUNAR_BUILD" --run-dir "$LUNAR_RUN
   --drain-seconds 1200 --audit-releases --trace-egress
 python3 demo/saturation_probe.py "$LUNAR_RUN/window64"
 ```
+
+The manual GitHub Actions workflow **Compare native source custody windows**
+uses one Ubuntu 24.04 runner and one build. It compares windows 32 and 64 at
+20 files/s/source, then raises the window-64 offer rate in steps. It flags a
+sustained backlog when each of the last two 40-second intervals adds more than
+one second of offered work and at least five seconds of work remain at cutoff.
+At the first flagged higher rate it runs a `max` control to distinguish source
+gating from downstream congestion. The artifact contains per-node effective
+settings, source gate decisions summarized against published inputs, route
+counts, TCPCL ACK timing, file inventories and custody audits.

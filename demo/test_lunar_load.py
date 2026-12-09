@@ -220,8 +220,9 @@ def run_test(args):
         wait_for_contacts(run, processes)
         windows = {}
         for node in processes:
-            expected = (args.source_custody_window if node <= 4 and args.source_custody_window is not None
-                        else 1024 if node <= 5 else source_window('max'))
+            expected = 1024 if node <= 5 else source_window('max')
+            if node <= 4 and args.source_custody_window is not None:
+                expected = args.source_custody_window
             marker = f'DEMO node={node} source_custody_window={expected}'
             if marker not in (run / f'node{node}.log').read_text(errors='replace').splitlines():
                 raise RuntimeError(f'node {node} did not confirm custody window {expected}')

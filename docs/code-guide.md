@@ -35,8 +35,7 @@ The matrix also includes candidate matches that still need verification.
 | DTN.4.00010, application payload acceptance | `BPLib_PI_Ingress` and `BPLib_PI_TryIngress` share channel validation and bundle creation. `Test_BPLib_PI_TryIngress_FullQueue` checks the queue timeout and release of a refused allocation. |
 | DTN.3.00080, DTN.3.00090 and DTN.3.00180, payload confidentiality, authentication and integrity | The endpoint checks its configured security source, target and RFC 9173 parameters. `demo/test_security.py` exercises the compiled adapter. These checks apply to the configured security profile. |
 | DTN.3.00020, retention assurance | `integration/storage_recovery_regression.c` exercises stored bundle recovery. The five-node delivery test checks that custody is released after signal processing. These tests cover the lab retention policy. |
-| BPNode restart and key rotation (local lifecycle contract) | `integration/bpnode_demo_window_test.c` | Exercises custody-window parsing, role defaults and admission arithmetic at unsigned-long boundaries. |
-| `integration/bpnode_ingress_regression.c` checks when Software Bus unsubscribe is valid. The native restart test reloads the endpoint under cFS and checks the replacement key. |
+| BPNode restart and key rotation (local lifecycle contract) | `integration/bpnode_ingress_regression.c` checks when Software Bus unsubscribe is valid. The native restart test reloads the endpoint under cFS and checks the replacement key. |
 | Ordered video playback (local application contract) | `demo/test_five_node_stream.py` checks delayed segments, corrupt payloads, cancellation and completion markers. |
 
 ## Local source inventory
