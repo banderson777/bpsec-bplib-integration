@@ -1,5 +1,35 @@
 # Four-source lunar load test
 
+## Dedicated destinations for LUN1 through LUN4
+
+Ten native C BPNode/cFS processes run four surface nodes, the orbiter, the Earth ground station, and four Mission Operations Centers. The ground station has six simultaneous duplex TCPCLv4 contacts: two inbound paths and four outbound paths. It routes by the BPv7 destination EID.
+
+| Lunar source | Source EID | Path to Earth | Mission destination | Receiver output in the run directory |
+| --- | --- | --- | --- | --- |
+| LUN1 | `ipn:10.1` | Orbiter → ground | MOC1, `ipn:50.1` | `node7/output/` |
+| LUN2 | `ipn:11.1` | Orbiter → ground | MOC2, `ipn:51.1` | `node8/output/` |
+| LUN3 | `ipn:12.1` | Orbiter → ground | MOC3, `ipn:52.1` | `node9/output/` |
+| LUN4 | `ipn:13.1` | Direct to ground | MOC4, `ipn:53.1` | `node10/output/` |
+
+Each pair receives its own session, BIB key and BCB key. Each MOC verifies its configured source and destination and writes its own receipts and reconstructed files. Both relays forward without payload keys. Each LUN sends one completion record after its own data arrives.
+
+From the Linux integration checkout, use the [native build prerequisites](five-node-video-test.md) and a separate build directory.
+
+```sh
+export MOC_BUILD="$HOME/bpsec-four-moc-build"
+export MOC_RUN="$(mktemp -d "$HOME/bpsec-four-moc-XXXXXX")"
+python3 demo/five_node.py build --four-mocs --build-dir "$MOC_BUILD"
+python3 demo/test_lunar_four.py --build-dir "$MOC_BUILD" --run-dir "$MOC_RUN/baseline" --counts 2 3 4 5
+python3 demo/test_lunar_four.py --build-dir "$MOC_BUILD" --run-dir "$MOC_RUN/moc2-offline" \
+  --counts 4 6 8 10 --withhold moc2 --hold-seconds 4 --timeout 180
+```
+
+The runner selects the topology from the build directory. Use `--withhold moc1` through `--withhold moc4` to keep one MOC offline until the minimum hold time elapses and the three online MOCs finish. The test checks that ground still has custody for the offline destination before bringing it up. In this build, `--withhold receiver` selects MOC1. For a ground outage, use `--withhold ground`. Reserve loopback ports from base + 1 through base + 9. Count and pacing arguments are ordered LUN1, LUN2, LUN3, LUN4.
+
+The run manifest maps named LUNs to named MOCs and their output directories. A successful `result.json` records data deliveries per MOC, the source identities observed at each hop (including completion records), outstanding custody before reconnection, and the final custody count at each node. The runner checks every observed primary destination, each receiver's complete file and receipt inventory, and every payload hash.
+
+## Shared-receiver comparison scenario
+
 Seven native C BPNode/cFS processes exchange BPv7 bundles over six duplex TCPCLv4 loopback connections. The surface nodes have independent input queues, custody databases, and source EIDs. Three send through the orbiter. The fourth joins the network at the Earth ground station. Every data bundle is addressed to the mission receiver at `ipn:50.1`.
 
 | Source or relay | Node EID | Forwards data to |

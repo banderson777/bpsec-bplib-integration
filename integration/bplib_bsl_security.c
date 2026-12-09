@@ -18,7 +18,7 @@
 static BSL_LibCtx_t library;
 static bool initialized;
 static bool integrity_enabled;
-static uint32_t destination_allocator;
+static uint32_t destination_allocator, destination_node;
 /* The ordinary endpoint profile pins node 10. The lunar lab provisions a
  * source interval at startup and pins each ASB to the current primary source
  * throughout a transform under mutex. */
@@ -109,6 +109,7 @@ int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t inte
     if (result) { MockBPA_KeyStore_Deinit(); BSL_HostDescriptors_Clear(); return -1; }
     first_source = last_source = wire_source = 10;
     destination_allocator = allocator;
+    destination_node = 50;
     integrity_enabled = integrity_key != NULL;
     initialized = true;
     return 0;
@@ -122,6 +123,15 @@ int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_k
     if (BPLib_BSL_SecurityInitForAllocator(key, integrity_key, 0)) return -1;
     first_source = source ? source : 10;
     last_source = source ? source : 13;
+    return 0;
+}
+
+/** Pin a dedicated native MOC and its sole lunar source before workers start.
+ * The pair index is one-based; both endpoints load the same pair-specific keys. */
+int BPLib_BSL_SecurityInitLunarPair(const uint8_t key[32], const uint8_t integrity_key[64], unsigned pair)
+{
+    if (pair < 1 || pair > 4 || BPLib_BSL_SecurityInitLunar(key, integrity_key, 9 + pair)) return -1;
+    destination_node = 49 + pair;
     return 0;
 }
 
@@ -333,7 +343,7 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
     for (wire_source = first_source; wire_source <= last_source; ++wire_source)
         if (ipn(&bundle->primary_block.src_node_id, 0, wire_source, 1)) break;
     if (wire_source > last_source ||
-        !ipn(&bundle->primary_block.dest_eid, destination_allocator, 50, 1) || bundle->primary_block.flags & 3) goto done;
+        !ipn(&bundle->primary_block.dest_eid, destination_allocator, destination_node, 1) || bundle->primary_block.flags & 3) goto done;
     uint64_t next_number = 2, bib_number = 0;
     uint64_t bcb_numbers[2], bcb_targets[2];
     uint8_t nonces[2][12];

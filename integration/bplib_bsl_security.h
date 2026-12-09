@@ -30,6 +30,9 @@ int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t inte
  * Pass a source node (10–13), or zero for the shared receiver. */
 int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_key[64], unsigned source);
 
+/** Bind the protected payload to LUN(pair) and MOC(pair), for pair 1 through 4. */
+int BPLib_BSL_SecurityInitLunarPair(const uint8_t key[32], const uint8_t integrity_key[64], unsigned pair);
+
 /** Release the library and its key store. Safe to call when uninitialized. */
 void BPLib_BSL_SecurityClose(void);
 

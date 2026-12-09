@@ -386,7 +386,7 @@ python3 demo/test_five_node.py --build-dir "$BPSEC_BUILD" \
 
 The [four-source lunar scenario](lunar-four-source.md) uses a separate native
 mission build. Three sources share an orbital relay. The fourth reaches Earth
-directly. Both paths share one ground station and a downstream mission receiver.
+directly. Both paths share one ground station. Build with `--four-mocs` to forward each LUN to its paired MOC, or `--lunar-four` for a shared receiver.
 
 ### Native custody edge tests
 

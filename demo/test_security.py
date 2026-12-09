@@ -24,6 +24,7 @@ class EndpointSecurity(unittest.TestCase):
     def setUpClass(cls):
         """Load the compiled bridge once and declare its pointer and size argument types."""
         cls.lib = ctypes.CDLL(str(LIBRARY))
+        cls.lib.BPLib_BSL_SecurityInitLunarPair.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
         cls.lib.BPLib_BSL_SecurityInitLunar.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
         cls.lib.BPLib_BSL_SecurityInit.argtypes = [ctypes.c_void_p]
         cls.lib.BPLib_BSL_SecurityInitWithIntegrity.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
@@ -82,6 +83,32 @@ class EndpointSecurity(unittest.TestCase):
         self.lib.BPLib_BSL_SecurityClose()
         self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, integrity_key), 0)
         self.transform(False, encrypted[1][1], success=False)
+
+    def test_dedicated_moc_routes(self):
+        """Only the configured LUN and MOC tuples are authorized, even with identical test keys."""
+        init_pair = self.lib.BPLib_BSL_SecurityInitLunarPair
+        integrity = os.urandom(64)
+        self.lib.BPLib_BSL_SecurityClose()
+        self.assertNotEqual(init_pair(self.key, integrity, 0), 0)
+        self.assertNotEqual(init_pair(self.key, integrity, 5), 0)
+        protected = {}
+        for pair in range(1, 5):
+            self.assertEqual(init_pair(self.key, integrity, pair), 0)
+            blocks = cbor2.loads(self.plain)
+            blocks[0][3][1][0] = 49 + pair
+            blocks[0][4][1][0] = 9 + pair
+            plain = wire(blocks)
+            protected[pair] = self.transform(True, plain)
+            self.assertEqual(cbor2.loads(self.transform(False, protected[pair])), blocks)
+            blocks[0][3][1][0] = 50 + pair % 4
+            self.transform(True, wire(blocks), success=False)
+            self.lib.BPLib_BSL_SecurityClose()
+        for pair in range(1, 5):
+            self.assertEqual(init_pair(self.key, integrity, pair), 0)
+            for other, bundle in protected.items():
+                if other != pair:
+                    self.transform(False, bundle, success=False)
+            self.lib.BPLib_BSL_SecurityClose()
 
     def test_combined_bib_and_bcb_roundtrip(self):
         """Require both GCM targets and the full-scope BIB before delivery."""
