@@ -1,0 +1,241 @@
+diff --git a/bpa/ct/src/bplib_ct.c b/bpa/ct/src/bplib_ct.c
+index 78425de6..4844de6a 100644
+--- a/bpa/ct/src/bplib_ct.c
++++ b/bpa/ct/src/bplib_ct.c
+@@ -1,3 +1,4 @@
++#include "bplib_lab_trace.h"
+ /* Local integration modifications (banderson777, 2026); see LOCAL_CHANGES.md. */
+ /*
+  * NASA Docket No. GSC-19,559-1, and identified as "Delay/Disruption Tolerant Networking 
+@@ -97,6 +98,10 @@ BPLib_Status_t BPLib_CT_SignalCustodyImpl(BPLib_Instance_t *Inst, BPLib_Bundle_t
+ 
+         Status = BPLib_CT_AddToOpenCcs(Inst, OpenCcsIdx, Bundle->Meta.IngressID,
+                                         CtebPtr, DispCode);
++        BPLAB("signal_queue", "id=%u contact=%u sid=%llu seq=%llu disp=%d status=%d",
++              (unsigned)Bundle->blocks.PrimaryBlock.BundleId, (unsigned)Bundle->Meta.IngressID,
++              (unsigned long long)CtebPtr->BundleSeqId, (unsigned long long)CtebPtr->BundleSeqNum,
++              (int)DispCode, (int)Status);
+     }
+ 
+     if (DispCode == BPLib_CT_CustodyAccepted)
+@@ -108,6 +113,10 @@ BPLib_Status_t BPLib_CT_SignalCustodyImpl(BPLib_Instance_t *Inst, BPLib_Bundle_t
+         {
+             Inst->Ct.BundleCountInCustody++;
+             DbEntry->State = BPLib_CT_InCustody;
++            BPLAB("accept", "id=%u src=%llu created=%llu seq=%llu", (unsigned)DbEntry->BundleId,
++                  (unsigned long long)Bundle->blocks.PrimaryBlock.SrcEID.Node,
++                  (unsigned long long)Bundle->blocks.PrimaryBlock.Timestamp.CreateTime,
++                  (unsigned long long)Bundle->blocks.PrimaryBlock.Timestamp.SequenceNumber);
+             BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_ACCEPTED_CUSTODY, 1);
+         }
+ 
+@@ -421,6 +430,8 @@ BPLib_Status_t BPLib_CT_UpdateBundle(BPLib_Instance_t* Inst, BPLib_Bundle_t *Bun
+                     CtebPtr->BundleSeqId = SeqId;
+                     CtebPtr->BundleSeqNum = SeqNum;
+                     DbEntry->State = BPLib_CT_Transmitted;
++                    BPLAB("assignment", "id=%u contact=%u sid=%llu seq=%llu", (unsigned)DbEntry->BundleId,
++                          (unsigned)Bundle->Meta.EgressID, (unsigned long long)SeqId, (unsigned long long)SeqNum);
+                 }
+             }
+         }
+diff --git a/bpa/ct/src/bplib_ct_ccs.c b/bpa/ct/src/bplib_ct_ccs.c
+index 174186c4..486b1cf4 100644
+--- a/bpa/ct/src/bplib_ct_ccs.c
++++ b/bpa/ct/src/bplib_ct_ccs.c
+@@ -1,3 +1,4 @@
++#include "bplib_lab_trace.h"
+ /* Local integration modifications (banderson777, 2026); see LOCAL_CHANGES.md. */
+ /*
+  * NASA Docket No. GSC-19,559-1, and identified as "Delay/Disruption Tolerant Networking 
+@@ -250,7 +251,9 @@ void BPLib_CT_BuildAndSendOpenCcs_Impl(BPLib_Instance_t* Instance, BPLib_CT_Open
+ {
+     /* Have ARP build CCS and send the open CCS */
+     /* Keep the sequence ranges available for retry until the job queue owns the signal. */
+-    if (BPLib_ARP_ProcessInProgressCcs(Instance, OpenCcs) == BPLIB_SUCCESS)
++    BPLib_Status_t result = BPLib_ARP_ProcessInProgressCcs(Instance, OpenCcs);
++    BPLAB("signal_submit", "contact=%u status=%d", (unsigned)OpenCcs->ContactId, (int)result);
++    if (result == BPLIB_SUCCESS)
+         BPLib_CT_ResetOpenCcs(OpenCcs);
+ 
+     return;
+@@ -322,6 +325,9 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
+             else if (SeqRangeIdx % 2 == 0)
+             {
+                 BundleId = DbEntry->BundleId;
++                BPLAB("signal_received", "id=%u sid=%llu seq=%llu disp=%d", (unsigned)BundleId,
++                      (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum,
++                      (int)SeqCollection->DispositionCode);
+ 
+                 /* Positive disposition code indicates custody was accepted */
+                 if (SeqCollection->DispositionCode > 0)
+@@ -339,6 +345,8 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
+                         if (DbEntry->State != BPLib_CT_Initialized && DbEntry->State != BPLib_CT_Transferred)
+                             Inst->Ct.BundleCountInCustody--;
+                         DbEntry->State = BPLib_CT_Transferred;
++                        BPLAB("release", "id=%u sid=%llu seq=%llu", (unsigned)BundleId,
++                              (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum);
+                     }
+ 
+                     BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_CUSTODY_TRANSFERRED, 1);
+diff --git a/bpa/stor/src/bplib_stor.c b/bpa/stor/src/bplib_stor.c
+index d62490bb..912a005d 100644
+--- a/bpa/stor/src/bplib_stor.c
++++ b/bpa/stor/src/bplib_stor.c
+@@ -1,3 +1,4 @@
++#include "bplib_lab_trace.h"
+ /* Local integration modifications (banderson777, 2026); see LOCAL_CHANGES.md. */
+ /*
+  * NASA Docket No. GSC-19,559-1, and identified as "Delay/Disruption Tolerant Networking 
+@@ -38,6 +39,22 @@
+ #include "bplib_inst.h"
+ 
+ #include <stdio.h>
++#ifdef BPLIB_LUNAR_TRACE
++/** Time storage serialization separately from the SQL work performed under the lock. */
++static inline int lab_storage_lock(pthread_mutex_t *mutex, const char *op)
++{
++    if (!getenv("BPLIB_ORBIT_PROBE")) return pthread_mutex_lock(mutex);
++    uint64_t start = lab_clock();
++    int rc = pthread_mutex_lock(mutex);
++    uint64_t elapsed = lab_clock()-start;
++    BPLAB("db_wait", "op=%s ns=%llu rc=%d", op, (unsigned long long)elapsed, rc);
++    return rc;
++}
++#define STORAGE_LOCK(m) lab_storage_lock((m), __func__)
++#else
++#define STORAGE_LOCK(m) pthread_mutex_lock(m)
++#endif
++
+ 
+ /* ======= */
+ /* Globals */
+@@ -284,7 +301,7 @@ BPLib_Status_t BPLib_STOR_StoreBundle(BPLib_Instance_t* Inst, BPLib_Bundle_t* Bu
+ 
+     CacheInst = &Inst->BundleStorage;
+ 
+-    pthread_mutex_lock(&CacheInst->lock);
++    STORAGE_LOCK(&CacheInst->lock);
+ 
+     size_t Remaining = CacheInst->BytesStorageInUse < BPLIB_MAX_STORED_BUNDLE_BYTES
+         ? BPLIB_MAX_STORED_BUNDLE_BYTES - CacheInst->BytesStorageInUse : 0;
+@@ -359,7 +376,7 @@ BPLib_Status_t BPLib_STOR_FlushPending(BPLib_Instance_t* Inst)
+         return BPLIB_NULL_PTR_ERROR;
+     }
+ 
+-    pthread_mutex_lock(&Inst->BundleStorage.lock);
++    STORAGE_LOCK(&Inst->BundleStorage.lock);
+ 
+     if (Inst->BundleStorage.InsertBatchSize > 0)
+     {
+@@ -443,7 +460,7 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
+         EgressQueue = &(Inst->ContactEgressJobs[EgressID]);
+     }
+ 
+-    pthread_mutex_lock(&CacheInst->lock);
++    STORAGE_LOCK(&CacheInst->lock);
+ 
+     /* Ingress can stay busy for an entire contact. Give each egress poll
+      * a bounded batch so eligible custody retransmissions can progress.
+@@ -589,7 +606,7 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
+ 
+     CacheInst = &Inst->BundleStorage;
+ 
+-    pthread_mutex_lock(&CacheInst->lock);    
++    STORAGE_LOCK(&CacheInst->lock);
+ 
+     /* Retry retained custody work even when traffic suppresses garbage collection. */
+     if (CacheInst->CustodyUpdateBatch.Size > 0)
+@@ -729,7 +746,7 @@ BPLib_Status_t BPLib_STOR_Cleanup(BPLib_Instance_t* Inst)
+     BPLib_EM_SendEvent(BPLIB_STOR_CLEANUP_INF_EID, BPLib_EM_EventType_INFORMATION,
+             "Beginning storage cleanup. This may take a while and may interrupt any pending storage operations.");
+ 
+-    pthread_mutex_lock(&(Inst->BundleStorage.lock));
++    STORAGE_LOCK(&(Inst->BundleStorage.lock));
+ 
+     Status = BPLib_SQL_Cleanup(Inst);
+ 
+@@ -750,8 +767,13 @@ BPLib_Status_t BPLib_STOR_AddToCustodialUpdateBatch(BPLib_Instance_t *Inst, uint
+     /* A CCS may release upstream custody as soon as this returns success.
+      * Commit synchronously: no accepted operation exists only in RAM. */
+     BPLib_STOR_CtUpdateBatch_t Batch = {.Size = 1, .BundleIDs = {BundleId}, .Ops = {Op}};
+-    pthread_mutex_lock(&Inst->BundleStorage.lock);
++    STORAGE_LOCK(&Inst->BundleStorage.lock);
++#ifdef BPLIB_LUNAR_TRACE
++    uint64_t start_sql = lab_clock();
++#endif
+     BPLib_Status_t Status = BPLib_SQL_UpdateCustodialBundles(Inst, &Batch);
++    BPLAB("db_custody", "id=%u op=%d ns=%llu rc=%d", (unsigned)BundleId, (int)Op,
++          (unsigned long long)(lab_clock()-start_sql), (int)Status);
+     pthread_mutex_unlock(&Inst->BundleStorage.lock);
+     return Status;
+ }
+@@ -765,7 +787,7 @@ void BPLib_STOR_UpdateCustodialBundles(BPLib_Instance_t* Inst)
+         return;
+     }
+ 
+-    pthread_mutex_lock(&(Inst->BundleStorage.lock));
++    STORAGE_LOCK(&(Inst->BundleStorage.lock));
+ 
+     CustodyBatch = &(Inst->BundleStorage.CustodyUpdateBatch);
+ 
+@@ -794,7 +816,7 @@ BPLib_Status_t BPLib_STOR_SetNewRetransmitTrigger(BPLib_Instance_t *Inst, uint32
+         return BPLIB_INVALID_CONT_ID_ERR;
+     }
+ 
+-    pthread_mutex_lock(&(Inst->BundleStorage.lock));
++    STORAGE_LOCK(&(Inst->BundleStorage.lock));
+ 
+     Status = BPLib_SQL_SetNewRetransmitTrigger(Inst, ContactId,
+                 Inst->ContCtxt[ContactId].Config.DestEIDs, BPLIB_MAX_CONTACT_DEST_EIDS, 
+diff --git a/inc/bplib_lab_trace.h b/inc/bplib_lab_trace.h
+new file mode 100644
+index 00000000..793c447a
+--- /dev/null
++++ b/inc/bplib_lab_trace.h
+@@ -0,0 +1,46 @@
++/** Opt-in Linux mission test probes. Ordinary builds omit timers and trace I/O. */
++#ifndef BPLIB_LAB_TRACE_H
++#define BPLIB_LAB_TRACE_H
++#ifdef BPLIB_LUNAR_TRACE
++#ifndef _POSIX_C_SOURCE
++#define _POSIX_C_SOURCE 200809L
++#endif
++#include <errno.h>
++#include <pthread.h>
++#include <stdarg.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <time.h>
++#include <unistd.h>
++/** Use the same Linux monotonic epoch as the workload publisher and delivery probes. */
++static inline uint64_t lab_clock(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
++}
++/** Write a bounded event with a single write. Trace failures never change the caller's errno. */
++static inline void lab_event(const char *kind, const char *format, ...)
++{
++    if (!getenv("BPLIB_ORBIT_PROBE")) return;
++    int saved = errno;
++    char line[512];
++    int prefix = snprintf(line, sizeof(line), "BPTRACE %llu %s ", (unsigned long long)lab_clock(), kind);
++    if (prefix > 0 && (size_t)prefix < sizeof(line)-1) {
++        va_list args;
++        va_start(args, format);
++        int n = vsnprintf(line+prefix, sizeof(line)-(size_t)prefix-1, format, args);
++        va_end(args);
++        if (n >= 0 && (size_t)n < sizeof(line)-(size_t)prefix-1) {
++            line[prefix+n] = '\n';
++            (void)write(STDERR_FILENO, line, (size_t)(prefix+n+1));
++        }
++    }
++    errno = saved;
++}
++#define BPLAB(...) lab_event(__VA_ARGS__)
++#else
++#define BPLAB(...) ((void)0)
++#endif
++#endif

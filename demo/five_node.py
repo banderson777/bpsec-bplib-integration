@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_VIDEO = ROOT / 'moon-30s.mp4'
 
 
-def build(directory, *, lunar_four=False, four_mocs=False):
+def build(directory, *, lunar_four=False, four_mocs=False, orbit_trace=False):
     """Build the endpoint bridge and a dedicated native cFS mission."""
     directory.mkdir(parents=True, exist_ok=True)
     subprocess.run(['cmake', '-S', str(ROOT / 'integration'), '-B', str(directory / 'integration')], check=True)
@@ -48,6 +48,8 @@ set(MISSION_GLOBAL_APPLIST bpnode bplib sch_lab)
     contact_option = 'add_compile_definitions(BPLIB_MAX_NUM_CONTACTS=4)' if lunar_four else ''
     if four_mocs:
         contact_option = 'add_compile_definitions(BPLIB_MAX_NUM_CONTACTS=6)'
+    if orbit_trace:
+        contact_option += '\nadd_compile_definitions(BPLIB_LUNAR_TRACE=1)'
     original = (ROOT / 'cfs-buildconfig/global_build_options.cmake').read_text()
     security = directory / 'integration/libbplib_bsl_security.so'
     (mission / 'global_build_options.cmake').write_text(original + f'''
@@ -826,6 +828,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     builder = sub.add_parser('build'); builder.add_argument('--build-dir', type=Path, default=ROOT / 'demo/build')
+    builder.add_argument('--orbit-trace', action='store_true', help='compile Linux orbital custody and transport diagnostics')
     mission_profile = builder.add_mutually_exclusive_group()
     mission_profile.add_argument('--four-mocs', action='store_true', help='build the six-contact ground station for four MOCs')
     mission_profile.add_argument('--lunar-four', action='store_true', help='build the four-contact lunar lab mission')
@@ -864,7 +867,7 @@ def main():
     if hasattr(args, 'build_dir'): args.build_dir = args.build_dir.resolve()
     if hasattr(args, 'run_dir'): args.run_dir = args.run_dir.resolve()
     if hasattr(args, 'watch_dir'): args.watch_dir = args.watch_dir.resolve()
-    if args.command == 'build': build(args.build_dir.resolve(), lunar_four=args.lunar_four, four_mocs=args.four_mocs)
+    if args.command == 'build': build(args.build_dir.resolve(), lunar_four=args.lunar_four, four_mocs=args.four_mocs, orbit_trace=args.orbit_trace)
     elif args.command == 'prepare':
         if args.segment_dir is not None:
             prepare(args.run_dir, args.build_dir, args.segment_dir, args.chunk_bytes)

@@ -1,0 +1,69 @@
+diff --git a/fsw/src/bpnode_demo.c b/fsw/src/bpnode_demo.c
+index cd70edc..3a17705 100644
+--- a/fsw/src/bpnode_demo.c
++++ b/fsw/src/bpnode_demo.c
+@@ -26,7 +26,7 @@
+ #include <time.h>
+ 
+ static unsigned node, identity, contact_count;
+-static bool lunar, four_mocs, source_node, sink_node;
++static bool lunar, four_mocs, source_node, sink_node, measure_load;
+ /* Indices are native process numbers; addresses are BP node numbers. Each
+  * row lists duplex neighbors. The lower-numbered process opens the contact. */
+ static const unsigned lunar_identity[] = {0, 10, 11, 12, 13, 30, 40, 50, 51, 52, 53};
+@@ -52,6 +52,18 @@ static bool tampered_ciphertext;
+ 
+ static uint32_t get32(const uint8_t *p);
+ 
++/** Record native load-test boundaries on the Linux host's monotonic clock.
++ * ADU events identify a data segment; rx events identify a BP primary tuple
++ * and include the protected bundle's encoded length, excluding TCPCL framing. */
++static void load_event(const char *stage, unsigned source, uint64_t creation, uint64_t id, size_t bytes)
++{
++    if (!measure_load) return;
++    struct timespec now;
++    if (clock_gettime(CLOCK_MONOTONIC, &now)) return;
++    printf("BPLOAD %s %u %llu %llu %zu %llu\n", stage, source, (unsigned long long)creation,
++           (unsigned long long)id, bytes, (unsigned long long)now.tv_sec * 1000000000ULL + now.tv_nsec);
++}
++
+ /** Construct a packed IPN EID for the requested demo node and service. */
+ static BPLib_EID_t eid(uint64_t number, unsigned service)
+ {
+@@ -240,6 +252,7 @@ CFE_Status_t BPNode_DemoConfigure(void)
+     const char *value = getenv("BPNODE_DEMO_NODE");
+     const char *profile = getenv("BPNODE_DEMO_TOPOLOGY");
+     four_mocs = profile && strcmp(profile, "four-mocs") == 0;
++    measure_load = four_mocs && getenv("BPNODE_DEMO_MEASURE_LOAD") != NULL;
+     lunar = four_mocs || (profile && strcmp(profile, "lunar-four") == 0);
+     if ((profile && !lunar) || (lunar && BPLIB_MAX_NUM_CONTACTS < (four_mocs ? 6 : 4)) || !value)
+         return CFE_ES_BAD_ARGUMENT;
+@@ -617,6 +630,8 @@ void BPNode_DemoTick(void)
+             printf("DEMO source ingress=%d record=%u length=%lu\n", ingress_status, next_record, (unsigned long)length);
+             return;
+         }
++        if (measure_load && length >= 40 && !memcmp(data, "BPD1", 4))
++            load_event("admit", identity, 0, get32(data + 20), length - 40);
+         next_record++;
+     }
+ }
+@@ -921,6 +936,9 @@ BPLib_Status_t BPNode_DemoWire(bool outgoing, void *data, size_t capacity, size_
+     if (trace_ingress && status == BPLIB_SUCCESS && !admin)
+     {
+         /* Observe routing from primary blocks without exposing protected payloads. */
++        load_event("rx", (unsigned)bundle->blocks.PrimaryBlock.SrcEID.Node,
++                   bundle->blocks.PrimaryBlock.Timestamp.CreateTime,
++                   bundle->blocks.PrimaryBlock.Timestamp.SequenceNumber, *size);
+         char destination[48] = "";
+         if (four_mocs) snprintf(destination, sizeof(destination), " destination=%llu",
+                                 (unsigned long long)bundle->blocks.PrimaryBlock.DestEID.Node);
+@@ -987,6 +1005,9 @@ BPLib_Status_t BPNode_DemoWire(bool outgoing, void *data, size_t capacity, size_
+         {
+             pthread_mutex_lock(&file_lock);
+             if (deliver(payload, bundle->blocks.PayloadHeader.DataSize)) status = BPLIB_CLA_IO_ERROR;
++            else if (measure_load && bundle->blocks.PayloadHeader.DataSize >= 40 && !memcmp(payload, "BPD1", 4))
++                load_event("deliver", (unsigned)bundle->blocks.PrimaryBlock.SrcEID.Node, 0,
++                           get32(payload + 20), bundle->blocks.PayloadHeader.DataSize - 40);
+             pthread_mutex_unlock(&file_lock);
+         }
+         BPLib_MEM_BundleFree(&instance->pool, bundle);

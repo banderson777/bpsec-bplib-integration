@@ -28,6 +28,34 @@
 #include <unistd.h>
 #endif
 
+#ifdef BPLIB_LUNAR_TRACE
+#include "bplib_lab_trace.h"
+/* Only the current dispatcher owns its operation. Preserve the first underlying
+ * failure until finish_io decides whether the connection must be discarded. */
+__extension__ static __thread const char *lab_reason;
+__extension__ static __thread int lab_detail;
+__extension__ static __thread const char *lab_operation;
+#define LAB_FAILURE(rc, reason, detail) (lab_reason=(reason), lab_detail=(detail), (rc))
+/** Record both TCP ports before close, so a reconnect with a reused fd is unambiguous. */
+static void lab_close_event(BPLib_TCPCLA_t *cla, const char *reason, int detail, int status)
+{
+    if (!getenv("BPLIB_ORBIT_PROBE") || cla->SocketFd == BPLIB_INVALID_SOCKET) return;
+    int saved = errno;
+    struct sockaddr_in local = {0}, peer = {0};
+    socklen_t len = sizeof(local);
+    (void)getsockname(cla->SocketFd, (struct sockaddr *)&local, &len);
+    len = sizeof(peer);
+    (void)getpeername(cla->SocketFd, (struct sockaddr *)&peer, &len);
+    BPLAB("close", "local=%u peer=%u op=%s reason=%s detail=%d status=%d pending=%zu progress=%zu",
+          ntohs(local.sin_port), ntohs(peer.sin_port), lab_operation ? lab_operation : "lifecycle",
+          reason ? reason : "operation_status", detail, status, (size_t)cla->PendingCount, (size_t)cla->IoProgress);
+    errno = saved;
+}
+#else
+#define LAB_FAILURE(rc, reason, detail) (rc)
+#define lab_close_event(...) ((void)0)
+#endif
+
 #define CONTACT_LEN 6u
 #define INIT_FIXED_LEN 21u
 #define SEGMENT 1u
@@ -106,7 +134,10 @@ static BPLib_Status_t finish_io(BPLib_TCPCLA_t *cla, BPLib_Status_t status)
     /* Only an idle timeout is resumable. Never reuse a partly consumed frame. */
     if (status != BPLIB_SUCCESS &&
         (status != BPLIB_CLA_TIMEOUT || cla->IoProgress || cla->RxData))
+    {
+        lab_close_event(cla, lab_reason, lab_detail, status);
         close_unlocked(cla);
+    }
     return status;
 }
 
@@ -161,7 +192,7 @@ static BPLib_Status_t wait_fd(intptr_t fd, short events, uint32_t timeout_ms)
         if (deadline)
         {
             uint64_t now = now_ms();
-            if (now >= deadline) return BPLIB_CLA_TIMEOUT;
+            if (now >= deadline) return LAB_FAILURE(BPLIB_CLA_TIMEOUT, "poll_deadline", events);
             uint64_t left = deadline - now;
             remaining = left > INT_MAX ? INT_MAX : (int)left;
         }
@@ -177,7 +208,7 @@ static BPLib_Status_t wait_fd(intptr_t fd, short events, uint32_t timeout_ms)
     }
     if (result == 0) return BPLIB_CLA_TIMEOUT;
     if (result < 0 || (pfd.revents & (POLLERR | POLLNVAL)) ||
-        !(pfd.revents & events)) return BPLIB_OS_ERROR;
+        !(pfd.revents & events)) return LAB_FAILURE(BPLIB_OS_ERROR, "poll_error", result < 0 ? bplib_socket_last_error() : pfd.revents);
     return BPLIB_SUCCESS;
 }
 
@@ -193,7 +224,7 @@ static BPLib_Status_t transfer(BPLib_TCPCLA_t *cla, void *buffer, size_t length,
         if (cla->Deadline)
         {
             uint64_t now = now_ms();
-            if (now >= cla->Deadline) return BPLIB_CLA_TIMEOUT;
+            if (now >= cla->Deadline) return LAB_FAILURE(BPLIB_CLA_TIMEOUT, "io_deadline", writing);
             uint64_t left = cla->Deadline - now;
             timeout_ms = left > INT_MAX ? INT_MAX : (uint32_t)left;
         }
@@ -215,12 +246,12 @@ static BPLib_Status_t transfer(BPLib_TCPCLA_t *cla, void *buffer, size_t length,
                                )
                         : recv((int)cla->SocketFd, cursor + done, length - done, 0);
 #endif
-        if (count == 0) return BPLIB_OS_ERROR;
+        if (count == 0) return LAB_FAILURE(BPLIB_OS_ERROR, "peer_eof", writing);
         if (count < 0)
         {
             if (bplib_socket_would_block(bplib_socket_last_error()) ||
                 bplib_socket_interrupted(bplib_socket_last_error())) continue;
-            return BPLIB_OS_ERROR;
+            return LAB_FAILURE(BPLIB_OS_ERROR, writing ? "send_error" : "recv_error", bplib_socket_last_error());
         }
         done += (size_t)count;
         cla->IoProgress += (size_t)count;
@@ -307,11 +338,11 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
         status = transfer(cla, rest, sizeof(rest), false, timeout_ms);
         if (status != BPLIB_SUCCESS) return status;
         if (!expecting_ack || get64(rest + 1) != id || get64(rest + 9) != acknowledged ||
-            (rest[0] & ~(START_FLAG | END_FLAG))) return BPLIB_OS_ERROR;
+            (rest[0] & ~(START_FLAG | END_FLAG))) return LAB_FAILURE(BPLIB_OS_ERROR, "unexpected_ack", rest[0]);
         *acked = true;
         return BPLIB_SUCCESS;
     }
-    if (type != SEGMENT) return BPLIB_OS_ERROR;
+    if (type != SEGMENT) return LAB_FAILURE(BPLIB_OS_ERROR, "unexpected_message", type);
     uint8_t header[9], length[8];
     status = transfer(cla, header, sizeof(header), false, timeout_ms);
     if (status != BPLIB_SUCCESS) return status;
@@ -321,7 +352,8 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
     if (flags & START_FLAG)
     {
         uint8_t extensions[4];
-        if (cla->RxData || cla->PendingCount >= MAX_PENDING) return BPLIB_BUF_LEN_ERROR;
+        if (cla->RxData || cla->PendingCount >= MAX_PENDING)
+            return LAB_FAILURE(BPLIB_BUF_LEN_ERROR, cla->RxData ? "unfinished_transfer" : "pending_queue_full", 0);
         status = transfer(cla, extensions, sizeof(extensions), false, timeout_ms);
         if (status != BPLIB_SUCCESS) return status;
         if (get32(extensions)) return BPLIB_UNIMPLEMENTED;
@@ -345,7 +377,7 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
         if (cla->BeforeAcknowledge != NULL)
         {
             status = cla->BeforeAcknowledge(cla->RxData, cla->RxSize);
-            if (status != BPLIB_SUCCESS) return status;
+            if (status != BPLIB_SUCCESS) return LAB_FAILURE(status, "before_ack", status);
         }
         BPLib_TCPCLA_Pending_t *pending = malloc(sizeof(*pending));
         if (!pending) return BPLIB_NO_STOR_ERR;
@@ -549,6 +581,7 @@ void BPLib_TCPCLA_Close(BPLib_TCPCLA_t *cla)
 #else
     pthread_mutex_lock(&cla->IoLock);
 #endif
+    lab_close_event(cla, "explicit_close", 0, 0);
     close_unlocked(cla);
     unlock(cla);
 }
@@ -710,6 +743,9 @@ BPLib_Status_t BPLib_TCPCLA_Send(BPLib_TCPCLA_t *cla, const void *bundle,
     if (cla->SocketFd == BPLIB_INVALID_SOCKET) { unlock(cla); return BPLIB_APP_STATE_ERR; }
     if (size > cla->MaxBundleSize || (cla->Protocol == BPLib_TCPCLA_TCPCLV4 && size > cla->TransferMru))
     { unlock(cla); return BPLIB_BUF_LEN_ERROR; }
+#ifdef BPLIB_LUNAR_TRACE
+    lab_reason = NULL; lab_detail = 0; lab_operation = "send";
+#endif
     begin_io(cla, timeout_ms);
     BPLib_Status_t status;
     if (cla->Protocol == BPLib_TCPCLA_TCPCLV4) status = send_v4(cla, bundle, size, timeout_ms);
@@ -749,11 +785,15 @@ static BPLib_Status_t receive_bundle(BPLib_TCPCLA_t *cla, void *bundle,
         }
         if (ready < 0)
         {
+            lab_close_event(cla, "idle_poll_error", bplib_socket_last_error(), BPLIB_OS_ERROR);
             close_unlocked(cla);
             unlock(cla);
             return BPLIB_OS_ERROR;
         }
     }
+#ifdef BPLIB_LUNAR_TRACE
+    lab_reason = NULL; lab_detail = 0; lab_operation = "receive";
+#endif
     begin_io(cla, timeout_ms);
     BPLib_Status_t status = cla->Protocol == BPLib_TCPCLA_TCPCLV4 ?
         receive_v4(cla, bundle, buffer_size, size, timeout_ms) :
