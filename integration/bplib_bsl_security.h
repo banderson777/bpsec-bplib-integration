@@ -7,7 +7,8 @@
 /** @file
  * Process-local BSL wire bridge for the five-node endpoint policy.
  * Transform calls serialize internally. The caller must initialize before
- * starting workers and close only after all calls have returned.
+ * starting workers. Close drains an active transform and subsequent calls fail
+ * until the next initialization. Serialize initialization with lifecycle changes.
  */
 
 /** Load a 32-byte AES key into the endpoint's BSL key store.
@@ -33,7 +34,8 @@ void BPLib_BSL_SecurityClose(void);
  * The default policy requires one payload AES-256-GCM BCB. Combined policy
  * requires an encrypted payload and encrypted full-scope HMAC-SHA-512 BIB.
  * Security source is ipn:10.0. Caller owns the input and output buffers.
- * Input must contain 1–17000 bytes; capacity is the writable output size.
+ * Input and encoded output must each fit BPLIB_MAX_BUNDLE_LEN (normally 17000 bytes).
+ * Protection overhead counts toward that limit. Capacity is the writable output size.
  * Returns 0 and sets output_size to the encoded length on success. Returns
  * -1 for invalid input, failed policy or codec operations, or insufficient
  * capacity; output bytes are untouched and a nonnull output_size is set to 0.

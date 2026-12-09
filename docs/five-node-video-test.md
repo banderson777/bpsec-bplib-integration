@@ -10,7 +10,7 @@ Custody Signals (CCS) and SQLite storage.
 as did all 16 integration entries and 11 five-process scenarios. These include
 baseline transfer/custody drain, all three link outages with relay restart and
 the source stopped, lost CCS, node 5 restart, wrong key, missing BCB, altered
-ciphertext with valid BP CRC, failed storage commit, and source restart/IV audit.
+ciphertext in the CRC-free protected payload, failed storage commit, and source restart/IV audit.
 The final audit observed 20 distinct 96-bit source IVs across process lifetimes.
 Wrong-key and missing-BCB cases published no segments or completion. Altered
 ciphertext blocked the affected segment and completion while allowing other
@@ -288,7 +288,26 @@ and the actual BSL AES-GCM implementation. The fixed acceptance policy requires
 AES-256, AAD scope 7, payload block 1, security source `ipn:10.0`, and the expected
 primary source/destination. It rejects missing/duplicate BCBs, bad keys/tags,
 fragmented data, and wrong endpoints. Mutable relay extension blocks are outside
-this authenticated scope. Administrative CCS bundles are not payload-encrypted.
+this authenticated scope. Both the BCB-only and combined profiles remove the payload CRC
+before protection. Each detached AES-GCM tag must be 16 bytes. The 17,000-byte
+BPLib wire limit includes security blocks and applies to both transform directions.
+An oversized result fails before the caller receives any output. When IV auditing
+is enabled, the source writes one 96-bit nonce per BCB, including both encryptions
+in the combined profile.
+
+To verify an endpoint restart without stopping cFS, run the following from the Linux
+project root after building the five-node mission. Choose a new run directory.
+The test rotates node 5's key, requests a BPNode restart through cFE Executive
+Services, and verifies that the reloaded endpoint rejects the old key and accepts
+traffic protected with the new key. It also checks the complete mission log for
+Software Bus unsubscribe errors during app teardown. The mission log is saved as `restart.log`
+inside the run directory.
+
+```bash
+python3 demo/test_endpoint_restart.py --build-dir build/native --run-dir /tmp/bpnode-restart-test
+```
+
+Administrative CCS bundles are not payload-encrypted.
 TCPCL TLS and authenticated CCS are outside this demonstration.
 
 Relays preserve the encoded security block and ciphertext while BPLib updates
@@ -326,7 +345,7 @@ stay unchanged. See the [sender/replay review](ccs-sender-review-2026-10-30.md).
 | Storage full/failure | **Five-process pass:** an injected SQLite write failure at node 2 withheld custody and node 1 retained all seven records. This simulates write failure rather than exhausting the host filesystem. |
 | Restart relay after accepting custody | **Five-process pass** for nodes 2, 3, and 4: each restarted from its existing runtime after holding all nine records, with node 1 stopped, then completed forwarding. |
 | Restart #5 | **Five-process pass:** node 5 restarted after a durable receipt, completed the transfer once after reinitialization, and preserved byte-identical segments. |
-| Wrong endpoint key or altered protected payload | **Five-process pass:** wrong-key rejection retained node 4 custody. A separate run flipped ciphertext and recalculated the BP payload CRC; node 5 rejected it at BPSec authentication, wrote no completion marker, and node 4 retained custody. |
+| Wrong endpoint key or altered protected payload | **Five-process pass:** wrong-key rejection retained node 4 custody. A separate run flipped ciphertext in the CRC-free protected payload; node 5 rejected it at BPSec authentication, wrote no completion marker, and node 4 retained custody. |
 | Missing BCB | **Five-process pass:** node 5 rejected unprotected payloads, wrote no completion marker, and node 4 retained custody. |
 | Nonce/IV audit | **Five-process pass:** 20 unique 96-bit source IVs were recorded across node 1 process restart using the same runtime key. |
 

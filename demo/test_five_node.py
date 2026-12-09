@@ -43,7 +43,7 @@ def main():
     parser.add_argument('--omit-bcb', action='store_true',
                         help='send unprotected payloads and assert node 5 rejects them')
     parser.add_argument('--tamper-ciphertext', action='store_true',
-                        help='flip ciphertext in transit and recalculate the BP payload CRC')
+                        help='flip ciphertext in the CRC-free protected payload')
     parser.add_argument('--restart-node5-after-receipt', action='store_true',
                         help='restart node 5 once after its first durable chunk receipt')
     parser.add_argument('--audit-ivs-across-node1-restart', action='store_true',
@@ -134,7 +134,7 @@ def main():
             time.sleep(min(args.timeout, 15))
             receiver_log = (run / 'node5.log').read_text(errors='replace')
             upstream_pending = custody_count(runtime, 4)
-            expected_hook = ('DEMO fault injection: altered ciphertext with valid BP payload CRC' if args.tamper_ciphertext
+            expected_hook = ('DEMO fault injection: altered ciphertext in CRC-free protected payload' if args.tamper_ciphertext
                              else 'DEMO fault injection: omitted BCB at node=1')
             source_log = (run / 'node1.log').read_text(errors='replace')
             if (complete.exists() or 'DEMO security rejected bundle at node=5' not in receiver_log or
@@ -148,7 +148,7 @@ def main():
             elif args.tamper_ciphertext:
                 if (runtime / 'node5/output/ground-000000.ts').exists():
                     raise RuntimeError('tampered segment unexpectedly published')
-                print(f'PASS: node 5 rejected altered ciphertext after valid BP CRC verification; no tampered segment or completion, node 4 retains {upstream_pending} record(s)')
+                print(f'PASS: node 5 rejected the altered CRC-free payload at GCM verification; no tampered segment or completion, node 4 retains {upstream_pending} record(s)')
             else:
                 print(f'PASS: node 5 rejected missing BCB, published no output, node 4 retains {upstream_pending} record(s)')
             return
@@ -248,7 +248,7 @@ def main():
             if (not source_restarted or len(ivs) <= ivs_before_restart or
                     any(len(iv) != 24 for iv in ivs) or len(set(ivs)) != len(ivs)):
                 raise RuntimeError(f'source IV audit failed across restart: restarted={source_restarted}, before={ivs_before_restart}, count={len(ivs)}, unique={len(set(ivs))}')
-            print(f'PASS: {len(ivs)} protected bundles used unique 96-bit source IVs across node 1 restart')
+            print(f'PASS: {len(ivs)} BCB encryptions used unique 96-bit source IVs across node 1 restart')
         print('PASS: all five nodes released accepted custody after CCS processing')
     finally:
         for process in processes:

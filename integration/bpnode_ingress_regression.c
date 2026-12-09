@@ -40,9 +40,48 @@ void *CFE_SB_GetUserData(CFE_MSG_Message_t *msg) { return msg; }
 int32 CFE_PSP_IODriver_Command(const CFE_PSP_IODriver_Location_t *location, uint32 cmd, CFE_PSP_IODriver_Arg_t arg)
 { (void)location; (void)cmd; (void)arg; return CFE_PSP_ERROR_TIMEOUT; }
 #endif
+static unsigned unsubscribe_calls;
+static CFE_Status_t unsubscribe_result;
+
+/** Count operational unsubscribe requests and simulate a Software Bus failure on demand. */
+CFE_Status_t CFE_SB_Unsubscribe(CFE_SB_MsgId_t msg, CFE_SB_PipeId_t pipe)
+{
+    (void)msg;
+    (void)pipe;
+    ++unsubscribe_calls;
+    return unsubscribe_result;
+}
+
+/** The SB contact stop cases must never tear down TCP or the video sink. */
+void BPLib_TCPCLA_Close(BPLib_TCPCLA_t *cla) { (void)cla; assert(0); }
+void BPNode_VideoSink_Close(void) { assert(0); }
+
+/** Verify normal stops report bus errors and only app deletion skips retired subscriptions. */
+static void check_subscription_cleanup(void)
+{
+    BPNode_AppData.AduInData[0].NumRecvFromMsgIds = 1;
+    BPNode_AppData.BplibInst.ContCtxt[0].Config.CLAType = BPLib_SB_CLA;
+    unsubscribe_result = CFE_SUCCESS;
+    assert(BPA_ADUP_StopApplication(0) == BPLIB_SUCCESS);
+    assert(BPNode_ClaIn_Stop(0) == BPLIB_SUCCESS);
+    assert(unsubscribe_calls == 2);
+
+    unsubscribe_result = CFE_SB_BAD_ARGUMENT;
+    assert(BPA_ADUP_StopApplication(0) == BPLIB_ERROR);
+    assert(BPNode_ClaIn_Stop(0) == BPLIB_CLA_IO_ERROR);
+    assert(unsubscribe_calls == 4);
+
+    atomic_store(&BPNode_AppData.InDeleteHandler, true);
+    assert(BPA_ADUP_StopApplication(0) == BPLIB_SUCCESS);
+    assert(BPNode_ClaIn_Stop(0) == BPLIB_SUCCESS);
+    assert(unsubscribe_calls == 4);
+    atomic_store(&BPNode_AppData.InDeleteHandler, false);
+}
+
 /** Run the actual ingress task against instrumented transport and framework boundaries. */
 int main(void)
 {
+    check_subscription_cleanup();
     BPNode_AppData.BplibInst.ContCtxt[0].Config.CLAType = BPLib_TCP_CLA;
     BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 100;
     BPLib_Status_t cases[] = {BPLIB_CLA_TIMEOUT, BPLIB_OS_ERROR, BPLIB_APP_STATE_ERR, BPLIB_BUF_LEN_ERROR};

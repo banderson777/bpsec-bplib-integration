@@ -1,5 +1,8 @@
 """Exercise the compiled endpoint policy on genuine BPv7/BPSec wire bundles."""
 import ctypes
+import io
+import tempfile
+from unittest.mock import patch
 import os
 from pathlib import Path
 import sys
@@ -31,17 +34,17 @@ class EndpointSecurity(unittest.TestCase):
         self.addCleanup(self.lib.BPLib_BSL_SecurityClose)
         self.plain = wire([[7, 4, 0, [2, [50, 1]], [2, [10, 1]], [2, [10, 0]], [1000, 1], 3600000], [1, 1, 0, 0, b'authenticated video chunk']])
 
-    def transform(self, protect, data, success=True):
+    def transform(self, protect, data, success=True, capacity=17000):
         """Run the bridge and assert either encoded output or a fail-closed buffer."""
-        output = ctypes.create_string_buffer(b'x' * 17000)
+        output = ctypes.create_string_buffer(b'x' * capacity)
         length = ctypes.c_size_t(99)
-        result = self.lib.BPLib_BSL_SecurityTransform(protect, data, len(data), output, 17000, ctypes.byref(length))
+        result = self.lib.BPLib_BSL_SecurityTransform(protect, data, len(data), output, capacity, ctypes.byref(length))
         if success:
             self.assertEqual(result, 0)
             return output.raw[:length.value]
         self.assertNotEqual(result, 0)
         self.assertEqual(length.value, 0)
-        self.assertEqual(output.raw[:17000], b'x' * 17000)
+        self.assertEqual(output.raw[:capacity], b'x' * capacity)
 
     def test_roundtrip_and_fresh_ivs(self):
         """Require distinct ciphertext on repeat protection and recover the original bundle."""
@@ -77,6 +80,78 @@ class EndpointSecurity(unittest.TestCase):
         self.lib.BPLib_BSL_SecurityClose()
         self.assertEqual(self.lib.BPLib_BSL_SecurityInit(self.key), 0)
         self.transform(False, protected, False)
+
+    def test_wire_profiles_and_limits(self):
+        """Check CRC removal, nonce auditing and the maximum protected size in both profiles."""
+        primary = cbor2.loads(self.plain)[0]
+        for key in (None, os.urandom(64)):
+            self.lib.BPLib_BSL_SecurityClose()
+            self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, key), 0)
+            payload = [1, 1, 0, 1, b'payload', bytes(2)]
+            crc = 0xffff
+            for byte in cbor2.dumps(payload):
+                crc ^= byte
+                for _ in range(8):
+                    crc = (crc >> 1) ^ (0x8408 if crc & 1 else 0)
+            payload[-1] = (crc ^ 0xffff).to_bytes(2, 'big')
+            with tempfile.TemporaryDirectory() as tmp:
+                audit = Path(tmp) / 'ivs'
+                with patch.dict(os.environ, BPNODE_DEMO_IV_AUDIT=str(audit)):
+                    protected = self.transform(True, wire([primary, payload]))
+                records = audit.read_text().splitlines()
+            blocks = cbor2.loads(protected)
+            self.assertEqual(blocks[-1][:4], [1, 1, 0, 0])
+            self.assertEqual(len(blocks[-1]), 5)
+            self.assertEqual(cbor2.loads(self.transform(False, protected))[-1][4], b'payload')
+            nonces = []
+            for block in blocks[1:]:
+                if block[0] == 12:
+                    fields = self.asb_fields(block)
+                    nonces.append(dict(fields[4])[1].hex())
+            self.assertEqual(records, nonces)
+            self.assertEqual(len(set(nonces)), 2 if key else 1)
+
+            def sized(count):
+                """Build a bundle whose encoded security overhead is stable near the limit."""
+                return wire([primary, [1, 1, 0, 0, bytes(count)]])
+            overhead = len(self.transform(True, sized(16000))) - 16000
+            plain = sized(17000 - overhead)
+            exact = self.transform(True, plain)
+            self.assertEqual(len(exact), 17000)
+            self.assertEqual(self.transform(False, exact), plain)
+            self.transform(True, sized(17001 - overhead), False, capacity=20000)
+
+    @staticmethod
+    def asb_fields(block):
+        """Decode the six consecutive CBOR items in a generated BCB."""
+        decoder = cbor2.CBORDecoder(io.BytesIO(block[4]))
+        return [decoder.decode() for _ in range(6)]
+
+    def test_invalid_payload_structure(self):
+        """Reject a second payload-type block on both sides of the bridge."""
+        for protect, data in [(True, self.plain), (False, self.transform(True, self.plain))]:
+            blocks = cbor2.loads(data)
+            blocks.insert(1, [1, 9, 0, 0, b'additional payload'])
+            self.transform(protect, wire(blocks), False)
+
+    def test_detached_tag_length(self):
+        """Require the complete detached authentication result for each security target."""
+        for key in (None, os.urandom(64)):
+            self.lib.BPLib_BSL_SecurityClose()
+            self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, key), 0)
+            encrypted = self.transform(True, self.plain)
+            for index, block in enumerate(cbor2.loads(encrypted)[1:], 1):
+                if block[0] != 12:
+                    continue
+                fields = self.asb_fields(block)
+                tag = fields[-1][0][0][1]
+                self.assertEqual(len(tag), 16)
+                for length in (0, 1, 15, 17):
+                    fields[-1][0][0][1] = (tag + bytes(1))[:length]
+                    changed = cbor2.loads(encrypted)
+                    changed[index][4] = b''.join(map(cbor2.dumps, fields))
+                    self.transform(False, wire(changed), False)
+            self.assertEqual(self.transform(False, encrypted), self.plain)
 
     def test_wrong_key_missing_bcb_and_tampering(self):
         """Reject missing BCB, changed ciphertext or primary fields, and a different key."""

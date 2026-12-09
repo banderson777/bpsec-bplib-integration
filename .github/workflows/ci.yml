@@ -49,9 +49,13 @@ jobs:
           cmake -S integration -B build/sanitized -G Ninja -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS=-no-pie -DCFS_BUILD="$PWD/build/native/cfs"
-          cmake --build build/sanitized --target memory_regression demo_delivery_regression -j4
+          cmake --build build/sanitized --target memory_regression demo_delivery_regression bpsec_bplib_smoke bplib_bsl_security -j4
           ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
-            ctest --test-dir build/sanitized --output-on-failure -R '^(memory_regression|demo_delivery_regression)$'
+            ctest --test-dir build/sanitized --output-on-failure -R '^(memory_regression|demo_delivery_regression|bpsec_bplib_smoke)$'
+          # Python hosts the instrumented bridge. Native BSL tests exercise ownership under Valgrind.
+          LD_PRELOAD="$(gcc -print-file-name=libasan.so)" ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 \
+            UBSAN_OPTIONS=halt_on_error=1 .venv/bin/python demo/test_security.py \
+            "$PWD/build/sanitized/libbplib_bsl_security.so"
       - name: Record tool and Python package versions
         if: always()
         run: |

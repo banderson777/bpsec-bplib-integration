@@ -63,6 +63,7 @@ int BPLib_BSL_WireRoundTrip(const BSL_Data_t *wire_in, BSL_Data_t *wire_out)
     QCBORDecodeContext dec;
     QCBORDecode_Init(&dec, (UsefulBufC){wire_in->ptr, wire_in->len}, QCBOR_DECODE_MODE_NORMAL);
     int rc = bsl_mock_decode_bundle(&dec, &b);
+    if (!rc) rc = QCBORDecode_Finish(&dec);
     if (!rc) rc = BSL_CBOR_Encode_Twopass(wire_out, (BSL_CBOR_Encode_f)bsl_mock_encode_bundle, &b);
     MockBPA_Bundle_Deinit(&b);
     return rc;

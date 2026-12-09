@@ -56,5 +56,6 @@ if [[ "$mode" == --native-test ]]; then
   mkdir -p "$build/runs"
   run=$(mktemp -d "$build/runs/baseline.XXXXXX")
   "$venv/bin/python" "$root/demo/test_five_node.py" --build-dir "$build/native" --run-dir "$run" --port-base 34000 --timeout 90
+  "$venv/bin/python" "$root/demo/test_endpoint_restart.py" --build-dir "$build/native" --run-dir "$run/endpoint-restart" --port-base 34010
 fi
 printf '\nBuild complete: %s\nPython environment: %s\n' "$build/native" "$venv"

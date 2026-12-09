@@ -35,6 +35,7 @@ databases are outside this inventory.
 | Source | Responsibility |
 | --- | --- |
 | `integration/bplib_bsl_adapter.h` | Public metadata/codec contracts |
+| `integration/endpoint_restart_probe.c` | Test-only cFS app that requests a BPNode restart and verifies key rotation with the bridge kept resident |
 | `integration/bplib_bsl_adapter.c` | Translate primary/payload metadata; Mock BPA decode/encode |
 | `integration/bplib_bsl_security.h` | Endpoint wire-security API and ownership contract |
 | `integration/bplib_bsl_security.c` | BSL BCB AES-256-GCM protection/acceptance with fixed demo endpoint policy |
@@ -85,6 +86,7 @@ databases are outside this inventory.
 | `demo/test_five_node_faults.py` | Link outage, relay restart, and retained duplicate replay scenarios |
 | `demo/test_five_node_stream.py` | Streaming record encoding, growing playlist, and archive verification tests |
 | `demo/test_node_health.py` | Host process and BPNode application readiness tests |
+| `demo/test_endpoint_restart.py` | Launch an isolated native mission and verify same-process BPNode restart and key rotation |
 | `demo/test_security.py` | Endpoint wire security tests against the compiled BSL bridge |
 | `scripts/bootstrap.sh` | Validate prerequisites, build dependencies and native targets, then run the selected checks |
 | `scripts/package_source.py` | Export committed source and pinned submodules with a file hash manifest |

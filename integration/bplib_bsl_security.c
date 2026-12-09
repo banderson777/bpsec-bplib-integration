@@ -1,5 +1,6 @@
 #include <bsl/dynamic/BundleRefState.h>
 #include "bplib_bsl_security.h"
+#include "bplib_cfg.h"
 #include <bsl/BPSecLib_Private.h>
 #include <bsl/dynamic/PublicInterfaceImpl.h>
 #include <bsl/dynamic/SecurityActionSet.h>
@@ -104,12 +105,18 @@ int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t inte
  * stopped. */
 void BPLib_BSL_SecurityClose(void)
 {
-    if (!initialized) return;
+    pthread_mutex_lock(&mutex);
+    if (!initialized)
+    {
+        pthread_mutex_unlock(&mutex);
+        return;
+    }
     int cleanup_status = BSL_API_DeinitLib(&library); (void)cleanup_status;
     MockBPA_KeyStore_Deinit();
     BSL_HostDescriptors_Clear();
     integrity_enabled = false;
     initialized = false;
+    pthread_mutex_unlock(&mutex);
 }
 
 /** Check that a required abstract security block parameter exists and has the expected integer
@@ -235,33 +242,24 @@ static int audit_source_iv(const MockBPA_Bundle_t *bundle)
 {
     const char *path = getenv("BPNODE_DEMO_IV_AUDIT");
     if (!path || !path[0]) return 0;
+    FILE *stream = fopen(path, "a");
+    if (!stream) return -1;
+    unsigned written = 0;
     MockBPA_BlockList_it_t iterator;
     for (MockBPA_BlockList_it(iterator, bundle->blocks); !MockBPA_BlockList_end_p(iterator); MockBPA_BlockList_next(iterator))
     {
         const MockBPA_CanonicalBlock_t *block = MockBPA_CanonicalBlockPtr_ref(*MockBPA_BlockList_ref(iterator));
-        if (block->blk_type != 12) continue;
-        BSL_AbsSecBlock_t asb;
-        BSL_AbsSecBlock_Init(&asb);
-        BSL_Data_t data = BSL_DATA_INIT_VIEW(block->btsd, block->btsd_len);
-        int status = BSL_CBOR_Decode(&data, (BSL_CBOR_Decode_f)BSL_AbsSecBlock_Decode, &asb);
-        BSLB_VariantPtr_t *const *entry = status ? NULL : BSLB_VariantPtrMap_cget(asb.params, 1);
-        BSL_Data_t iv = BSL_DATA_INIT_NULL;
-        if (!entry || BSL_Variant_GetAsBytestr(BSLB_VariantPtr_cref(*entry), &iv) || iv.len != 12)
-        {
-            BSL_AbsSecBlock_Deinit(&asb);
-            return -1;
-        }
-        FILE *stream = fopen(path, "a");
-        if (!stream) { BSL_Data_Deinit(&iv); BSL_AbsSecBlock_Deinit(&asb); return -1; }
-        for (size_t i = 0; i < iv.len; ++i) fprintf(stream, "%02x", iv.ptr[i]);
+        if (block->blk_type != BSL_SECBLOCKTYPE_BCB) continue;
+        uint64_t target;
+        uint8_t iv[12];
+        if (!accept_bcb(block, &target, iv)) break;
+        for (size_t i = 0; i < sizeof(iv); ++i) fprintf(stream, "%02x", iv[i]);
         fputc('\n', stream);
-        int failed = ferror(stream);
-        if (fclose(stream)) failed = 1;
-        BSL_Data_Deinit(&iv);
-        BSL_AbsSecBlock_Deinit(&asb);
-        return failed ? -1 : 0;
+        ++written;
     }
-    return -1;
+    int failed = ferror(stream);
+    if (fclose(stream)) failed = 1;
+    return !failed && written == (integrity_enabled ? 2u : 1u) ? 0 : -1;
 }
 
 /** Order the three security blocks for the mixed Rust/legacy wire profile.
@@ -296,8 +294,13 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
                               void *output, size_t capacity, size_t *output_size)
 {
     if (output_size) *output_size = 0;
-    if (!initialized || !input || !output || !output_size || !input_size || input_size > 17000) return -1;
+    if (!input || !output || !output_size || !input_size || input_size > BPLIB_MAX_BUNDLE_LEN) return -1;
     pthread_mutex_lock(&mutex);
+    if (!initialized)
+    {
+        pthread_mutex_unlock(&mutex);
+        return -1;
+    }
     int result = -1;
     mock_bpa_ctr_t container;
     mock_bpa_ctr_init(&container);
@@ -338,16 +341,14 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
     if (payloads != 1) goto done;
     if (protect)
     {
+        /* RFC 9173 requires removing the target CRC before either security operation. */
+        MockBPA_CanonicalBlock_t *payload = find_block(bundle, 1);
+        payload->crc_type = 0;
         if (integrity_enabled)
         {
             if (next_number > UINT64_MAX - 2) goto done;
             bib_number = next_number++;
             if (!apply_security(&container, true, true, 1, bib_number)) goto done;
-            /* RFC 9173 removes checksums from encrypted targets. The legacy
-             * single-BCB path keeps its existing wire behavior. */
-            MockBPA_CanonicalBlock_t *payload = find_block(bundle, 1);
-            if (!payload) goto done;
-            payload->crc_type = 0;
             if (!apply_security(&container, true, false, 1, next_number) ||
                 !apply_security(&container, true, false, bib_number, next_number + 1)) goto done;
             uint64_t target;
@@ -377,8 +378,8 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
 
     mock_bpa_ctr_sort_blocks(&container);
     if (protect && integrity_enabled && !order_combined_blocks(bundle, bib_number)) goto done;
-    if ((!protect || !audit_source_iv(bundle)) && !mock_bpa_ctr_encode(&container) &&
-        container.encoded.len <= capacity)
+    if (!mock_bpa_ctr_encode(&container) && container.encoded.len <= capacity &&
+        container.encoded.len <= BPLIB_MAX_BUNDLE_LEN && (!protect || !audit_source_iv(bundle)))
     {
         memcpy(output, container.encoded.ptr, container.encoded.len);
         *output_size = container.encoded.len;
