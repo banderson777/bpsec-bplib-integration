@@ -5,7 +5,18 @@
 
 BPNode_AppData_t BPNode_AppData;
 static unsigned calls;
-static BPLib_Status_t receive_status;
+static const BPLib_Status_t *responses;
+static unsigned response_count;
+static unsigned delays;
+static int32 delay_status;
+
+/** Verify that burst follow-ups yield once for one millisecond outside transport code. */
+int32 OS_TaskDelay(uint32 milliseconds)
+{
+    assert(milliseconds == 1);
+    ++delays;
+    return delay_status;
+}
 /** Report a started contact so the ingress task reaches the receive path. */
 BPLib_Status_t BPLib_CLA_GetContactRunState(uint32_t id, BPLib_CLA_ContactRunState_t *state)
 { (void)id; *state = BPLIB_CLA_STARTED; return BPLIB_SUCCESS; }
@@ -15,7 +26,10 @@ BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *cla, void *buf, size_t ca
     (void)cla; (void)buf; (void)capacity;
     assert(timeout == BPNODE_TCPCLA_IO_TIMEOUT_MSEC);
     /* Bound the old infinite loop so the regression fails immediately. */
-    assert(++calls == 1); *size = 0; return receive_status;
+    assert(calls < response_count);
+    BPLib_Status_t status = responses[calls++];
+    *size = status == BPLIB_SUCCESS ? 1 : 0;
+    return status;
 }
 /** Stub bundle enqueueing; the failure cases exercise the transport before queue insertion. */
 BPLib_Status_t BPLib_CLA_Ingress(BPLib_Instance_t *inst, uint32_t id, const void *buf, size_t len, uint32_t timeout)
@@ -79,17 +93,45 @@ static void check_subscription_cleanup(void)
     atomic_store(&BPNode_AppData.InDeleteHandler, false);
 }
 
+/** Exercise one scheduler invocation and bound both receive calls and sleep time. */
+static void check_polls(const BPLib_Status_t *script, unsigned length, unsigned expected_delays)
+{
+    responses = script;
+    response_count = length;
+    calls = 0;
+    delays = 0;
+    BPNode_AppData.ClaInData[0].BitsIngressed = 0;
+    BPNode_ClaIn_TaskMain(0);
+    assert(calls == length);
+    assert(delays == expected_delays);
+}
+
 /** Run the actual ingress task against instrumented transport and framework boundaries. */
 int main(void)
 {
     check_subscription_cleanup();
     BPNode_AppData.BplibInst.ContCtxt[0].Config.CLAType = BPLib_TCP_CLA;
     BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 100;
+    BPNode_AppData.ClaInData[0].TcpCla.Protocol = BPLib_TCPCLA_TCPCLV4;
+    delay_status = OS_SUCCESS;
     BPLib_Status_t cases[] = {BPLIB_CLA_TIMEOUT, BPLIB_OS_ERROR, BPLIB_APP_STATE_ERR, BPLIB_BUF_LEN_ERROR};
     for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
     {
-        calls = 0; receive_status = cases[i]; BPNode_ClaIn_TaskMain(0); assert(calls == 1);
+        check_polls(&cases[i], 1, 0);
     }
+    const BPLib_Status_t burst[] = {BPLIB_SUCCESS, BPLIB_CLA_TIMEOUT, BPLIB_SUCCESS,
+                                    BPLIB_CLA_TIMEOUT, BPLIB_CLA_TIMEOUT};
+    const BPLib_Status_t disconnect[] = {BPLIB_SUCCESS, BPLIB_OS_ERROR};
+    check_polls(burst, 5, 2);
+    check_polls(disconnect, 2, 0);
+    delay_status = OS_ERROR;
+    check_polls(burst, 2, 1);
+    delay_status = OS_SUCCESS;
+    BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 8;
+    check_polls(burst, 1, 0);
+    BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 100;
+    BPNode_AppData.ClaInData[0].TcpCla.Protocol = BPLib_TCPCLA_STCP;
+    check_polls(burst, 2, 0);
     puts("PASS actual BPNode ingress task returns after timeout, disconnect, closed stream, and malformed frame");
     return 0;
 }

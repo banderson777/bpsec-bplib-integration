@@ -47,7 +47,9 @@ class OrbitalTimingTest(unittest.TestCase):
                 correlate(self.events[:skipped] + self.events[skipped+1:])
         with self.assertRaises(ValueError):
             correlate(self.events[:5] + [(40, 'orb_ack', transport(99))] + self.events[6:])
-        for events in (self.ground[:-1], self.ground + [(55, 'ground_read', dict(xfer=21, duplex=1))]):
+        for events in (self.ground[:-1], [e for e in self.ground if e[1] == 'ground_read'],
+                       self.ground[:3] + [(45, 'ground_read', dict(xfer=21, duplex=0))],
+                       self.ground + [(55, 'ground_read', dict(xfer=21, duplex=1))]):
             with self.assertRaises(ValueError):
                 ground_timing(correlate(self.events), events)
 
