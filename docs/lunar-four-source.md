@@ -185,6 +185,16 @@ custody signals to committed releases, including custody of the four completion 
 their respective hops. All ten databases had zero custodial rows. Both runs had zero additional
 orbiter-to-ground contact starts and zero repeat arrivals on that link.
 
+GitHub-hosted Ubuntu 24.04 independently delivered 960 verified payloads to each MOC.
+Of 3,840 offers, 1,668 reached their destinations during the two-minute window. Custody
+drained 254.142 seconds after offers stopped. All ten databases ended with zero outstanding
+custody, and all 10,571 matched positive signals had committed releases. These are results
+from one run on shared runner hardware. The first attempt stopped in five-node startup
+when node 2 reported 11 of 12 child tasks. The second passed the baseline and both lunar
+audits, then exposed a separate link failure in the standalone delivery sanitizer test.
+The pinned BPNode keeps its worker lookup local to startup so this test can link independently.
+[Hosted validation for the original integration commit](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48366150221/attempts/2)
+
 #### Before the repair — orbital disconnect on December 9, 2026
 
 All three trials offered 3,840 data bundles. WSL2 with eight admissions per wakeup delivered
