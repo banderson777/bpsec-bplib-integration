@@ -23,8 +23,9 @@ BPLib_Status_t BPLib_CBOR_DecodeBundle(BPLib_Instance_t *inst, const void *wire,
 { (void)inst; (void)wire; (void)len; (void)bundle; return BPLIB_ERROR; }
 static BPLib_Instance_t instance;
 BPLib_EID_t BPLIB_EID_INSTANCE;
-/** Disable unsolicited custody GC so cases control when storage maintenance runs. */
-bool BPLib_CT_TriggerCustodialGarbageCollection(BPLib_Instance_t *inst) { (void)inst; return true; }
+static bool request_custody_gc = true;
+/** Let each case select whether CT requests an unconditional collection. */
+bool BPLib_CT_TriggerCustodialGarbageCollection(BPLib_Instance_t *inst) { (void)inst; return request_custody_gc; }
 /** Ignore telemetry increments outside the test’s assertions. */
 void BPLib_AS_Increment(BPLib_EID_t eid, BPLib_AS_Counter_t counter, uint32_t amount)
 { (void)eid; (void)counter; (void)amount; }
@@ -68,9 +69,11 @@ static void sql(const char *text)
 /** Count removal of a custody entry to observe committed discard effects. */
 void BPLib_CT_DeleteBundleFromCtdb(BPLib_Instance_t *inst, uint32_t id)
 {
-    (void)inst; (void)id;
+    (void)inst;
     ++custody_deleted;
-    if (!sqlite3_get_autocommit(instance.BundleStorage.db) || scalar("SELECT count(*) FROM bundle_data")) ++premature_delete;
+    char query[100];
+    snprintf(query,sizeof(query),"SELECT count(*) FROM bundle_data WHERE bundle_id=%u",(unsigned)id);
+    if (!sqlite3_get_autocommit(instance.BundleStorage.db) || scalar(query)) ++premature_delete;
 }
 /** Replace the database contents with a controlled two-row storage fixture. */
 static void fixture(bool egressed, bool custodial)
@@ -533,7 +536,24 @@ static void refusal_retry(void)
     pthread_mutex_destroy(&instance.Ct.Lock);
     idle();
 }
-/** Initialize the store and run the failure mode selected by CTest. */
+/** Released ownership is collected during active traffic; unrelated custody survives. */
+static void active_release(void)
+{
+    fixture(false, true);
+    request_custody_gc = false;
+    BPLib_STOR_SetLastActiveTime(&instance);
+    assert(BPLib_STOR_IsIngressEgressActive(&instance));
+    assert(BPLib_STOR_AddToCustodialUpdateBatch(&instance,1,BPLIB_CT_MARK_DELETE)==BPLIB_SUCCESS);
+    assert(BPLib_STOR_GarbageCollect(&instance)==BPLIB_SUCCESS);
+    assert(scalar("SELECT count(*) FROM bundle_data WHERE bundle_id=1")==0);
+    assert(scalar("SELECT count(*) FROM bundle_data WHERE bundle_id=2 AND is_custodial=1")==1);
+    assert(custody_deleted==1 && premature_delete==0);
+    assert(instance.BundleStorage.BundleCountStored==1 && instance.BundleStorage.BundleCountNotEgressed==1);
+    assert(instance.BundleStorage.BytesStorageInUse==20);
+    idle();
+}
+
+/** Initialize the store and run the case selected by CTest. */
 int main(int argc, char **argv)
 {
     assert(argc==2 && BPLib_SQL_Init(&instance,":memory:")==BPLIB_SUCCESS);
@@ -544,7 +564,8 @@ int main(int argc, char **argv)
     assert(BPLib_SQL_MarkBatchEgressed(NULL,NULL,false) == BPLIB_NULL_PTR_ERROR);
     assert(BPLib_SQL_UpdateCustodialBundles(NULL,NULL) == BPLIB_NULL_PTR_ERROR);
     sql("CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE bad(parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);");
-    if (!strcmp(argv[1],"discard_expired")) discard(false);
+    if (!strcmp(argv[1],"active_release")) active_release();
+    else if (!strcmp(argv[1],"discard_expired")) discard(false);
     else if (!strcmp(argv[1],"discard_egressed")) discard(true);
     else if (!strcmp(argv[1],"mark_egress")) { egress(); egress_retry(4); }
     else if (!strcmp(argv[1],"egress_retry")) egress_retry(4);

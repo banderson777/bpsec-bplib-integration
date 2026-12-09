@@ -28,6 +28,201 @@ The runner selects the topology from the build directory. Use `--withhold moc1` 
 
 The run manifest maps named LUNs to named MOCs and their output directories. A successful `result.json` records data deliveries per MOC, the source identities observed at each hop (including completion records), outstanding custody before reconnection, and the final custody count at each node. The runner checks every observed primary destination, each receiver's complete file and receipt inventory, and every payload hash.
 
+## Two-minute mixed-size load test
+
+Rebuild the ten-node mission with the current checkout to include its opt-in timing probes.
+Run the control and higher offered load sequentially on the same Linux host. Each run uses a
+fresh directory and the same four LUN–MOC pairs and custody configuration.
+
+```sh
+python3 demo/five_node.py build --four-mocs --build-dir "$MOC_BUILD"
+python3 demo/test_lunar_load.py --build-dir "$MOC_BUILD" --run-dir "$MOC_RUN/control" --rate 1
+python3 demo/test_lunar_load.py --build-dir "$MOC_BUILD" --run-dir "$MOC_RUN/load" --rate 8
+```
+
+`--rate` is data bundles offered per second **per LUN**. Sources release one data record each
+on the absolute monotonic schedule for 120 seconds. Native BPNode admission still observes its
+custody window. Prepared inputs become visible at their scheduled release, so queued offers
+can enter BPLib after the cutoff. Size descends from 4,096 to 1 byte by powers of two and repeats.
+These are application payload limits for this lunar scenario. BPv7, BIB, BCB and framing add
+bytes on the wire. The two-minute size sequence repeats at the higher rate to keep the
+per-size offered counts proportional. Workload generation uses the existing local lab links.
+
+At cutoff the test stops offering data and keeps all nodes running for up to `--drain-seconds`
+(default 480). It verifies exact receipt and file inventories, SHA-256 payloads, actual routes
+and custody release. A timeout exits nonzero and retains partial results and the node databases.
+Each source sends a separate completion record after its MOC has the full data inventory.
+
+| Evidence | Interpretation |
+| --- | --- |
+| `result.json` | Exact window goodput (unique delivered application bytes), bundle rates, per-MOC results, latency percentiles, backlog and drain time |
+| `offers.csv`, `latency.csv` | Per-record monotonic timestamps for release, successful native admission and first successful authenticated MOC persistence |
+| `throughput.csv` | Offered, admitted, and delivered bytes and bundles in one-second bins from window start |
+| `samples.jsonl` | Approximately one-second samples of per-node custody rows and bytes, SQLite allocation, CPU ticks, resident memory, major faults, Linux I/O counters, TCP queues per link, and guest capacity and pressure |
+| `delivery-audit.json` | Missing segment IDs, hash mismatches and unexpected files by MOC, including timeout runs |
+| `nodeN.log` | Native data-plane boundaries and received protected bundle lengths; repeated primary identities show repeated BP-level ingress |
+
+CPU percentages use one logical CPU as 100%. Retained custody includes bundles awaiting
+downstream acceptance. A socket-queue peak is a sampled count on both ends of a loopback link.
+Link-byte counts include protected BP data at every traversed hop and exclude TCPCL/TCP/IP
+framing and administrative traffic. The test measures this host and mission configuration.
+
+### Compare node resources with useful throughput
+
+Run the control and flood commands above in sequence. After both finish, the exporter can also
+read the output of a timed-out trial if its result and samples were saved. Runs recorded before
+resource sampling was added need to be repeated for this comparison. The exporter uses only
+local logs. To build standalone interactive charts and a printable overview on Linux:
+
+```sh
+python3 -m venv "$MOC_RUN/chart-env"
+"$MOC_RUN/chart-env/bin/pip" install plotly matplotlib
+"$MOC_RUN/chart-env/bin/python" demo/lunar_resources.py \
+  --control "$MOC_RUN/control" --flood "$MOC_RUN/load" --out "$MOC_RUN/charts"
+```
+
+Open `control-nodes.html` or `flood-nodes.html` in a browser. Select a node and zoom the shared
+time axis. The dotted line marks the end of the offer window. Each step shows a complete interval
+of up to five seconds. The PNG compares all ten nodes during offered load. Use `--csv-only` with
+system Python to skip chart dependencies. `node-summary.csv` summarizes the offer window,
+`node-series.csv` follows the nodes through drain, `guest-series.csv` follows guest capacity and
+pressure at sample resolution, and `guest.json` records the execution environment and load-window
+capacity minima. `final-storage.csv` lists post-run logical and allocated file bytes for staged inputs,
+outputs, receipts, archived reports, SQLite and node logs. It excludes the installed runtime and
+directory metadata. These report files can be shared separately from the run directories and their keys.
+
+| Chart or counter | Boundary and units |
+| --- | --- |
+| Unique input and useful output | Counts per second. LUN input is native ADU admission. Relay and MOC input is first protected arrival per BP primary identity per contact. LUN and relay output is first arrival at the next hop, so its timestamp includes transit. MOC output is authenticated application persistence. Wire counts during drain can include completion bundles. |
+| Repeat ingress and socket queues | Repeat ingress counts later arrivals of an identity on the same link. Queue charts peak-sample the sum across contacts incident to the selected node, both ends and directions. Adjacent nodes share contact measurements. One-second sampling can miss short spikes. |
+| CPU and resident memory | CPU is the process tick delta divided by observed elapsed time, with one fully occupied logical CPU at 100%. RSS is the largest observed resident allocation in each interval and includes shared pages. |
+| SQLite and custody | SQLite allocation sums filesystem blocks occupied by the database, WAL and shared-memory sidecar. Retained custody sums BPLib's stored bundle byte counts for custodial rows. Allocated pages can persist after release. Receiver output files and logs are outside the SQLite measurement. |
+| I/O and guest pressure | Read and write rates are Linux per-process storage-accounting deltas in KiB/s, including logs and output. Page cache, writeback, and journaling affect attribution. Guest PSI measures the fraction of elapsed time at least one task waited for CPU, memory, or I/O. It includes other guest work. Device service time, SQLite lock waits, and physical-link collisions require separate instrumentation. |
+
+The controlled experiment uses ten native C processes and nine local IPv4 loopback contacts on one
+Linux host. It shares CPU, page cache and storage across nodes. The topology models lunar routing.
+Propagation delay, RF contention and cloud networking require a different test deployment.
+
+#### Before the repair — instrumented control and flood on December 9, 2026
+
+These two sequential WSL2 runs used 120 seconds of offered load and at most 480 additional
+seconds of drain. The control delivered all 480 files during offered load and cleared custody
+6.8 seconds later. The flood delivered 1,506 of 3,840 files during offered load. By the drain
+deadline, MOC1 had 872, MOC2 had 876, MOC3 had 880 and MOC4 had all 960. All 3,588 received
+files matched their hashes. Among those delivered, the 95th-percentile offer-to-delivery latency
+was 225.86 seconds, compared with 0.875 seconds in the control.
+
+During the flood's offer window the orbiter received 8.62 unique bundles/s and ground saw only
+7.31 unique bundles/s from it. Ground forwarded 12.55 unique bundles/s across its four outbound
+contacts, used 3.29% of one CPU core and averaged 869 KiB/s of process-attributed writes. Every
+node used less than 29 MiB peak sampled RSS. At least 2,448 MiB guest memory and 922 GiB disk
+remained available. The orbiter still held 2,880 custody rows at shutdown. Ground saw 2,047
+repeat arrivals on the orbital contact and the orbiter logged 94 additional successful starts
+on this contact across the complete run. All 252 missing files had arrived at the orbiter and
+had no corresponding first arrival at ground. The evidence localizes a forwarding and custody
+problem to this contact. Distinguishing contact termination from custody or storage waits needs
+timestamped termination reasons, custody-signal processing, and database wait measurements.
+Other guest work, including setup of the chart environment, contributes to guest-wide counters.
+
+### Trace the orbital contact and custody
+
+The integration repository pins the BPLib and BPNode revisions that provide the probes.
+After cloning or updating the Linux checkout, synchronize the pinned sources and build:
+
+```sh
+git submodule update --init --recursive
+python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$MOC_BUILD"
+python3 demo/test_lunar_load.py --build-dir "$MOC_BUILD" --run-dir "$MOC_RUN/original" --orbit-trace --feed-batch 8 --port-base 38620
+python3 demo/test_lunar_load.py --build-dir "$MOC_BUILD" --run-dir "$MOC_RUN/paced" --orbit-trace --feed-batch 1 --port-base 38620
+python3 demo/orbit_contact_trace.py "$MOC_RUN/original" --port-base 38620 --out "$MOC_RUN/original-evidence"
+python3 demo/orbit_contact_trace.py "$MOC_RUN/paced" --port-base 38620 --out "$MOC_RUN/paced-evidence"
+```
+
+Run both trials sequentially even if the first reaches its drain deadline. Both schedule 960
+data files per source over 120 seconds and allow another 480 seconds to drain. The feed batch
+controls native admissions per scheduler wakeup independently of the publisher. Only nodes 5
+and 6 emit diagnostics. All events use the host's monotonic clock. Use elapsed times when
+comparing machines. Node logs record accepted primary identities, contact sequence assignments,
+CCS queueing and submission, successful sequence matches, committed storage updates and custody
+release. Queueing a CCS and submitting it to the local administrative-record processor are
+separate from arrival or acceptance at the upstream peer.
+
+`first-close.csv` covers two seconds on each side of the first orbital close, from both nodes.
+The orbital listener port is base + 5. A disconnected peer can have a missing peer port. The
+local listener still identifies the ground end. A poll error's detail field holds readiness
+flags for a successful poll syscall or the OS error for a failed syscall. `custody-by-id.csv`
+joins transitions by BPLib bundle ID with source and creation tuple where available.
+`summary.json` separates BPLib storage mutex acquisition wait from elapsed custody SQL updates
+(which include statement preparation, execution and commit). Both report microseconds. Raw
+`BPTRACE` lines include durations in nanoseconds. The final audit distinguishes an expected
+workload timeout from missing trace data; both successful and timed-out trials can be analyzed.
+
+#### Require complete delivery and durable custody drain
+
+Use an instrumented build of the repaired checkout. The audit enables probes on all ten nodes.
+The default workload offers 3,840 mixed-size application bundles over 120 seconds and allows
+480 more seconds to drain.
+
+```sh
+python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$MOC_BUILD"
+python3 demo/test_lunar_load.py --build-dir "$MOC_BUILD" --run-dir "$MOC_RUN/acceptance" \
+  --feed-batch 8 --port-base 38620 --audit-releases
+```
+
+The test requires the exact files, receipts, source routes, hashes and completion markers at
+all four MOCs, followed by zero custodial rows at every node. After stopping the processes it
+reopens each SQLite database read-only. For every matched positive downstream signal, it
+checks the committed update for the same bundle ID, custody sequence ID and sequence number.
+Every accepted source or relay ID must have a release. MOCs complete delivery locally.
+`custody-release-audit.json` records per-node totals and any missing commits or retained IDs.
+The native Linux CI job runs this acceptance gate. A timeout or failed audit exits nonzero and
+leaves evidence in the run directory. CI saves the three audit and result JSON files.
+
+Two post-repair runs on Ubuntu under WSL2 delivered all 3,840 files with 960 verified payloads
+at each MOC. The audited run delivered 1,502 during the 120-second offer window and cleared
+custody 292.519 seconds after offers stopped. The post-shutdown audit matched 10,571 positive
+custody signals to committed releases, including custody of the four completion records across
+their respective hops. All ten databases had zero custodial rows. Both runs had zero additional
+orbiter-to-ground contact starts and zero repeat arrivals on that link.
+
+#### Before the repair — orbital disconnect on December 9, 2026
+
+All three trials offered 3,840 data bundles. WSL2 with eight admissions per wakeup delivered
+3,716 by deadline, WSL2 with one delivered 3,689, and GitHub-hosted Ubuntu 24.04 with eight
+delivered 3,767. The first orbital close occurred 10.622, 10.613, and 10.645 seconds after the
+first scheduled offer respectively. All three traces record the orbiter's pending receive queue
+at its four-transfer limit while sending, followed by a ground socket poll error within 0.18 ms.
+All three direct-path destinations received 960 files and all received file hashes verified.
+These are single observations on shared WSL2 hardware and a separate cloud VM.
+
+Ground queued positive custody signals for orbital bundles. The orbiter recorded zero matched
+release IDs in each eight-admission trial and 14 distinct releases in the paced trial. The paced
+releases occurred around 574.6 seconds and all 14 bundle IDs remained in rows marked custodial
+after shutdown at the drain deadline. Trace signal delivery and post-release database cleanup
+independently when checking a repair. The native Ubuntu job and its bounded trace exports are in
+the [public GitHub Actions run](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48356011982).
+
+### Before the repair — native Linux measurement on December 9, 2026
+
+In the 8 bundles/s per LUN trial, all four publishers kept their 120-second schedule.
+BPNode admitted 1,846 of 3,840 offers during that window and the MOCs durably delivered
+1,578. Window goodput was 13.15 data bundles/s (8.76 KiB/s of application payload). The
+lower-rate trial offered 4 bundles/s across the network and delivered all 480 by cutoff.
+
+After the additional 480-second drain, MOC1 had 812 files, MOC2 had 807, MOC3 had 818,
+and MOC4 had all 960. Every received file matched its source hash. The first three sources
+had 443 missing deliveries in total. All 2,880 of their data bundles had reached the orbiter.
+Ground observed only 2,437 distinct primaries from these sources. Each appeared at its
+correct MOC. The orbiter retained 2,880 custody records, including previously forwarded
+bundles, and ground retained 65 at the final sample. The test exited nonzero.
+
+The orbital outbound contact logged 110 additional starts and ground observed 2,708 repeated
+protected ingresses on that link. First arrival at the orbiter to first arrival at ground
+took 22.9 seconds at p95 for matched bundles. Offer-to-MOC p95 was 199 seconds for delivered
+bundles, including time waiting at the source. Missing deliveries are excluded from latency
+percentiles. These observations localize the stall to the shared orbital path. The specific
+transport or custody event responsible for the repeated contact starts needs a separate trace.
+
 ## Shared-receiver comparison scenario
 
 Seven native C BPNode/cFS processes exchange BPv7 bundles over six duplex TCPCLv4 loopback connections. The surface nodes have independent input queues, custody databases, and source EIDs. Three send through the orbiter. The fourth joins the network at the Earth ground station. Every data bundle is addressed to the mission receiver at `ipn:50.1`.

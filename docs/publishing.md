@@ -12,8 +12,8 @@ A commit in the parent alone does not save uncommitted changes inside a submodul
 | Source | Publication repository | Change ownership |
 | --- | --- | --- |
 | Integration, tests, demos, configuration and reviews | banderson777/bpsec-bplib-integration | Main project |
-| BPLib | banderson777/bplib | Existing fork, codex/integration branch |
-| BPNode | banderson777/bp | Fork, codex/integration branch |
+| BPLib | banderson777/bplib | Native custody integration, `native-custody-signal-retry` branch |
+| BPNode | banderson777/bp | Native BPNode integration, `native-idle-poll` branch |
 | BSL | banderson777/BSL | Policy parser compatibility change |
 | cFE | banderson777/cFE | Per-process RAM mount support for the native lab |
 | cFS bundle | banderson777/cFS | Pins the modified cFE fork |

@@ -12,6 +12,17 @@ commands for Linux terminals or Windows Terminal with WSL2. The Linux automated
 baseline transfer and custody drain have passed; fault-injection and restart
 scenarios are listed separately in that runbook.
 
+## Ten-node acceptance in GitHub Actions
+
+The standard Ubuntu `native-linux` job builds the instrumented C mission from the pinned
+submodules. The ten-node step fails on incomplete delivery, a custody commit mismatch, or
+any retained custodial row after shutdown. In the `complete-source-and-validation` artifact,
+open `build/validation/lunar-acceptance/result.json` for delivery totals and
+`custody-release-audit.json` in the same directory for per-node matches, commits, and retained
+IDs. `delivery-audit.json` lists missing, unexpected or corrupted outputs. See the
+[lunar runbook](lunar-four-source.md#require-complete-delivery-and-durable-custody-drain)
+to repeat the gate locally.
+
 ## Dependencies
 
 The integration project requires CMake 3.16 or newer; BSL requires 3.23 or newer.

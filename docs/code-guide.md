@@ -100,6 +100,12 @@ databases are outside this inventory.
 | `demo/test_five_node_faults.py` | Link outage, relay restart, and retained duplicate replay scenarios |
 | `demo/test_custody_edges.py` | Native storage recovery, expiration during a link outage, and mid-transfer TCPCL disconnect regressions |
 | `demo/test_lunar_four.py` | Four protected lunar sources, shared or dedicated MOCs, per-hop routing, outage and payload verification |
+| `demo/test_lunar_load.py` | Timed ten-node mixed-size traffic, per-node sampling, MOC verification and custody drain |
+| `demo/lunar_load_metrics.py` | Correlates native monotonic-clock events with offered records and computes throughput, latency and queue measurements |
+| `demo/lunar_resources.py` | Compares native resource and throughput samples by node and exports offline charts and CSV |
+| `demo/orbit_contact_trace.py` | Correlates the two orbital peers, monotonic close times, per-bundle custody and storage waits |
+| `demo/test_orbit_contact_trace.py` | Verifies listener attribution, missing peer ports, observation boundaries and wait units |
+| `demo/test_lunar_resources.py` | Checks resource units, timing boundaries, relay deduplication and contact attribution |
 | `demo/test_five_node_stream.py` | Streaming record encoding, growing playlist, and archive verification tests |
 | `demo/test_node_health.py` | Host process and BPNode application readiness tests |
 | `demo/test_endpoint_restart.py` | Launch an isolated native mission and verify same-process BPNode restart and key rotation |
@@ -180,12 +186,13 @@ independently of the shorter `BPNODE_DATA_TIMEOUT_MSEC` queue-poll budget. A pee
 may dispatch acknowledgements on a later task wakeup. Missions should configure
 TCP I/O timeouts for their scheduling and link latency.
 
-Send calls serialize. Receive tries the lock and returns `BPLIB_CLA_TIMEOUT`
-immediately if another operation owns it. TCPCLv4 send also dispatches inbound
-segments while waiting for ACKs, queueing at most four completed bundles.
-The bound prevents unlimited queue growth; overflow fails the session. Idle
-receive timeout can preserve the socket; errors after partial framing close it
-to prevent a later call from treating remaining bytes as a fresh frame.
+Send calls serialize socket parsing. A concurrent Receive can take the oldest completed
+TCPCLv4 transfer under a separate queue lock while Send waits for its acknowledgment.
+With no completed transfer and a busy dispatcher, Receive returns `BPLIB_CLA_TIMEOUT`.
+At four queued transfers, the dispatcher waits for the ingress worker to make space under
+the existing operation deadline. A finite timeout after partial framing closes the socket.
+Already completed transfers remain readable after a wire error until explicit Close or Destroy.
+Deployments using an infinite I/O timeout need a consumer to drain bidirectional traffic.
 
 | Status | Typical meaning |
 | --- | --- |
@@ -193,8 +200,8 @@ to prevent a later call from treating remaining bytes as a fresh frame.
 | `BPLIB_INVALID_CONFIG_ERR` | Invalid configuration or setup sequence |
 | `BPLIB_NULL_PTR_ERROR` | Missing required pointer; send also uses it for zero length |
 | `BPLIB_APP_STATE_ERR` | Socket unavailable or TCPCLv4 session not ready |
-| `BPLIB_CLA_TIMEOUT` | Deadline elapsed or receive dispatcher busy |
-| `BPLIB_BUF_LEN_ERROR` | Bundle/caller-buffer/MRU limit or pending-queue limit exceeded |
+| `BPLIB_CLA_TIMEOUT` | Deadline elapsed or dispatcher busy with no completed transfer |
+| `BPLIB_BUF_LEN_ERROR` | Bundle, caller-buffer or negotiated MRU limit exceeded |
 | `BPLIB_OS_ERROR` | Socket, allocation, or protocol processing failed in transport |
 | `BPLIB_NO_STOR_ERR` | Queue bridge temporary buffer allocation failed |
 

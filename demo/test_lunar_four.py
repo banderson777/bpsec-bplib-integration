@@ -15,7 +15,7 @@ import time
 from five_node import check_nodes, node_command, verify_outputs, wait_for_nodes
 
 
-def prepare(args):
+def prepare(args, staged_sizes=()):
     """Create isolated cFS hosts, endpoint credentials, inputs and the expected delivery manifest."""
     installed = args.build_dir / 'install/cpu1'
     run = args.run_dir
@@ -43,14 +43,19 @@ def prepare(args):
             (inputs / 'stream').touch()  # Allow a final completion record after both paths drain.
         for sequence in range(args.counts[node - 1]):
             segment = sequence if args.four_mocs else len(segments)
-            payload = hashlib.shake_256(struct.pack('!II', node, sequence)).digest(args.payload_bytes)
+            size = staged_sizes[sequence % len(staged_sizes)] if staged_sizes else args.payload_bytes
+            payload = hashlib.shake_256(struct.pack('!II', node, sequence)).digest(size)
             header = struct.pack('!IIIII', segment, 0, 1, args.counts[node - 1] if args.four_mocs else sum(args.counts), len(payload))
-            (inputs / f'{sequence:08}.adu').write_bytes(b'BPD1' + session + header + payload)
+            suffix = 'pending' if staged_sizes else 'adu'
+            (inputs / f'{sequence:08}.{suffix}').write_bytes(b'BPD1' + session + header + payload)
             segments.append(dict(source=node + 9, destination=49 + node if args.four_mocs else 50, sequence=sequence, segment=segment, size=len(payload),
                                  sha256=hashlib.sha256(payload).hexdigest()))
     manifest = dict(build=str(args.build_dir), four_mocs=args.four_mocs, counts=args.counts, intervals_ms=args.interval_ms,
                     payload_bytes=args.payload_bytes, segments=segments, withheld=args.withhold,
                     hold_seconds=args.hold_seconds)
+    if staged_sizes:
+        manifest.pop('payload_bytes')
+        manifest['payload_cycle_bytes'] = list(staged_sizes)
     if args.four_mocs:
         manifest['routes'] = {
             f'LUN{pair}': dict(source_eid=f'ipn:{9 + pair}.1', via=['orbiter', 'ground'] if pair < 4 else ['ground'],
@@ -118,6 +123,30 @@ def send_completion(run, source, position, count):
     (inputs / 'eof').touch()
 
 
+def launch_node(args, processes, node, *, measure_load=False):
+    """Start a native host with its role, endpoint keys and independent feed pacing."""
+    run = args.run_dir
+    command, env = node_command(run, node, args.port_base)
+    # Inherited five-node fault settings would invalidate this independent profile.
+    env = {key: value for key, value in env.items() if not key.startswith('BPNODE_DEMO_')}
+    env.update(BPNODE_DEMO_NODE=str(node), BPNODE_DEMO_PORT_BASE=str(args.port_base),
+               BPNODE_DEMO_TOPOLOGY='four-mocs' if args.four_mocs else 'lunar-four')
+    env.pop('BPLIB_ORBIT_PROBE', None)
+    if getattr(args, 'audit_releases', False) or (getattr(args, 'orbit_trace', False) and node in (5, 6)):
+        env['BPLIB_ORBIT_PROBE'] = '1'
+    if measure_load:
+        env['BPNODE_DEMO_MEASURE_LOAD'] = '1'
+    if node <= 4 or node >= 7:
+        env['BPNODE_DEMO_BIB_KEY_FILE'] = str(run / f'node{node}/integrity.key')
+    if node <= 4:
+        env.update(BPNODE_DEMO_FEED_GATE='1', BPNODE_DEMO_FEED_DELAY_MS=str(args.interval_ms[node - 1]),
+                   BPNODE_DEMO_FEED_BATCH=str(args.batch))
+    with (run / f'node{node}.log').open('wb') as log:
+        processes[node] = subprocess.Popen(['stdbuf', '-oL', '-eL', *command], cwd=run / f'node{node}',
+                                           env=env, stdout=log, stderr=subprocess.STDOUT)
+    wait_for_nodes({node: processes[node]}, run)
+
+
 def run_scenario(args):
     """Stage optional outages, release concurrent traffic, and verify routes, payloads and custody."""
     manifest = prepare(args)
@@ -129,27 +158,10 @@ def run_scenario(args):
                     for n in range(7, last_node + 1)}
     deferred = {'none': None, 'ground': 6, 'receiver': 7, 'moc1': 7, 'moc2': 8, 'moc3': 9, 'moc4': 10}[args.withhold]
 
-    def launch(node):
-        """Start a native host with its role, endpoint keys and independent feed pacing."""
-        command, env = node_command(run, node, args.port_base)
-        # Inherited five-node fault settings would invalidate this independent profile.
-        env = {key: value for key, value in env.items() if not key.startswith('BPNODE_DEMO_')}
-        env.update(BPNODE_DEMO_NODE=str(node), BPNODE_DEMO_PORT_BASE=str(args.port_base),
-                   BPNODE_DEMO_TOPOLOGY='four-mocs' if args.four_mocs else 'lunar-four')
-        if node <= 4 or node >= 7:
-            env['BPNODE_DEMO_BIB_KEY_FILE'] = str(run / f'node{node}/integrity.key')
-        if node <= 4:
-            env.update(BPNODE_DEMO_FEED_GATE='1', BPNODE_DEMO_FEED_DELAY_MS=str(args.interval_ms[node - 1]),
-                       BPNODE_DEMO_FEED_BATCH=str(args.batch))
-        with (run / f'node{node}.log').open('wb') as log:
-            processes[node] = subprocess.Popen(['stdbuf', '-oL', '-eL', *command], cwd=run / f'node{node}',
-                                               env=env, stdout=log, stderr=subprocess.STDOUT)
-        wait_for_nodes({node: processes[node]}, run)
-
     try:
         for node in range(last_node, 0, -1):
             if node != deferred:
-                launch(node)
+                launch_node(args, processes, node)
         for node in range(1, 5):
             (run / f'node{node}/input/release').touch()
         started = time.monotonic()
@@ -185,7 +197,7 @@ def run_scenario(args):
                     if not held_rows:
                         raise AssertionError('upstream lost all custody while downstream was offline')
                     completed_before_restore = sorted(completed)
-                    launch(deferred)
+                    launch_node(args, processes, deferred)
             elif completed == set(destinations) and not any(rows.values()):
                 for receiver, segments in destinations.items():
                     root = run / f'node{receiver}'

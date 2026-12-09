@@ -15,6 +15,14 @@ Clone with `--recurse-submodules`, then run `bash scripts/bootstrap.sh --native-
 The [publication guide](docs/publishing.md) explains how all component changes are
 saved to GitHub and how complete-source release archives include their dependencies.
 
+## Run the ten-node custody acceptance test
+
+Four lunar sources send 3,840 data bundles to four Mission Operations Centers. The Linux
+CI job verifies all payload hashes, matches positive custody signals to committed releases,
+and requires zero outstanding custody in every node's SQLite store after shutdown.
+The [lunar runbook](docs/lunar-four-source.md#require-complete-delivery-and-durable-custody-drain)
+includes build and run commands, workload settings, and the audit outputs.
+
 ## Run the five-node mode in separate terminal sessions
 
 The optional five-node lab is run as five independent native Linux processes, one

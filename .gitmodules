@@ -1,11 +1,11 @@
 [submodule "bplib"]
 	path = bplib
 	url = https://github.com/banderson777/bplib.git
-	branch = codex/integration
+	branch = native-custody-signal-retry
 [submodule "bpnode"]
 	path = bpnode
 	url = https://github.com/banderson777/bp.git
-	branch = codex/integration
+	branch = native-idle-poll
 [submodule "BSL"]
 	path = BSL
 	url = https://github.com/banderson777/BSL.git

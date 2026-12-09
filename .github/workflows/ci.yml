@@ -22,6 +22,20 @@ jobs:
         env:
           BPSEC_BSL_TESTS: "ON"
         run: bash scripts/bootstrap.sh --native-test
+      - name: Require complete ten-node delivery and durable custody drain
+        run: |
+          python3 demo/test_orbit_contact_trace.py
+          GIT_DIR=/dev/null python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$RUNNER_TEMP/lunar-build"
+          python3 demo/test_lunar_load.py --build-dir "$RUNNER_TEMP/lunar-build" --run-dir "$RUNNER_TEMP/lunar-acceptance" --audit-releases --feed-batch 8 --rate 8 --seconds 120 --drain-seconds 480
+      - name: Collect lunar acceptance results
+        if: always()
+        run: |
+          mkdir -p build/validation/lunar-acceptance
+          for name in result.json custody-release-audit.json delivery-audit.json; do
+            if test -f "$RUNNER_TEMP/lunar-acceptance/$name"; then
+              cp "$RUNNER_TEMP/lunar-acceptance/$name" build/validation/lunar-acceptance/
+            fi
+          done
       - name: Measure integration C and demo Python line and branch coverage
         run: |
           mkdir -p build/validation

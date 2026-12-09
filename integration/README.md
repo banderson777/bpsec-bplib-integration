@@ -36,7 +36,9 @@ ID and peer address.
 
 TCPCLv4 uses one serialized dispatcher per connection. While sending, it handles
 incoming segments and queues up to four completed bundles while awaiting ACKs.
-Concurrent receive calls return `BPLIB_CLA_TIMEOUT` when the dispatcher is busy.
+Ingress can drain that bounded FIFO while the sender owns the socket. A full FIFO waits for
+space under the same I/O deadline. When no transfer is ready, a busy dispatcher returns
+`BPLIB_CLA_TIMEOUT`. A wire error leaves completed transfers available until explicit Close.
 Partial-transfer failures close the session; an idle receive timeout preserves
 it. Call `Close` before reconnecting and `Destroy` after all callers have stopped
 to end a context's lifetime. Setup/handshake must precede concurrent I/O. Sockets

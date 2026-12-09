@@ -28,7 +28,7 @@ typedef enum
 /** Owned connection state; keep at a stable address and do not copy or mutate
  * fields during I/O. Initialize once, Close for reuse, Destroy to end lifetime.
  * Setup/handshake require exclusive ownership. Send calls serialize; Receive
- * returns CLA_TIMEOUT immediately if the shared dispatcher lock is busy.
+ * can drain completed inbound transfers while Send owns the socket dispatcher.
  */
 typedef struct
 {
@@ -49,9 +49,11 @@ typedef struct
     uint16_t ConfigKeepaliveInterval;
     char     NodeId[128];
 #ifdef _WIN32
-    SRWLOCK IoLock;
+    SRWLOCK IoLock, PendingLock;
+    CONDITION_VARIABLE PendingSpace;
 #else
-    pthread_mutex_t IoLock;
+    pthread_mutex_t IoLock, PendingLock;
+    pthread_cond_t PendingSpace;
 #endif
     size_t IoProgress;
     uint64_t Deadline;
@@ -94,7 +96,8 @@ void BPLib_TCPCLA_Close(BPLib_TCPCLA_t *Cla);
 /* Release synchronization resources after all callers have stopped. InitConfig
  * must be called once per lifetime; Close permits reconnect, Destroy ends it.
  * Connect/listen/attach/session setup require exclusive lifecycle ownership.
- * Send/Receive are concurrent-safe; a busy dispatcher returns CLA_TIMEOUT. */
+ * Concurrent Receive can drain the FIFO while Send owns socket I/O. With no
+ * completed transfer, a busy dispatcher returns CLA_TIMEOUT. */
 void BPLib_TCPCLA_Destroy(BPLib_TCPCLA_t *Cla);
 
 /** Connect to a resolved peer. Does not perform TCPCLv4 handshake. Each candidate
@@ -135,7 +138,7 @@ BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *Cla, void *Bundle,
                                     uint32_t TimeoutMs);
 
 /** Receive with the normal frame deadline once data is available. Return an
- * idle timeout immediately when the socket has no data or the dispatcher is busy.
+ * idle timeout immediately when neither a completed transfer nor socket input is available.
  */
 BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *Cla, void *Bundle,
                                        size_t BufferSize, size_t *Size, uint32_t TimeoutMs);
