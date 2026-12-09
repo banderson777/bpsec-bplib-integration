@@ -56,6 +56,7 @@ def summarize(run):
     ground = [(ns, f['active']) for ns, event, f in trace_events(run/'node6.log','ground_') if event=='ground_worker']
     starts = sorted(ns for ns,active in ground if active)
     def wake_to_read(row):
+        """Measure the gap from the next ground worker entry to its first matching header."""
         idx=bisect_right(starts,row['send'])
         if idx == len(starts) or starts[idx] > row['ground_read']:
             return None
