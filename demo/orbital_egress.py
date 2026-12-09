@@ -3,7 +3,6 @@ from bisect import bisect_right
 from collections import defaultdict, deque
 import csv
 import json
-from pathlib import Path
 
 from orbit_contact_trace import TRACE, percentiles
 
@@ -126,6 +125,8 @@ def ground_timing(rows, events):
             raise ValueError('inconsistent ground ingress trace')
     if active is not None:
         spans.append((active, max(active, rows[-1]['ack'])))
+    if not spans:
+        raise ValueError('missing ground worker intervals')
     work = Intervals(spans)
     for row in rows:
         if not reads[row['xfer']]:
@@ -133,6 +134,9 @@ def ground_timing(rows, events):
         read, duplex = reads[row['xfer']].popleft()
         if not row['send'] <= read <= row['ack']:
             raise ValueError('ground header outside its matched TCPCL transfer')
+        index = bisect_right(work.starts, read) - 1
+        if duplex not in (0, 1) or (not duplex and (index < 0 or read > work.ends[index])):
+            raise ValueError('ground header inconsistent with ingress worker')
         before = read - row['send']
         row.update(ground_read=read, duplex=duplex, send_to_ground_read=before,
                    ground_inactive_before_read=before-work.overlap(row['send'], read),

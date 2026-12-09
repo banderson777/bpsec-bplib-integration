@@ -80,7 +80,7 @@ databases are outside this inventory.
 | `integration/custody_admission_regression.c` | Actual custody admission and indexes; duplicates under resource pressure, byte limits, pending commit protection and storage-mutex contention |
 | `integration/custody_db_regression.c` | Actual custody indexes and red-black trees; allocation/duplicate rollback, sequence retry, counts, and mixed-order deletion |
 | `integration/custody_regression.c` | Durable allocator failures and CCS mutex ownership |
-| `integration/bpnode_ingress_regression.c` | Ingress task regression with framework stubs |
+| `integration/bpnode_ingress_regression.c` | Ingress task regression for idle and failed receives, TCPCLv4 burst rechecks, bit-budget exhaustion, failed yields, STCP and subscription cleanup |
 | `integration/video_sink_regression.c` | Sink regression with OSAL/decoder stubs |
 | `integration/CMakeLists.txt` | Adapter object library, smoke/regression targets, conditional test registration |
 | `client-test/secure_records.py` | Shared record codec, validation, atomic persistence, ground receipts |
