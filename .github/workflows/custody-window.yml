@@ -1,6 +1,11 @@
 name: Compare native source custody windows
 on:
   workflow_dispatch:
+    inputs:
+      feeder_ladder:
+        description: Test 64 files per tick at maximum custody until forwarding backs up
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -24,14 +29,16 @@ jobs:
         run: GIT_DIR=/dev/null python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$RUNNER_TEMP/lunar-build"
       - name: Compare windows and locate the first sustained backlog
         shell: bash
+        env:
+          FEEDER_LADDER: ${{ inputs.feeder_ladder }}
         run: |
           mkdir -p evidence
           measure() {
-            local window="$1" rate="$2" label="w$1-r$2"
+            local window="$1" rate="$2" batch="${3:-8}" label="${4:-w$1-r$2}"
             local dir="$RUNNER_TEMP/lunar-$label"
             mkdir -p "evidence/$label"
             set +e
-            python3 demo/test_lunar_load.py --build-dir "$RUNNER_TEMP/lunar-build" --run-dir "$dir" --seconds 120 --rate "$rate" --source-custody-window "$window" --feed-batch 8 --drain-seconds 600 --audit-releases --trace-egress > "evidence/$label/run.log" 2>&1
+            python3 demo/test_lunar_load.py --build-dir "$RUNNER_TEMP/lunar-build" --run-dir "$dir" --seconds 120 --rate "$rate" --source-custody-window "$window" --feed-batch "$batch" --drain-seconds 900 --audit-releases --trace-egress > "evidence/$label/run.log" 2>&1
             rc=$?
             set -e
             if [[ "$rc" == 0 ]]; then python3 demo/saturation_probe.py "$dir" || rc=$?; fi
@@ -45,7 +52,20 @@ jobs:
               tail -30 "evidence/$label/run.log"
               exit "$rc"
             fi
+            # Only the generated runtime under this job's scratch directory is disposable.
+            rm -rf -- "${RUNNER_TEMP:?}/lunar-$label"
           }
+          if [[ "$FEEDER_LADDER" == true ]]; then
+            for rate in 96 128 160 192 256 384 512; do
+              label="b64-r$rate"
+              measure max "$rate" 64 "$label"
+              if python3 -c 'import json,sys; sys.exit(not any(e["sustained"] for e in json.load(open(sys.argv[1]))["forwarding"].values()))' "evidence/$label/saturation.json"; then
+                measure max "$rate" 64 "$label-repeat"
+                break
+              fi
+            done
+            exit 0
+          fi
           measure 32 20
           measure 64 20
           for r in 24 28 32 40 48 64; do

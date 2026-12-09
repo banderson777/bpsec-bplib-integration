@@ -19,9 +19,10 @@ from five_node import check_nodes, node_command, verify_outputs, wait_for_nodes
 def feed_batch_size(value):
     """Validate the positive decimal batch against the native unsigned field."""
     maximum = ctypes.c_uint(-1).value
-    if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= maximum:
+    parsed = int(value, 10)
+    if not 1 <= parsed <= maximum:
         raise argparse.ArgumentTypeError(f'expected 1..{maximum}')
-    return int(value)
+    return parsed
 
 
 def source_window(value):

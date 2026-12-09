@@ -2,6 +2,7 @@
 import unittest
 
 from orbital_egress import correlate, ground_timing
+from saturation_probe import forwarding_backlogs
 
 
 def item(seq, depth, ready=0):
@@ -30,6 +31,20 @@ class OrbitalTimingTest(unittest.TestCase):
                        (30, 'ground_read', dict(xfer=20, duplex=0)),
                        (32, 'ground_worker', dict(active=0)),
                        (45, 'ground_read', dict(xfer=21, duplex=1))]
+
+    def test_forwarding_backlog(self):
+        """Attribute a growing shared orbital backlog independently of staged source files."""
+        snapshots = {}
+        for node in (1, 2, 3):
+            snapshots[node] = {t: {'offer': 14*t, 'admit': 10*t, f'{node}->5': 10*t,
+                                    '5->6': 8*t, f'6->{node+6}': 8*t, 'deliver': 8*t}
+                               for t in (40, 80, 120)}
+        snapshots[4] = {t: {'offer': 40*t, 'admit': 10*t, '4->6': 10*t,
+                             '6->10': 10*t, 'deliver': 10*t} for t in (40, 80, 120)}
+        edges = forwarding_backlogs(snapshots)
+        self.assertEqual(edges['5->6']['pending'], {40: 240, 80: 480, 120: 720})
+        self.assertEqual(edges['5->6']['input_per_second'], 30)
+        self.assertEqual([edge for edge in edges if edges[edge]['sustained']], ['5->6'])
 
     def test_boundaries(self):
         """Partition a real overlap and preserve separate identities despite the same storage ID."""

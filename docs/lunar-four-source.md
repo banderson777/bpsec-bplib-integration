@@ -548,3 +548,35 @@ does not establish the maximum throughput of an orbital or ground link.
 To reproduce the last two loads, run the preceding example in fresh directories
 with `--source-custody-window max` and `--rate 80` or `--rate 96`. The rate
 argument is per source. [Download the per-trial delivery, custody, and timing evidence](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48408729478/artifacts/16338143015).
+
+### Increasing the source feeder batch
+
+For a single native source, set `BPNODE_DEMO_FEED_BATCH` before launching
+BPNode. The default is eight. The range is 1 through the platform's `UINT_MAX`
+(4,294,967,295 on the tested Ubuntu build). The load runner's `--feed-batch`
+sets that budget at all four sources and checks their startup logs. A tick
+can finish early if the next file has yet to arrive, the custody allowance
+runs out, or the local ingress queue cannot accept the next file.
+
+To run a 120-second, 384-files/s trial with a 64-file batch, use a fresh
+directory and rebuild the instrumented mission with the updated BPNode:
+
+```sh
+GIT_DIR=/dev/null python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$LUNAR_BUILD"
+python3 demo/test_lunar_load.py --build-dir "$LUNAR_BUILD" --run-dir "$LUNAR_RUN/b64-r96" \
+  --feed-batch 64 --source-custody-window max --rate 96 --seconds 120 \
+  --drain-seconds 900 --audit-releases --trace-egress
+python3 demo/saturation_probe.py "$LUNAR_RUN/b64-r96"
+```
+
+In the **Compare native source custody windows** workflow, select
+`feeder_ladder` to increase the per-source offer rate from 96 to as high as
+512 files/s. At 40, 80 and 120 seconds the probe counts distinct data bundles
+seen on the sending side of each forwarding stage but still missing at the
+next node's ingress. It combines the three orbital source streams on their
+shared link and tracks the direct lunar source separately. A stage qualifies
+when its queue grows by more than one second of its measured input in each
+of the last two intervals and holds at least five seconds of input at cutoff.
+The workflow repeats the first qualifying rate and archives both trials.
+Per-stage times include storage, scheduling and transport. Terminal file
+hashes and durable custody releases are audited independently after drain.
