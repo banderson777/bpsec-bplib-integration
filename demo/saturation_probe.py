@@ -71,19 +71,21 @@ def summarize(run):
         for edge in route:
             first = {}
             for ns, src, created, seq, _ in links[edge]:
-                if src == n + 9 and seq < count:
+                if src == n + 9:
                     key = (created, seq)
                     first[key] = min(first.get(key, ns), ns)
             stages[f'{edge[0]}->{edge[1]}'] = list(first.values())
         stages['deliver'] = [v[0] for (src, seq), v in boundary['deliver'].items() if src == n and seq < count]
-        if any(len(values) != count for values in stages.values()):
+        # BP creation sequences may skip after retries. Each hop sees count data
+        # identities and one completion, sent only after the offer window.
+        if any(len(values) != count + int('->' in stage) for stage, values in stages.items()):
             raise ValueError(f'incomplete stage observations for source {n}')
         series = {k: sorted(values) for k, values in stages.items()}
         snapshots[n] = {sec: {k: bisect_left(values, start + sec * 10**9) for k, values in series.items()}
                         for sec in range(10, duration + 1, 10)}
     with (run / 'orbital-egress.csv').open() as stream:
         rows = [{k: int(v) for k, v in r.items()} for r in csv.DictReader(stream)]
-    rows = [r for r in rows if not r['admin'] and r['seq'] < count and start <= r['send'] < end]
+    rows = [r for r in rows if not r['admin'] and start <= r['send'] < end]
     cutoff = percentile([r['send_to_ack'] for r in rows], .95)
     slow = [r for r in rows if r['send_to_ack'] >= cutoff]
     ground = [(ns, f['active']) for ns, event, f in trace_events(run / 'node6.log', 'ground_') if event == 'ground_worker']
