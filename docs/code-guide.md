@@ -104,6 +104,8 @@ databases are outside this inventory.
 | `demo/test_lunar_load.py` | Timed ten-node mixed-size traffic, per-node sampling, MOC verification and custody drain |
 | `demo/lunar_load_metrics.py` | Correlates native monotonic-clock events with offered records and computes throughput, latency and queue measurements |
 | `demo/lunar_resources.py` | Compares native resource and throughput samples by node and exports offline charts and CSV |
+| `demo/orbital_egress.py` | Joins orbital queue attempts with final TCPCL ACKs and ground worker intervals on a shared monotonic clock |
+| `demo/test_orbital_egress.py` | Checks attribution of overlapping transfers, identity collisions, missing events and mismatched ACKs |
 | `demo/orbit_contact_trace.py` | Correlates the two orbital peers, monotonic close times, per-bundle custody and storage waits |
 | `demo/test_orbit_contact_trace.py` | Verifies listener attribution, missing peer ports, observation boundaries and wait units |
 | `demo/test_lunar_resources.py` | Checks resource units, timing boundaries, relay deduplication and contact attribution |

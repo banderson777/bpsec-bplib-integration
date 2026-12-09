@@ -132,6 +132,12 @@ def launch_node(args, processes, node, *, measure_load=False):
     env.update(BPNODE_DEMO_NODE=str(node), BPNODE_DEMO_PORT_BASE=str(args.port_base),
                BPNODE_DEMO_TOPOLOGY='four-mocs' if args.four_mocs else 'lunar-four')
     env.pop('BPLIB_ORBIT_PROBE', None)
+    env.pop('BPLIB_TRACE_EGRESS_CONTACT', None)
+    env.pop('BPLIB_TRACE_GROUND_CONTACT', None)
+    if node == 6 and getattr(args, 'trace_egress', False):
+        env['BPLIB_TRACE_GROUND_CONTACT'] = '1'  # Ground's second neighbor is the orbiter.
+    if node == 5 and getattr(args, 'trace_egress', False):
+        env['BPLIB_TRACE_EGRESS_CONTACT'] = '3'  # Orbiter's fourth neighbor is ground.
     if getattr(args, 'audit_releases', False) or (getattr(args, 'orbit_trace', False) and node in (5, 6)):
         env['BPLIB_ORBIT_PROBE'] = '1'
     if measure_load:

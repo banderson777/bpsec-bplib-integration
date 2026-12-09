@@ -298,6 +298,33 @@ egress notification when the queue becomes nonempty, retaining the timed poll as
 fallback. This comparison measures an offered load of 32 files/s on loopback. It does
 not establish the link's maximum throughput on a mission network.
 
+#### High-load orbital egress trace
+
+The optional `high_load_orbital_trace` input to the Ubuntu workflow offers 16 mixed-size
+files/s from each of four sources for 120 seconds (7,680 offers). To reproduce on Linux,
+use a fresh run directory and the `--four-mocs --orbit-trace` mission build described above:
+
+```sh
+python3 demo/test_lunar_load.py --build-dir "$LUNAR_BUILD" --run-dir "$LUNAR_RUN/orbital-high" \
+  --rate 16 --seconds 120 --feed-batch 8 --drain-seconds 1200 --audit-releases --trace-egress
+```
+
+`orbital-egress.csv` records monotonic nanoseconds per attempt. Eligibility starts when
+the producer calls the orbital ground-contact queue after routing and storage decisions.
+Enqueue and dequeue are stamped under its mutex. The sender thread and transfer ID link
+the dequeue to the start of the TCPCLv4 send and its validated final cumulative ACK.
+The ground-side first segment-header read is on the same host clock. A read from the
+duplex send dispatcher is distinguished from a read by the ingress worker. The local
+storage ID and full primary identity distinguish requeues and storage-ID collisions.
+
+`orbital-egress.json` reports nearest-rank percentiles in microseconds and sums of
+bundle times in nanoseconds. Queue residence is split into worker inactivity, service
+of earlier TCPCL transfers and other active work. A sum counts concurrent waits once per
+bundle. It cannot be interpreted as elapsed wall time. The audit checks 5,763 distinct
+orbital primary identities (three sources with 1,920 data records and one completion
+each) against ground ingress. LUN4 joins the network at ground and bypasses this link.
+The payload and durable custody audits run separately.
+
 #### Before the repair — orbital disconnect on December 9, 2026
 
 All three trials offered 3,840 data bundles. WSL2 with eight admissions per wakeup delivered

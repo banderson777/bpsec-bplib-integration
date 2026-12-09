@@ -404,6 +404,10 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
     if (status != BPLIB_SUCCESS) return status;
     uint8_t flags = header[0];
     uint64_t segment_id = get64(header + 1);
+#ifdef BPLIB_LUNAR_TRACE
+    if ((flags & START_FLAG) && lab_ground_contact(cla->ContactId))
+        BPLAB("ground_read", "xfer=%llu duplex=%u", (unsigned long long)segment_id, (unsigned)expecting_ack);
+#endif
     if (flags & ~(START_FLAG | END_FLAG)) return BPLIB_OS_ERROR;
     if (flags & START_FLAG)
     {
@@ -562,6 +566,10 @@ static BPLib_Status_t send_v4(BPLib_TCPCLA_t *cla, const uint8_t *bundle,
     if (!cla->SessionReady) return BPLIB_APP_STATE_ERR;
     if ((uint64_t)size > cla->TransferMru) return BPLIB_BUF_LEN_ERROR;
     uint64_t id = cla->NextTransferId++;
+#ifdef BPLIB_LUNAR_TRACE
+    bool trace = lab_egress_contact(cla->ContactId);
+    if (trace) BPLAB("orb_send", "xfer=%llu thread=%lu", (unsigned long long)id, (unsigned long)pthread_self());
+#endif
     size_t offset = 0;
     do
     {
@@ -587,6 +595,9 @@ static BPLib_Status_t send_v4(BPLib_TCPCLA_t *cla, const uint8_t *bundle,
         offset += chunk;
         status = receive_ack(cla, id, offset, timeout_ms);
         if (status != BPLIB_SUCCESS) return status;
+#ifdef BPLIB_LUNAR_TRACE
+        if (trace && last) BPLAB("orb_ack", "xfer=%llu thread=%lu", (unsigned long long)id, (unsigned long)pthread_self());
+#endif
     } while (offset < size);
     return BPLIB_SUCCESS;
 }

@@ -270,6 +270,9 @@ def run_test(args):
             summarize(run)
     if args.audit_releases and not state['release_audit_passed']:
         raise AssertionError('matched custody commits or post-shutdown retention failed; see custody-release-audit.json')
+    if args.trace_egress:
+        from orbital_egress import summarize_egress
+        summarize_egress(run, count)
 
 
 def main():
@@ -280,6 +283,7 @@ def main():
     parser.add_argument('--feed-batch', type=int, choices=range(1, 9), default=8,
                         help='maximum native admissions per source wakeup; independent of offer schedule')
     parser.add_argument('--audit-releases', action='store_true', help='trace all ten nodes and verify matched custody commits and post-shutdown stores')
+    parser.add_argument('--trace-egress', action='store_true', help='trace the orbital ground-facing queue through final TCPCL ACK; requires --audit-releases')
     parser.add_argument('--orbit-trace', action='store_true', help='enable probes on orbiter and ground only')
     parser.add_argument('--rate', type=int, default=8, help='offered data bundles per second per LUN')
     parser.add_argument('--seconds', type=int, default=120)
@@ -291,6 +295,8 @@ def main():
         parser.error('choose rate 1..32, duration 1..120, and drain timeout 1..1800 seconds')
     if not 1024 <= args.port_base <= 65526:
         parser.error('choose a base port from 1024 through 65526')
+    if args.trace_egress and not args.audit_releases:
+        parser.error('--trace-egress requires --audit-releases')
     options = args.build_dir / 'mission/global_build_options.cmake'
     if not options.is_file() or 'add_compile_definitions(BPLIB_MAX_NUM_CONTACTS=6)' not in options.read_text():
         parser.error('build the instrumented native mission with five_node.py build --four-mocs')
