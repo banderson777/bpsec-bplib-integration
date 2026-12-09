@@ -1,0 +1,63 @@
+# BSL requirements and interface baseline for the C integration
+
+The C integration uses NASA-AMMOS BSL through upstream commit
+[`e8aa0cb`](https://github.com/NASA-AMMOS/BSL/commit/e8aa0cb1a1cb4c0a413dd007e1a5c336b2ec6261).
+Its documentation is published in a separate repository. On December 9, 2026,
+the documentation main branch and its v2.0.0 release both pointed to
+[`73211cc`](https://github.com/NASA-AMMOS/BSL-docs/tree/73211cccd8261daa959461d3deb7b27a337e6e86).
+The integration previously linked the live guides without pinning a revision.
+This review compares the preceding tagged manuals (v1.1.0) with v2.0.0.
+There were no later documentation commits on main at the time of review.
+
+## SRD Revision A
+
+The SRD is AMMOS DOC-005735. Revision A is dated August 15, 2025 and was
+published to the documentation repository on September 24, 2026. Its change
+log says “BSL-GEN-3 Removed”. The actual change in section 4.1.1, Table 8,
+printed page 16 (PDF page 20), is a red strikeout across **BSL-GEN-2-3**,
+the standalone security-operation uniqueness requirement. The preceding
+edition printed that row as active. Plain-text extraction preserves the
+words and loses the strikeout. **BSL-GEN-3-0, -3-1 and -3-2** remain printed
+as active removal requirements on pages 16–17. Record the identifier
+discrepancy pending clarification from the document owner.
+[Revision A](https://github.com/NASA-AMMOS/BSL-docs/blob/73211cccd8261daa959461d3deb7b27a337e6e86/BSL%20Software%20Requirements%20Document.pdf)
+and [previous edition](https://github.com/NASA-AMMOS/BSL-docs/blob/v1.1.0/BSL%20Software%20Requirements%20Document.pdf).
+
+The bridge continues to validate block numbers and security targets and to
+supply the host block-removal callback. Its combined profile decrypts the
+BIB, decrypts the payload, and checks payload integrity before releasing
+output. These checks serve the endpoint policy and the remaining protocol
+and acceptor obligations. The cross-reference discrepancy gives no basis
+for removing them. The source and the wire-level regression fixtures show
+the actual processing order and acceptance conditions.
+[Endpoint implementation](../integration/bplib_bsl_security.c) and
+[endpoint tests](../demo/test_security.py).
+
+## SIS and guide changes
+
+| Upstream document | Consequence for this integration |
+| --- | --- |
+| SIS v2.0, October 1, 2026, sections 2.2, 2.4 and 3.1–3.5 | BSL is a linked C library. The BPA provides host callbacks and drives security processing. The SIS describes four application/convergence-layer interaction points and a policy-provider workflow. The five-node bridge implements a fixed endpoint profile and constructs ordered actions directly. General four-point policy dispatch is a separate capability. |
+| User Guide, context and key-store initialization | Install host and key-store services before starting workers. The guide names `BSL_LibCtx_Init()`; the merged public header declares `BSL_API_InitLib()` and `BSL_API_DeinitLib()`. Use the public header for callable signatures. The bridge registers RFC 9173 contexts, serializes transforms on its process-local context, and closes before reinitialization. The general guide describes a context per thread. |
+| User Guide, security contexts and Sample Policy Provider | The guide documents COSE options, source-rule correlation for coalescing operations, and `policy_action_no_rules` per interaction point (default `nothing`, optional `delete_bundle`). These options belong to the sample provider. The fixed endpoint accepts AES-256-GCM and optional HMAC-SHA-512 according to its configured profile. It does not read the sample provider's JSON configuration or expose COSE as a BPNode option. |
+| Product Guide, compiling and linking | Installed consumers can use `find_package(bsl CONFIG REQUIRED)` or the BSL pkg-config modules. `BUILD_MOCK_BPA` controls the example executable. This lab links the Mock BPA host library for wire access and builds the pinned sources through its integration CMake project. The executable is also used for upstream acceptance tests. |
+| SIS section 2.1, deployment environment | Upstream identifies RHEL 9 x86-64 and calls for testing with FIPS mode enabled and SELinux enforcing. This review exercised Ubuntu x86-64. RHEL/FIPS/SELinux qualification remains open. |
+| PDR and CDR | Neither historical design presentation changed between these documentation tags. The upstream documentation README directs integrators to the in-source API for the realized interfaces. |
+
+[Software Interface Specification](https://github.com/NASA-AMMOS/BSL-docs/blob/73211cccd8261daa959461d3deb7b27a337e6e86/BSL%20Software%20Interface%20Specification.md),
+[User Guide](https://github.com/NASA-AMMOS/BSL-docs/blob/73211cccd8261daa959461d3deb7b27a337e6e86/user-guide/manual.adoc),
+[Product Guide](https://github.com/NASA-AMMOS/BSL-docs/blob/73211cccd8261daa959461d3deb7b27a337e6e86/product-guide/manual.adoc),
+[public C API](../BSL/src/bsl/BPSecLib_Public.h) and
+[sample provider schema](../BSL/src/bsl/sample_pp/config-schema.json).
+
+## Verification of the December integration
+
+- All 16 BSL CTest targets and all 39 C integration tests passed.
+- The upstream Mock BPA suite passed 126 tests and 54 subtests. Two COSE
+  ML-DSA cases skipped on the local OpenSSL 3.0.2 build. Results cover the
+  executed fixtures, not every mission deployment or SRD requirement.
+- The native five-node test delivered byte-identical segments, released custody
+  at all five nodes, and verified clean Software Bus teardown and endpoint key rotation.
+- Controlled failures of each of the two OpenSSL cipher initialization calls
+  returned an endpoint error, preserved the caller's output buffer, reported
+  zero output bytes and logged the selected AES-256-GCM cipher name.

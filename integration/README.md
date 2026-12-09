@@ -9,17 +9,14 @@ BSL's payload data API. BPLib itself is built and tested in its own CMake target
 its OSAL BSP archive contains a `main()` entry point, so embedding that archive
 requires the host BPA's OSAL startup wiring.
 
-BPLib now exposes block readers and same-length staged writers in
-`bplib_mem.h`. The BSL adapter still supplies only metadata and a Mock BPA wire
-round trip; it does not register a complete BSL security service or apply/verify
-BIB/BCB blocks in BPNode. Completing end-to-end BPSec processing requires wiring
-those callbacks and supporting security-block creation/removal and resizing.
-
-The adapter is intentionally narrow: BSL does not consume BPLib's internal
-bundle object directly. A production BPA integration should implement the BSL
-Service API callbacks by translating BPLib extension-block/payload views into
-`BSL_Data_t` views, then write the resulting security blocks back through
-BPLib's extension-block API.
+The metadata adapter supplies BSL with views of BPLib primary and payload
+metadata. The five-node endpoint uses a separate wire bridge,
+`bplib_bsl_security.c`, to protect and accept encoded bundles through Mock BPA
+host callbacks. It supports an AES-256-GCM payload BCB and an optional combined
+BIB/BCB profile. The bridge constructs its own action set and checks the result
+of each operation. General policy-provider dispatch across all four BPA
+interaction points would require additional BPNode wiring. See the
+[requirements and interface baseline](../docs/bsl-documents.md).
 
 ## TCP CLA
 
