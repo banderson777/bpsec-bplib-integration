@@ -500,3 +500,36 @@ At the first flagged higher rate it runs a `max` control to distinguish source
 gating from downstream congestion. The artifact contains per-node effective
 settings, source gate decisions summarized against published inputs, route
 counts, TCPCL ACK timing, file inventories and custody audits.
+
+#### Hosted custody-window comparison
+
+Four sources offered the same mixed-size sequence for 120 seconds per trial on one
+Ubuntu 24.04 runner. The final column starts at the end of the offer window.
+
+| Source window | Offered files/s, all sources | Files offered | Delivered in window | Still awaiting admission at cutoff | Custody drain (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 80 | 9,600 | 7,682 | 1,918 | 33.68 |
+| 64 | 80 | 9,600 | 9,591 | 4 | 3.63 |
+| 64 | 96 | 11,520 | 11,484 | 1 | 4.78 |
+| 64 | 112 | 13,440 | 13,411 | 0 | 4.32 |
+| 64 | 128 | 15,360 | 15,321 | 21 | 4.67 |
+| 64 | 160 | 19,200 | 15,377 | 3,823 | 34.72 |
+| max | 160 | 19,200 | 19,172 | 4 | 4.71 |
+
+Window 64 kept up through 128 offered files/s on this host. At 160 files/s,
+all 3,823 files outstanding at cutoff were at the sources. The window blocked
+58.8% of feed ticks with a published input. At the same rate with the maximum
+window, none of those ticks was blocked and only 28 files were still in flight
+or waiting for admission at cutoff. Each trial recovered every file at its
+assigned MOC, reconciled positive custody signals with committed releases, and
+ended with zero retained custody on every node. These measurements use native
+processes communicating over loopback. [Hosted trials and downloadable evidence](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48404298133)
+
+A separate [downstream saturation run](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48408729478)
+starts with a 64-slot control at 160 offered files/s, then tests the maximum
+window at the same and higher rates on a fresh runner. Its archive uses the
+same five route boundaries: source admission, first-hop ingress, orbital
+egress to ground, ground forwarding to a MOC, and local delivery. LUN4 bypasses
+the orbital hop. Compare outstanding work at the same boundary and time across
+profiles. A TCPCL ACK confirms transport receipt; the independent custody
+audit checks committed releases and reopens each stopped node's database.
