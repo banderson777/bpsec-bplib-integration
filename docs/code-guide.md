@@ -98,6 +98,7 @@ databases are outside this inventory.
 | `demo/test_report_archive.py` | Tests report archive persistence and validation |
 | `demo/test_five_node.py` | Baseline transfer, custody drain, and optional security, storage, and endpoint restart scenarios |
 | `demo/test_five_node_faults.py` | Link outage, relay restart, and retained duplicate replay scenarios |
+| `demo/test_custody_edges.py` | Native storage recovery, expiration during a link outage, and mid-transfer TCPCL disconnect regressions |
 | `demo/test_five_node_stream.py` | Streaming record encoding, growing playlist, and archive verification tests |
 | `demo/test_node_health.py` | Host process and BPNode application readiness tests |
 | `demo/test_endpoint_restart.py` | Launch an isolated native mission and verify same-process BPNode restart and key rotation |

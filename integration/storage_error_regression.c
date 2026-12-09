@@ -49,8 +49,9 @@ void *__wrap_malloc(size_t size)
     return __real_malloc(size);
 }
 static unsigned custody_deleted, premature_delete;
+static int64_t test_now = 1000;
 /** Return deterministic monotonic time for SQL scheduling and expiration. */
-int64_t BPLib_TIME_GetMonotonicTime(void) { return 1000; }
+int64_t BPLib_TIME_GetMonotonicTime(void) { return test_now; }
 /** Read one scalar from the active fixture database and finalize the statement. */
 static int scalar(const char *sql)
 {
@@ -477,6 +478,61 @@ static void ccs_ranges(void)
     assert(queue_lookup_calls==BPLIB_CT_MAX_CCS_SEQUENCE_SPAN);
     pthread_mutex_destroy(&instance.Ct.Lock); idle();
 }
+/** Exercise duplicate refusals on a live contact against the real egress selector.
+ * Only the configured deadline makes a retained bundle eligible again. Acceptance
+ * takes precedence over a late refusal, and expiry ends retry eligibility. */
+static void refusal_retry(void)
+{
+    BPLib_EID_Pattern_t destination = {.MinNode=2, .MaxNode=2, .MinService=1, .MaxService=1};
+    BPLib_STOR_LoadBatch_t batch = {0};
+    BPLib_CT_BundleSeqCollection_t ccs = {
+        .FirstSeqNum=1, .SeqRangeLen=1, .SeqRange={1}, .DispositionCode=BPLib_CT_CustodyRefused
+    };
+    fixture(false, true);
+    sql("UPDATE bundle_data SET dest_node=2, dest_service=1, action_timestamp=7100 WHERE id=1");
+    assert(pthread_mutex_init(&instance.Ct.Lock, NULL) == 0);
+    queue_entry.BundleId = 1;
+    queue_entry.State = BPLib_CT_Transmitted;
+    instance.Ct.BundleCountInCustody = 1;
+    assert(BPLib_SQL_FindForEIDs(&instance, &batch, &destination, 1, false) == BPLIB_SUCCESS);
+    assert(batch.Size == 1 && batch.BundleRowIDs[0] == 1);
+    assert(BPLib_SQL_MarkBatchEgressed(&instance, &batch, false) == BPLIB_SUCCESS);
+
+    const int64_t refusal_times[] = {2000, 3999};
+    for (size_t i = 0; i < sizeof(refusal_times) / sizeof(refusal_times[0]); ++i)
+    {
+        test_now = refusal_times[i];
+        assert(BPLib_CT_ProcessBundleSeqCollection(&instance, &ccs) == BPLIB_SUCCESS);
+        assert(queue_entry.State == BPLib_CT_Transmitted && instance.Ct.BundleCountInCustody == 1);
+        assert(scalar("SELECT retransmit_trigger FROM bundle_data WHERE id=1") == 3000);
+        assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=1") == 4000);
+        batch.Size = 0;
+        assert(BPLib_SQL_FindForEIDs(&instance, &batch, &destination, 1, false) == BPLIB_SUCCESS);
+        assert(batch.Size == 0);
+    }
+    test_now = 4000;
+    assert(BPLib_SQL_FindForEIDs(&instance, &batch, &destination, 1, false) == BPLIB_SUCCESS);
+    assert(batch.Size == 1 && batch.BundleRowIDs[0] == 1);
+    assert(BPLib_SQL_MarkBatchEgressed(&instance, &batch, false) == BPLIB_SUCCESS);
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=1") == 7000);
+    batch.Size = 0;
+    test_now = 7100;
+    assert(BPLib_SQL_FindForEIDs(&instance, &batch, &destination, 1, false) == BPLIB_SUCCESS);
+    assert(batch.Size == 0);
+
+    /* A separate, unexpired transfer completes despite a subsequent stale refusal. */
+    sql("UPDATE bundle_data SET action_timestamp=10000, dest_node=2, dest_service=1 WHERE id=2");
+    queue_entry.BundleId = 2;
+    ccs.DispositionCode = BPLib_CT_CustodyAccepted;
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance, &ccs) == BPLIB_SUCCESS);
+    ccs.DispositionCode = BPLib_CT_CustodyRefused;
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance, &ccs) == BPLIB_SUCCESS);
+    assert(queue_entry.State == BPLib_CT_Transferred && instance.Ct.BundleCountInCustody == 0);
+    assert(BPLib_SQL_FindForEIDs(&instance, &batch, &destination, 1, false) == BPLIB_SUCCESS);
+    assert(batch.Size == 0);
+    pthread_mutex_destroy(&instance.Ct.Lock);
+    idle();
+}
 /** Initialize the store and run the failure mode selected by CTest. */
 int main(int argc, char **argv)
 {
@@ -499,6 +555,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1],"load")) load();
     else if (!strcmp(argv[1],"custody_queue")) custody_queue();
     else if (!strcmp(argv[1],"lookup")) lookup();
+    else if (!strcmp(argv[1],"refusal_retry")) refusal_retry();
     else if (!strcmp(argv[1],"ccs_ranges")) ccs_ranges();
     else { assert(!strcmp(argv[1],"custody_update")); custody(); }
     assert(sqlite3_close(instance.BundleStorage.db)==SQLITE_OK);

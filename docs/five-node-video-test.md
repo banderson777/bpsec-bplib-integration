@@ -382,6 +382,44 @@ python3 demo/test_five_node.py --build-dir "$BPSEC_BUILD" \
   --run-dir "$BPSEC_RUN-node5-restart" --restart-node5-after-receipt --port-base 15800
 ```
 
+### Native custody edge tests
+
+Use the Python environment with `cbor2` from the lab setup. Each invocation
+needs an unused run directory and loopback ports from the base through base + 6.
+The timeout is in seconds per checkpoint. Each case runs the native BPNode
+processes with endpoint BIB and BCB protection and saves per-node logs. A pass
+writes `result.json`. A failed checkpoint exits nonzero and writes `failure.json`
+with the custody rows and retry intervals visible before teardown.
+
+```sh
+python3 demo/test_custody_edges.py storage --build-dir "$BPSEC_BUILD" --run-dir "$BPSEC_RUN-storage-recovery" --port-base 15900
+python3 demo/test_custody_edges.py expiration --build-dir "$BPSEC_BUILD" --run-dir "$BPSEC_RUN-expiry" --port-base 15910
+python3 demo/test_custody_edges.py disconnect --build-dir "$BPSEC_BUILD" --run-dir "$BPSEC_RUN-disconnect" --port-base 15920
+python3 demo/test_five_node.py --build-dir "$BPSEC_BUILD" --run-dir "$BPSEC_RUN-drop-restart" --port-base 15930 --drop-ccs-node 5 --restart-node5-after-receipt
+```
+
+- **Storage recovery.** Node 3 rejects two attempts to store the same data bundle
+  through the demo SQLite trigger. Node 2 retains custody and retries on its
+  configured contact interval (30 seconds in this lab). The end marker stays
+  gated during both refusals. The test then restores inserts on node 3 and
+  releases the end marker. It requires byte-identical delivery, a single
+  completion, zero remaining custody on all five nodes, and no restart of
+  the node 2–3 contact. Set the per-checkpoint timeout above the retry interval
+  to allow time for the storage and custody workers.
+- **Expiration during an outage.** With node 3 offline, node 2 must retain one
+  30-second bundle alongside two seven-day controls. Verify that only the expired
+  ID disappears, reconnect, and require that only the control file is published.
+  The fixture consumes two source sequence numbers before the measured transfer
+  to keep the three bundle identities distinct across a native source restart.
+- **Mid-transfer disconnect.** A loopback proxy on hop 4–5 forwards half a real
+  protected segment and closes the session. Check for no partial acknowledgment
+  or delivery, retained custody at node 4, then verified delivery and custody
+  release on a fresh duplex connection.
+- **Combined restart checkpoint.** When both destination fault flags are set,
+  the harness waits for a durable receipt and the dropped-signal event in the first
+  process before restarting node 5. It verifies incomplete state at the checkpoint
+  and reconstruction after restart.
+
 TCPCL acknowledgments, custody signals, BPSec verification, and video playback
 are distinct events. The automated baseline checks transfer, endpoint
 authentication, byte reconstruction, and custody drain. The five-process fault

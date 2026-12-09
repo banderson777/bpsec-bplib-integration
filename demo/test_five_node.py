@@ -200,7 +200,11 @@ def main():
                     wait_for_nodes({5 - i: process for i, process in enumerate(processes)}, run)
                     source_restarted = True
             if args.restart_node5_after_receipt and not receiver_restarted and any(
-                (runtime / 'node5/receipts').glob('*.adu')):
+                (runtime / 'node5/receipts').glob('*.adu')) and (
+                    args.drop_ccs_node != 5 or
+                    'DEMO fault injection: dropped one CCS' in (run / 'node5.log').read_text(errors='replace')):
+                # For the combined fault, the first destination process must
+                # drop its signal before restart clears the process-local hook.
                 process = processes[0]  # nodes are launched 5, 4, ..., 1
                 process.terminate()
                 try:
