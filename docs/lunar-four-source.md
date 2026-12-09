@@ -257,6 +257,47 @@ on throughput. The additional work wake made the larger difference on this host.
 These are individual WSL trials. Local builds and unit tests shared the host for parts
 of the first two runs. Use a same-runner control for a hosted comparison.
 
+#### Same-runner Ubuntu comparison
+
+One standard GitHub-hosted Ubuntu 24.04 job ran the original BPNode (`8bd7f47`) and
+the corrected BPNode (`0a9f889`) sequentially on the same VM. Each trial used a fresh
+runtime, the same OSAL revision, eight mixed-size offers per second from each LUN,
+a two-minute offer window and the full post-shutdown audit. The counts below are within
+that window. The CPU column is mean process usage in percent of one core. Peak custody
+includes drain. Each arrow runs from original to corrected.
+
+| Node | Count measured | Bundles | CPU (%) | Peak durable custody |
+| --- | --- | ---: | ---: | ---: |
+| LUN1 | Admitted | 736 → 960 | 1.48 → 1.97 | 32 → 21 |
+| LUN2 | Admitted | 739 → 960 | 1.50 → 2.10 | 40 → 19 |
+| LUN3 | Admitted | 735 → 960 | 1.46 → 2.11 | 45 → 21 |
+| LUN4 (direct) | Admitted | 687 → 960 | 1.40 → 2.09 | 44 → 22 |
+| Orbiter | Data ingress | 2,134 → 2,877 | 1.75 → 2.37 | 106 → 52 |
+| Ground | Data ingress | 2,790 → 3,833 | 2.11 → 2.92 | 119 → 67 |
+| MOC1 | Delivered | 708 → 958 | 1.48 → 1.96 | 0 → 0 |
+| MOC2 | Delivered | 711 → 958 | 1.55 → 1.84 | 0 → 0 |
+| MOC3 | Delivered | 707 → 958 | 1.39 → 1.88 | 0 → 0 |
+| MOC4 | Delivered | 662 → 958 | 1.38 → 1.80 | 0 → 0 |
+
+Delivery during the window rose from 2,788 to 3,832 files (23.23 to 31.93 files/s,
+a 37.4% increase). Source admission rose from 2,897 to all 3,840. Median wait before
+admission fell from 18.659 s to 0.050 s, and end-to-end p95 fell from 43.220 s to
+0.651 s. The final eight files were in flight at cutoff. Custody drained in 3.706 s
+after cutoff, compared with 56.998 s. Both runs verified all 960 payloads per MOC,
+matched 10,571 positive signals to committed releases and finished with zero custody
+at every node. [Paired Ubuntu workflow and downloadable audits](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48382498497)
+
+At this offered rate the corrected system kept up with admission. The next place to
+look under *higher* load is the shared orbiter-to-ground path. Its ingress-to-next-ingress
+p95 was 477 ms, compared with 95–99 ms on the four ground-to-MOC hops. The shared link
+had no repeat arrivals or additional contact starts. Ground used the most CPU (2.92%
+of one core). Before raising windows or adding capacity, measure the interval from a
+bundle becoming eligible for orbital egress to its dequeue, and from dequeue to TCPCL
+acknowledgment. If waiting for a worker wake accounts for the excess, test a coalesced
+egress notification when the queue becomes nonempty, retaining the timed poll as a
+fallback. This comparison measures an offered load of 32 files/s on loopback. It does
+not establish the link's maximum throughput on a mission network.
+
 #### Before the repair — orbital disconnect on December 9, 2026
 
 All three trials offered 3,840 data bundles. WSL2 with eight admissions per wakeup delivered

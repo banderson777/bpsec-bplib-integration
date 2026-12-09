@@ -21,6 +21,8 @@ calling BPNode. Delaying publication of node 2's second CLA output worker by 500
 reproduces the recorded 11-of-12 failure, including the missing worker identity. The
 original hosted log identified the missing worker but did not trace OSAL scheduling.
 
+The defect is in the shared OSAL task-entry implementation at the pinned NASA revision
+`a23af5ee`. The integration pins the [OSAL fork fix](https://github.com/banderson777/osal/commit/0f99fdf42bc845a00a0f8576e5ab20eb769435fd).
 The pinned OSAL retries a reserved ID during task entry. Shutdown and invalid IDs still
 stop registration. The OSAL unit regression covers eventual success after two contention
 returns and an invalid ID after contention. BPNode still requires every child within its
