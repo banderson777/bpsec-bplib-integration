@@ -13,7 +13,7 @@ import threading
 import time
 
 from five_node import verify_outputs
-from test_lunar_four import launch_node, prepare, send_completion, source_window, verify_routes
+from test_lunar_four import feed_batch_size, launch_node, prepare, send_completion, source_window, verify_routes
 
 # Largest to smallest nonempty application payload supported by the lunar runner.
 SIZES = (4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1)
@@ -224,7 +224,10 @@ def run_test(args):
             if node <= 4 and args.source_custody_window is not None:
                 expected = args.source_custody_window
             marker = f'DEMO node={node} source_custody_window={expected}'
-            if marker not in (run / f'node{node}.log').read_text(errors='replace').splitlines():
+            startup = (run / f'node{node}.log').read_text(errors='replace').splitlines()
+            if node <= 4 and f'DEMO node={node} feed_batch={args.feed_batch}' not in startup:
+                raise RuntimeError(f'node {node} did not confirm feeder batch {args.feed_batch}')
+            if marker not in startup:
                 raise RuntimeError(f'node {node} did not confirm custody window {expected}')
             windows[node] = expected
         state['source_custody_windows'] = windows
@@ -290,7 +293,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-dir', required=True, type=Path)
     parser.add_argument('--run-dir', required=True, type=Path)
-    parser.add_argument('--feed-batch', type=int, choices=range(1, 9), default=8,
+    parser.add_argument('--feed-batch', type=feed_batch_size, default=8,
                         help='maximum native admissions per source wakeup; independent of offer schedule')
     parser.add_argument('--audit-releases', action='store_true', help='trace all ten nodes and verify matched custody commits and post-shutdown stores')
     parser.add_argument('--trace-egress', action='store_true', help='trace the orbital ground-facing queue through final TCPCL ACK; requires --audit-releases')
@@ -302,8 +305,8 @@ def main():
     parser.add_argument('--port-base', type=int, default=38400)
     args = parser.parse_args()
     args.build_dir, args.run_dir = args.build_dir.resolve(), args.run_dir.resolve()
-    if not 1 <= args.rate <= 96 or not 1 <= args.seconds <= 120 or not 1 <= args.drain_seconds <= 1800:
-        parser.error('choose rate 1..96, duration 1..120, and drain timeout 1..1800 seconds')
+    if not 1 <= args.rate <= 512 or not 1 <= args.seconds <= 120 or not 1 <= args.drain_seconds <= 1800:
+        parser.error('choose rate 1..512, duration 1..120, and drain timeout 1..1800 seconds')
     if not 1024 <= args.port_base <= 65526:
         parser.error('choose a base port from 1024 through 65526')
     if args.trace_egress and not args.audit_releases:

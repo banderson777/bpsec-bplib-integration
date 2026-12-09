@@ -30,5 +30,16 @@ int main(void)
     assert(BPNode_DemoFeedAllowance(8, ULONG_MAX - 1, ULONG_MAX) == 1);
     assert(BPNode_DemoFeedAllowance(8, ULONG_MAX, ULONG_MAX) == 0);
 #endif
+    unsigned batch;
+    assert(BPNode_DemoParseBatch(NULL, &batch) && batch == 8);
+    assert(BPNode_DemoParseBatch("1", &batch) && batch == 1);
+    assert(BPNode_DemoParseBatch("64", &batch) && batch == 64);
+    assert(BPNode_DemoFeedAllowance(batch, 2, 32) == 30);
+    snprintf(text, sizeof(text), "%u", UINT_MAX);
+    assert(BPNode_DemoParseBatch(text, &batch) && batch == UINT_MAX);
+    strcat(text, "0");
+    const char *bad_batch[] = {text, "", "0", "-1", "+8", "max", "8 ", "8.5"};
+    for (size_t i = 0; i < sizeof(bad_batch) / sizeof(bad_batch[0]); ++i)
+        assert(!BPNode_DemoParseBatch(bad_batch[i], &batch) && batch == UINT_MAX);
     return 0;
 }

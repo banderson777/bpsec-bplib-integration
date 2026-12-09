@@ -453,7 +453,7 @@ python3 demo/test_lunar_four.py --build-dir "$LUNAR_BUILD" \
   --withhold receiver --hold-seconds 6 --timeout 240
 ```
 
-Each invocation needs a new run directory. Source arguments are ordered surface 1, 2, 3, then direct. `--counts` accepts 1–4096 data bundles per source, `--payload-bytes` accepts 1–4096 bytes, and `--batch` allows 1–8 ADUs per source tick. Four `--interval-ms` values set the minimum spacing between each source's batches. Zero uses the native feed tick. The outage timer starts when the upstream relay first holds custody. Increase `--timeout` for larger or slower workloads. Tests run until verification succeeds or the transfer timeout expires and retain the node logs and databases.
+Each invocation needs a new run directory. Source arguments are ordered surface 1, 2, 3, then direct. `--counts` accepts 1–4096 data bundles per source, `--payload-bytes` accepts 1–4096 bytes, and `--batch` accepts 1 through the native `UINT_MAX` ADUs per source tick. Four `--interval-ms` values set the minimum spacing between each source's batches. Zero uses the native feed tick. The outage timer starts when the upstream relay first holds custody. Increase `--timeout` for larger or slower workloads. Tests run until verification succeeds or the transfer timeout expires and retain the node logs and databases.
 
 ## Read the results
 

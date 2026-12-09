@@ -15,6 +15,37 @@ def percentile(values, p):
     return sorted(values)[math.ceil(len(values) * p) - 1]
 
 
+def forwarding_backlogs(snapshots):
+    """Count admitted data still short of each next ingress at 40, 80 and 120 s.
+
+    Aggregate shared edges across sources. The incoming rate is measured at
+    the preceding boundary, so a source admission backlog cannot trigger the
+    forwarding test. A positive result localizes a forwarding stage, including
+    its storage, scheduling, transport and receiver work.
+    """
+    edges = {}
+    for source in snapshots.values():
+        for seconds in (40, 80, 120):
+            stages = source[seconds]
+            preceding = stages['admit']
+            for edge, received in stages.items():
+                if '->' not in edge:
+                    continue
+                series = edges.setdefault(edge, {})
+                counts = series.setdefault(seconds, [0, 0])
+                counts[0] += preceding
+                counts[1] += received
+                preceding = received
+    result = {}
+    for edge, series in edges.items():
+        pending = {sec: entered - received for sec, (entered, received) in series.items()}
+        rate = series[120][0] / 120
+        sustained = (rate > 0 and pending[120] >= 5 * rate and
+                     pending[80] - pending[40] > rate and pending[120] - pending[80] > rate)
+        result[edge] = dict(pending=pending, input_per_second=rate, sustained=sustained)
+    return result
+
+
 def summarize(run):
     """Count data at successive route boundaries and partition the same slow ACKs."""
     state = json.loads((run / 'window.json').read_text())
@@ -102,7 +133,8 @@ def summarize(run):
     return dict(rate=rate, backlog=backlog, sustained=sustained,
                 delivered_by_cutoff=result['delivered_in_window'],
                 committed_releases=sum(node['committed_releases'] for node in audit.values()),
-                snapshots=snapshots, ack=ack, samples=len(window), source_gate=gate,
+                snapshots=snapshots, forwarding=forwarding_backlogs(snapshots),
+                ack=ack, samples=len(window), source_gate=gate,
                 windows=state['source_custody_windows'])
 
 

@@ -16,6 +16,14 @@ import time
 from five_node import check_nodes, node_command, verify_outputs, wait_for_nodes
 
 
+def feed_batch_size(value):
+    """Validate the positive decimal batch against the native unsigned field."""
+    maximum = ctypes.c_uint(-1).value
+    if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= maximum:
+        raise argparse.ArgumentTypeError(f'expected 1..{maximum}')
+    return int(value)
+
+
 def source_window(value):
     """Accept the native unsigned-long range and resolve max for reproducible launches."""
     maximum = ctypes.c_ulong(-1).value
@@ -259,7 +267,7 @@ def main():
     parser.add_argument('--counts', type=int, nargs=4, default=[4]*4, metavar=('S1','S2','S3','DIRECT'))
     parser.add_argument('--interval-ms', type=int, nargs=4, default=[0]*4, help='minimum delay between feed batches per source')
     parser.add_argument('--source-custody-window', type=source_window, help='outstanding custody slots per lunar source (decimal or max)')
-    parser.add_argument('--batch', type=int, default=4, help='maximum ADUs per source feed tick')
+    parser.add_argument('--batch', type=feed_batch_size, default=4, help='maximum ADUs per source feed tick')
     parser.add_argument('--payload-bytes', type=int, default=512)
     parser.add_argument('--withhold', choices=['none','ground','receiver','moc1','moc2','moc3','moc4'], default='none')
     parser.add_argument('--hold-seconds', type=int, default=5, help='outage duration after custody first builds upstream')
@@ -268,8 +276,8 @@ def main():
     args = parser.parse_args()
     if not all(1 <= n <= 4096 for n in args.counts) or not all(0 <= ms <= 60000 for ms in args.interval_ms):
         parser.error('each count must be 1..4096 and each interval 0..60000 ms')
-    if not (1 <= args.batch <= 8 and 1 <= args.payload_bytes <= 4096 and 1024 <= args.port_base <= 65529):
-        parser.error('choose batch 1..8, payload size 1..4096 and port base 1024..65529')
+    if not (1 <= args.payload_bytes <= 4096 and 1024 <= args.port_base <= 65529):
+        parser.error('choose payload size 1..4096 and port base 1024..65529')
     if args.timeout <= 0 or args.hold_seconds < 0 or (args.withhold != 'none' and args.hold_seconds >= args.timeout):
         parser.error('choose a positive timeout longer than the requested outage')
     args.build_dir = args.build_dir.resolve()
