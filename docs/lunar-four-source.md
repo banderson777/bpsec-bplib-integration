@@ -287,16 +287,13 @@ after cutoff, compared with 56.998 s. Both runs verified all 960 payloads per MO
 matched 10,571 positive signals to committed releases and finished with zero custody
 at every node. [Paired Ubuntu workflow and downloadable audits](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48382498497)
 
-At this offered rate the corrected system kept up with admission. The next place to
-look under *higher* load is the shared orbiter-to-ground path. Its ingress-to-next-ingress
-p95 was 477 ms, compared with 95–99 ms on the four ground-to-MOC hops. The shared link
-had no repeat arrivals or additional contact starts. Ground used the most CPU (2.92%
-of one core). Before raising windows or adding capacity, measure the interval from a
-bundle becoming eligible for orbital egress to its dequeue, and from dequeue to TCPCL
-acknowledgment. If waiting for a worker wake accounts for the excess, test a coalesced
-egress notification when the queue becomes nonempty, retaining the timed poll as a
-fallback. This comparison measures an offered load of 32 files/s on loopback. It does
-not establish the link's maximum throughput on a mission network.
+At 32 offered files/s the corrected scheduler kept up with admission. The
+shared orbiter-to-ground path took 477 ms at p95 from ingress to next ingress,
+compared with 95–99 ms on the four ground-to-MOC hops. The shared link had no
+repeat arrivals or additional contact starts. Ground used the most CPU (2.92%
+of one core). These measurements motivated the higher-load trace below, which
+separates orbital queue wait from the time the ground station takes to read
+and acknowledge a transfer.
 
 #### High-load orbital egress trace
 
@@ -324,6 +321,56 @@ bundle. It cannot be interpreted as elapsed wall time. The audit checks 5,763 di
 orbital primary identities (three sources with 1,920 data records and one completion
 each) against ground ingress. LUN4 joins the network at ground and bypasses this link.
 The payload and durable custody audits run separately.
+
+#### Why the receiving worker changed
+
+TCPCLv4 egress on this contact waits for the final ACK before starting the next
+bundle. The receiving worker could ACK one bundle, find the socket empty and
+return to its 10 Hz scheduler just before the sender issued the next transfer.
+The new BPNode behavior gives an active TCPCLv4 burst one additional receive
+opportunity. After a successful nonempty ingress and an empty poll, the worker
+yields for 1 ms outside the session lock and rechecks once. A successful next
+bundle can earn another recheck within the configured ingress bit budget.
+An initially idle contact, a second empty poll, a failed yield, a transport
+error or budget exhaustion ends the cycle. A delayed peer can still wait for
+the next periodic wake.
+
+In a controlled 30-second WSL2 comparison, only the ground station BPNode
+module changed. Both runs used the same ten-node mission and 16 files/s/source.
+Deliveries during the window rose from 704 to 1,411. Median orbital queue
+residence fell from 5,033 ms to 2.53 ms, median send-to-ACK from 100.17 ms to
+1.32 ms, and median ground-worker inactivity before header read from 99.85 ms
+to zero. In the original run, 99.8% of cumulative orbital queue residence
+overlapped service of earlier transfers. The orbital sender was inactive for less than
+0.01% of queue residence. The single recheck improved typical service but
+the corrected p95 send-to-ACK was still 98.22 ms. Both runs verified all
+1,920 files and 5,291 committed custody releases, with zero outstanding on
+all ten nodes.
+
+The paired GitHub-hosted Ubuntu 24.04 run offered 64 files/s for 120 seconds on
+the same runner, first with the instrumented control and then with the receive
+fix deployed to every node. All ten nodes shared one host and used TCP loopback.
+The timings include instrumentation overhead and exclude lunar propagation delay.
+
+| Measurement | Original | Bounded receive recheck |
+| --- | ---: | ---: |
+| Files delivered within 120 s | 2,881 | 7,667 |
+| Files/s within 120 s | 24.01 | 63.89 |
+| Queue eligibility to enqueue, median / p95 (ms) | 99.66 / 99.90 | 0.00 / 0.00 |
+| Queue residence, median / p95 (ms) | 5,305.91 / 5,907.54 | 76.87 / 82.67 |
+| Dequeue to send, median / p95 (ms) | 0.04 / 0.06 | 0.01 / 0.04 |
+| Ground ingress worker inactive before header read, median / p95 (ms) | 99.92 / 100.09 | 0.00 / 78.64 |
+| Ground header read to final ACK, median / p95 (ms) | 0.06 / 0.14 | 0.03 / 0.09 |
+| Orbital send to final ACK, median / p95 (ms) | 100.01 / 100.20 | 1.08 / 78.77 |
+| Offer to destination delivery, p95 (s) | 325.45 | 0.63 |
+| Custody drain after cutoff (s) | 353.70 | 4.45 |
+
+Both runs matched all 5,763 orbital data and completion identities against
+ground ingress, recovered all 1,920 payloads per MOC byte-for-byte, matched
+21,131 committed custody releases, and reported zero retained custody at
+each of the ten nodes. Download the `complete-source-and-validation` artifact
+for the per-attempt CSVs and per-node audits in `lunar-control` and
+`lunar-acceptance`. [Paired Ubuntu run](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48393848794)
 
 #### Before the repair — orbital disconnect on December 9, 2026
 
