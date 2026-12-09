@@ -47,6 +47,18 @@ jobs:
           arch="$RUNNER_TEMP/maint-unit/native/default"
           cmake --build "$arch" --target coverage-bpnode-bpnode_maint-testrunner -j4
           ctest --test-dir "$arch/apps/bpnode/unit-test" -R '^coverage-bpnode-bpnode_maint$' --no-tests=error --output-on-failure
+      - name: Build and measure the pinned pre-change ten-node control
+        run: |
+          set -eu
+          original=$(git -C bpnode rev-parse HEAD)
+          baseline=8bd7f4708fa1a7bda3182aba53a839b7720812b8
+          git -C bpnode fetch --depth 1 origin "$baseline"
+          git -C bpnode checkout --detach "$baseline"
+          GIT_DIR=/dev/null python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$RUNNER_TEMP/lunar-control-build"
+          python3 demo/test_lunar_load.py --build-dir "$RUNNER_TEMP/lunar-control-build" --run-dir "$RUNNER_TEMP/lunar-control" --audit-releases --feed-batch 8 --rate 8 --seconds 120 --drain-seconds 480
+          mkdir -p build/validation/lunar-control
+          cp "$RUNNER_TEMP/lunar-control/"{result,delivery-audit,custody-release-audit}.json build/validation/lunar-control/
+          git -C bpnode checkout --detach "$original"
       - name: Require complete ten-node delivery and durable custody drain
         run: |
           python3 demo/test_orbit_contact_trace.py
