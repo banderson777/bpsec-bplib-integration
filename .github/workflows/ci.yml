@@ -37,6 +37,16 @@ jobs:
             cd "$RUNNER_TEMP/child-startup"
             find . -type f \( -name result.json -o -name 'node*.log' \) -exec cp --parents {} "$GITHUB_WORKSPACE/build/validation/child-startup/" \;
           fi
+      - name: Verify BPNode elapsed-time maintenance and storage egress
+        env:
+          GIT_DIR: /dev/null
+        run: |
+          export CFS_APP_PATH="$PWD:$PWD/bpnode/psp_mod:$PWD/cfs-bundle/apps:$PWD/cfs-bundle/libs:$PWD/cfs-bundle/psp/fsw/modules:$PWD/cfs-bundle/cfe/modules"
+          cmake -S cfs-bundle/cfe -B "$RUNNER_TEMP/maint-unit" -DENABLE_UNIT_TESTS=ON \
+            -DSIMULATION=native -DMISSIONCONFIG=five_node -DMISSION_DEFS="$PWD/build/native/mission"
+          arch="$RUNNER_TEMP/maint-unit/native/default"
+          cmake --build "$arch" --target coverage-bpnode-bpnode_maint-testrunner -j4
+          ctest --test-dir "$arch/apps/bpnode/unit-test" -R '^coverage-bpnode-bpnode_maint$' --no-tests=error --output-on-failure
       - name: Require complete ten-node delivery and durable custody drain
         run: |
           python3 demo/test_orbit_contact_trace.py
@@ -78,9 +88,9 @@ jobs:
           cmake -S integration -B build/sanitized -G Ninja -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS=-no-pie -DCFS_BUILD="$PWD/build/native/cfs"
-          cmake --build build/sanitized --target memory_regression demo_delivery_regression bpsec_bplib_smoke bplib_bsl_security -j4
+          cmake --build build/sanitized --target memory_regression demo_delivery_regression demo_scheduler_regression bpsec_bplib_smoke bplib_bsl_security -j4
           ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
-            ctest --test-dir build/sanitized --output-on-failure -R '^(memory_regression|demo_delivery_regression|bpsec_bplib_smoke)$'
+            ctest --test-dir build/sanitized --output-on-failure -R '^(memory_regression|demo_delivery_regression|demo_scheduler_regression|bpsec_bplib_smoke)$'
           # Python hosts the instrumented bridge. Native BSL tests exercise ownership under Valgrind.
           LD_PRELOAD="$(gcc -print-file-name=libasan.so)" ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 \
             UBSAN_OPTIONS=halt_on_error=1 .venv/bin/python demo/test_security.py \

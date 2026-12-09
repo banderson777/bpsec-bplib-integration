@@ -65,6 +65,7 @@ databases are outside this inventory.
 | `integration/tcp_queue_regression.c` | STCP queue bridge success and failure regressions |
 | `integration/tcp_cla_regression.c` | Framing, concurrent dispatch, failure, size, lifecycle regressions |
 | `integration/memory_regression.c` | Allocation failure cleanup, pool buffer bounds, and blob/reader range regressions |
+| `integration/demo_scheduler_regression.c` | Exercises the native link loop with virtual time, checking four-MOC work wakeups, contact retry cadence and scheduler ownership |
 | `integration/demo_delivery_regression.c` | Real demo data/EOF delivery, read/close/sync error injection, receipt/output consistency, immutable replay, and missing-output reconstruction |
 | `integration/storage_recovery_regression.c` | Real SQL/CBOR/CRC recovery, origin metadata, crash durability, constructed ADUs, encoder boundaries, CCS disposition labels, and real outgoing CCS span/identity handling |
 | `integration/storage_error_regression.c` | Real SQLite cleanup, egress, custody failure/rollback/accounting and stored-bundle recovery, concurrent custody updates, and CCS sequence bounds |

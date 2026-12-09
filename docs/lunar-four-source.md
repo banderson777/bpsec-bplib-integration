@@ -197,6 +197,66 @@ reproduces the missing CLA output worker and exercises the corrected OSAL startu
 The pinned BPNode keeps its worker lookup local to startup so this test can link independently.
 [Hosted validation for the original integration commit](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48366150221/attempts/2)
 
+#### Where the two-minute workload waits
+
+The Ubuntu 24.04 startup-validation run offered 960 files from each LUN. The table uses
+the same 120-second window for every node. CPU is process CPU time as a percentage of one
+logical core. Custody values are sampled durable SQLite rows. Peak includes drain.
+
+| Node | Admitted by cutoff | Data ingress at node by cutoff | CPU (% of one core) | Custody near cutoff | Peak custody |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LUN1 | 718 | — | 0.84 | 32 | 64 |
+| LUN2 | 718 | — | 0.86 | 32 | 46 |
+| LUN3 | 719 | — | 0.85 | 43 | 48 |
+| LUN4 (direct) | 708 | — | 0.83 | 45 | 46 |
+| Orbiter | — | 2,077 | 0.99 | 64 | 213 |
+| Ground | — | 2,716 | 1.14 | 66 | 164 |
+| MOC1 | — | 676 | 0.82 | 0 | 0 |
+| MOC2 | — | 678 | 0.84 | 0 | 0 |
+| MOC3 | — | 679 | 0.85 | 0 | 0 |
+| MOC4 | — | 681 | 0.84 | 0 | 0 |
+
+By cutoff, 977 of 3,840 offers were waiting for admission and 149 admitted files had yet
+to reach their MOCs. Across eventual deliveries, median offer-to-admission time was
+21.06 s (p95 39.59 s), versus 4.68 s (p95 9.68 s) from admission to delivery. The orbiter
+had the largest retained queue and p95 time from orbital ingress to ground ingress was
+8.49 s. Ground-to-MOC p95 was 0.195–0.203 s. The direct path also saw a source backlog.
+These timings point first to the source custody window and the rate at which downstream
+custody is released, then to orbital forwarding. They provide no evidence of CPU saturation.
+All 3,840 files arrived, with zero custody outstanding after 53.512 s of drain.
+[Original hosted measurements](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48375643873)
+
+The source slows admission at 32 outstanding in-memory custody entries. Work already queued
+for processing can push sampled durable rows above 32. In the control, the demo woke workers about every
+200 ms. BPNode used ten notifications as its one-second maintenance clock, so checks for
+due compressed custody signals and storage cleanup could run about two seconds apart or
+longer when a worker was delayed. BPNode now measures a second using the same platform
+monotonic clock as the custody timers. A late wake services the deadline once. Egress
+continues on every wake, with the source window, integrity checks, storage durability and
+contact timers held fixed.
+
+The four-MOC demo now schedules work at a nominal 10 Hz, the frequency assumed by
+the mission profile. The contact-zero task issues a work wake halfway between its
+200 ms contact checks. It can admit the next batch and service pending inbound data
+and acknowledgments without waiting for the next contact poll. Secondary contacts
+continue checking every 200 ms. This change is confined to the native four-MOC harness.
+The five-node baseline and seven-node profile keep their original cadence.
+A virtual-clock regression checks wake times, retry spacing and the single scheduler
+owner without setting wall-clock performance thresholds in CI.
+
+In three sequential WSL2 workload runs, all four MOCs verified 960 files apiece and
+all ten nodes ended with zero custody. The elapsed-time correction alone had little effect
+on throughput. The additional work wake made the larger difference on this host.
+
+| WSL2 run (120 s, 8 offers/s/source) | Admitted by cutoff | Delivered by cutoff | Median offer-to-admission | Custody drain after cutoff |
+| --- | ---: | ---: | ---: | ---: |
+| Original, 200 ms work | 1,660 | 1,487 | 77.23 s | 297.857 s |
+| Elapsed-time maintenance, 200 ms work | 1,672 | 1,494 | 77.15 s | 309.979 s |
+| Elapsed-time maintenance, 100 ms work | 2,774 | 2,623 | 19.16 s | 98.328 s |
+
+These are individual WSL trials. Local builds and unit tests shared the host for parts
+of the first two runs. Use a same-runner control for a hosted comparison.
+
 #### Before the repair — orbital disconnect on December 9, 2026
 
 All three trials offered 3,840 data bundles. WSL2 with eight admissions per wakeup delivered

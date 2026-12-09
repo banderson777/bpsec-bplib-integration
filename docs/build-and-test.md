@@ -40,6 +40,14 @@ recovery. CI runs the OSAL unit regression and this 100-start test on Ubuntu. Th
 `complete-source-and-validation` artifact contains the summary and per-node startup logs
 under `build/validation/child-startup/`. A failed round preserves its logs and fails the job.
 
+## BPNode maintenance timing
+
+The native Linux workflow builds the cFE `coverage-bpnode-bpnode_maint` unit test from the
+pinned BPNode. It sets the platform clock explicitly to check early, exact, late, repeated
+and backwards readings, and verifies that storage egress still runs every wake. The
+[ten-node measurements](lunar-four-source.md#where-the-two-minute-workload-waits)
+explain why this timing affects custody and admission.
+
 ## Ten-node acceptance in GitHub Actions
 
 The standard Ubuntu `native-linux` job builds the instrumented C mission from the pinned
