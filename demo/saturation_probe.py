@@ -1,0 +1,88 @@
+"""Attribute backlog and ACK tails for one completed ten-node lab run."""
+import csv
+from bisect import bisect_left, bisect_right
+from collections import Counter
+import json
+import math
+from pathlib import Path
+import sys
+
+from lunar_load_metrics import read_events
+from orbital_egress import read_events as trace_events
+
+
+def percentile(values, p):
+    """Select the nearest rank in a nonempty population."""
+    return sorted(values)[math.ceil(len(values)*p)-1]
+
+
+def summarize(run):
+    """Count data at successive route boundaries and partition the same slow ACKs."""
+    state = json.loads((run / 'window.json').read_text())
+    result = json.loads((run / 'result.json').read_text())
+    start = state['start_ns']
+    rate = state['per_source_offers_per_second']
+    duration = state['duration_seconds']
+    count = rate * duration
+    end = start + duration * 10**9
+    boundary, links, _ = read_events(run)
+    offers = {n: [] for n in range(1, 5)}
+    with (run / 'offers.csv').open() as stream:
+        for row in csv.DictReader(stream):
+            offers[int(row['source'])].append(int(row['offer_ns']))
+    snapshots = {}
+    for n in offers:
+        route = [(n, 5), (5, 6), (6, n+6)] if n < 4 else [(4, 6), (6, 10)]
+        # Completion records follow the files. Collapse repeated transport observations by identity.
+        stages = {'offer': offers[n], 'admit': [v[0] for (src, seq), v in boundary['admit'].items()
+                                                   if src == n and seq < count]}
+        for edge in route:
+            first = {}
+            for ns, src, created, seq, size in links[edge]:
+                if src == n+9 and seq < count:
+                    key = (created, seq)
+                    first[key] = min(first.get(key, ns), ns)
+            stages[f'{edge[0]}->{edge[1]}'] = list(first.values())
+        stages['deliver'] = [v[0] for (src, seq), v in boundary['deliver'].items() if src == n and seq < count]
+        assert all(len(values) == count for values in stages.values())
+        series = {k:sorted(values) for k,values in stages.items()}
+        snapshots[n] = {sec:{k:bisect_left(values,start+sec*10**9) for k,values in series.items()}
+                        for sec in range(10, duration+1, 10)}
+    with (run/'orbital-egress.csv').open() as stream:
+        rows = [{k:int(v) for k,v in r.items()} for r in csv.DictReader(stream)]
+    rows = [r for r in rows if not r['admin'] and r['seq'] < count and start <= r['send'] < end]
+    cutoff = percentile([r['send_to_ack'] for r in rows],.95)
+    slow = [r for r in rows if r['send_to_ack'] >= cutoff]
+    ground = [(ns, f['active']) for ns, event, f in trace_events(run/'node6.log','ground_') if event=='ground_worker']
+    starts = sorted(ns for ns,active in ground if active)
+    def wake_to_read(row):
+        idx=bisect_right(starts,row['send'])
+        if idx == len(starts) or starts[idx] > row['ground_read']:
+            return None
+        return row['ground_read']-starts[idx]
+    row95 = min(slow,key=lambda r:r['send_to_ack'])
+    timing = ['send_to_ack','ground_inactive_before_read','send_to_ground_read','ground_read_to_ack']
+    ack = dict(window_transfers=len(rows), slow_transfers=len(slow),
+               p95_transfer_ms={k:row95[k]/1e6 for k in timing},
+               slow_worker_inactive_fraction=sum(r['ground_inactive_before_read'] for r in slow)/sum(r['send_to_ack'] for r in slow),
+               slow_postread_p95_ms=percentile([r['ground_read_to_ack'] for r in slow],.95)/1e6,
+               slow_read_within_2ms_of_next_wake=sum(1 for r in slow if wake_to_read(r) is not None and wake_to_read(r)<=2e6),
+               slow_duplex=sum(r['duplex'] for r in slow))
+    samples=[json.loads(line) for line in (run/'samples.jsonl').open()]
+    window=[x for x in samples if start<=x['ns']<end]
+    audit=json.loads((run/'custody-release-audit.json').read_text())
+    assert result['verified'] and result['delivered_final']==4*count and len(audit)==10 and all(v['passed'] for v in audit.values())
+    assert all(n['final_custody']==0 for n in result['nodes'].values())
+    backlog = {sec:sum(snap[sec]['offer']-snap[sec]['deliver'] for snap in snapshots.values()) for sec in (40,80,120)}
+    persistent = backlog[120]>=rate*4*5 and all(backlog[b]-backlog[a]>rate*4 for a,b in [(40,80),(80,120)])
+    return dict(rate=rate,backlog=backlog,sustained=persistent,
+                delivered_by_cutoff=result['delivered_in_window'],committed_releases=sum(v['committed_releases'] for v in audit.values()),
+                snapshots=snapshots,ack=ack,
+                samples=len(window),source_samples_at_32=[sum(x['custody'][n]>=32 for x in window) for n in range(4)])
+
+
+if __name__ == '__main__':
+    folder=Path(sys.argv[1])
+    report=summarize(folder)
+    (folder/'saturation.json').write_text(json.dumps(report,indent=2)+'\n')
+    print('rate',report['rate'],'backlog',report['backlog'],'sustained',report['sustained'],'ACK',report['ack'])
