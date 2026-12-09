@@ -19,16 +19,22 @@ static BSL_LibCtx_t library;
 static bool initialized;
 static bool integrity_enabled;
 static uint32_t destination_allocator;
+/* The ordinary endpoint profile pins node 10. The lunar lab provisions a
+ * source interval at startup and pins each ASB to the current primary source
+ * throughout a transform under mutex. */
+static unsigned first_source = 10, last_source = 10, wire_source = 10;
 static bool creating_bib_bcb;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static const char key_name[] = "five-node-video";
 static const char integrity_name[] = "five-node-integrity";
 
-/** Mock BPA callback that constructs the fixed security-source EID for this endpoint policy. */
+/** Mock BPA callback that constructs the security-source EID pinned for the current transform. */
 static int security_source(void *unused, BSL_HostEID_t *eid)
 {
     (void)unused;
-    return mock_bpa_eid_from_text(eid, "ipn:10.0", NULL);
+    char text[32];
+    snprintf(text, sizeof(text), "ipn:%u.0", wire_source);
+    return mock_bpa_eid_from_text(eid, text, NULL);
 }
 
 /** Match the decoded endpoint against an allocator, node, and service tuple. */
@@ -101,9 +107,21 @@ int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t inte
         if (result) { int cleanup = BSL_API_DeinitLib(&library); (void)cleanup; }
     }
     if (result) { MockBPA_KeyStore_Deinit(); BSL_HostDescriptors_Clear(); return -1; }
+    first_source = last_source = wire_source = 10;
     destination_allocator = allocator;
     integrity_enabled = integrity_key != NULL;
     initialized = true;
+    return 0;
+}
+
+/** Initialize the opt-in lunar lab group keys before workers start. Source
+ * endpoints can protect only their own node; the sink verifies nodes 10–13. */
+int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_key[64], unsigned source)
+{
+    if (!integrity_key || (source != 0 && (source < 10 || source > 13))) return -1;
+    if (BPLib_BSL_SecurityInitForAllocator(key, integrity_key, 0)) return -1;
+    first_source = source ? source : 10;
+    last_source = source ? source : 13;
     return 0;
 }
 
@@ -144,7 +162,7 @@ static bool accept_bcb(const MockBPA_CanonicalBlock_t *block, uint64_t *number, 
     BSL_Data_t nonce = BSL_DATA_INIT_NULL;
     bool valid = !BSL_CBOR_Decode(&data, (BSL_CBOR_Decode_f)BSL_AbsSecBlock_Decode, &asb);
     valid = valid && asb.sec_context_id == RFC9173_CONTEXTID_BCB_AES_GCM &&
-        ipn(&asb.source_eid, 0, 10, 0) && BSL_AbsSecBlock_TargetList_size(asb.target_results) == 1 &&
+        ipn(&asb.source_eid, 0, wire_source, 0) && BSL_AbsSecBlock_TargetList_size(asb.target_results) == 1 &&
         parameter(&asb, RFC9173_BCB_SECPARAM_AESVARIANT, RFC9173_BCB_AES_VARIANT_A256GCM) &&
         parameter(&asb, RFC9173_BCB_SECPARAM_AADSCOPE, 7);
     if (valid)
@@ -173,7 +191,7 @@ static bool accept_bib(const MockBPA_CanonicalBlock_t *block)
     BSL_Data_t data = BSL_DATA_INIT_VIEW(block->btsd, block->btsd_len);
     bool valid = !BSL_CBOR_Decode(&data, (BSL_CBOR_Decode_f)BSL_AbsSecBlock_Decode, &asb);
     valid = valid && asb.sec_context_id == RFC9173_CONTEXTID_BIB_HMAC_SHA2 &&
-        ipn(&asb.source_eid, 0, 10, 0) && BSL_AbsSecBlock_TargetList_size(asb.target_results) == 1 &&
+        ipn(&asb.source_eid, 0, wire_source, 0) && BSL_AbsSecBlock_TargetList_size(asb.target_results) == 1 &&
         parameter(&asb, RFC9173_BIB_PARAMID_SHA_VARIANT, RFC9173_BIB_SHA_HMAC512) &&
         parameter(&asb, RFC9173_BIB_PARAMID_INTEG_SCOPE_FLAG, 7) &&
         !BSLB_VariantPtrMap_cget(asb.params, RFC9173_BIB_PARAMID_WRAPPED_KEY);
@@ -312,7 +330,9 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
     mock_bpa_ctr_init(&container);
     if (BSL_Data_CopyFrom(&container.encoded, input_size, input) || mock_bpa_ctr_decode(&container)) goto done;
     MockBPA_Bundle_t *bundle = container.bundle;
-    if (!ipn(&bundle->primary_block.src_node_id, 0, 10, 1) ||
+    for (wire_source = first_source; wire_source <= last_source; ++wire_source)
+        if (ipn(&bundle->primary_block.src_node_id, 0, wire_source, 1)) break;
+    if (wire_source > last_source ||
         !ipn(&bundle->primary_block.dest_eid, destination_allocator, 50, 1) || bundle->primary_block.flags & 3) goto done;
     uint64_t next_number = 2, bib_number = 0;
     uint64_t bcb_numbers[2], bcb_targets[2];

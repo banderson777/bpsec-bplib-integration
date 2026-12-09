@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_VIDEO = ROOT / 'moon-30s.mp4'
 
 
-def build(directory):
+def build(directory, *, lunar_four=False):
     """Build the endpoint bridge and a dedicated native cFS mission."""
     directory.mkdir(parents=True, exist_ok=True)
     subprocess.run(['cmake', '-S', str(ROOT / 'integration'), '-B', str(directory / 'integration')], check=True)
@@ -45,9 +45,11 @@ set(cpu1_PLATFORM default)
 set(cpu1_PSP_MODULELIST udpsock_intf)
 set(MISSION_GLOBAL_APPLIST bpnode bplib sch_lab)
 ''')
+    contact_option = 'add_compile_definitions(BPLIB_MAX_NUM_CONTACTS=4)' if lunar_four else ''
     original = (ROOT / 'cfs-buildconfig/global_build_options.cmake').read_text()
     security = directory / 'integration/libbplib_bsl_security.so'
     (mission / 'global_build_options.cmake').write_text(original + f'''
+{contact_option}
 set(BPNODE_ENABLE_FIVE_NODE_DEMO ON)
 set(BPNODE_DEMO_SECURITY_LIBRARY "{security.as_posix()}")
 add_compile_definitions(BPLIB_STOR_INSERTBATCHSIZE=1)
@@ -822,6 +824,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     builder = sub.add_parser('build'); builder.add_argument('--build-dir', type=Path, default=ROOT / 'demo/build')
+    builder.add_argument('--lunar-four', action='store_true', help='build the four-contact lunar lab mission')
     preparer = sub.add_parser('prepare'); preparer.add_argument('--build-dir', type=Path, default=ROOT / 'demo/build')
     preparer.add_argument('--run-dir', type=Path, required=True)
     source = preparer.add_mutually_exclusive_group()
@@ -857,7 +860,7 @@ def main():
     if hasattr(args, 'build_dir'): args.build_dir = args.build_dir.resolve()
     if hasattr(args, 'run_dir'): args.run_dir = args.run_dir.resolve()
     if hasattr(args, 'watch_dir'): args.watch_dir = args.watch_dir.resolve()
-    if args.command == 'build': build(args.build_dir)
+    if args.command == 'build': build(args.build_dir.resolve(), lunar_four=args.lunar_four)
     elif args.command == 'prepare':
         if args.segment_dir is not None:
             prepare(args.run_dir, args.build_dir, args.segment_dir, args.chunk_bytes)

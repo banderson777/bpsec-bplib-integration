@@ -99,6 +99,7 @@ databases are outside this inventory.
 | `demo/test_five_node.py` | Baseline transfer, custody drain, and optional security, storage, and endpoint restart scenarios |
 | `demo/test_five_node_faults.py` | Link outage, relay restart, and retained duplicate replay scenarios |
 | `demo/test_custody_edges.py` | Native storage recovery, expiration during a link outage, and mid-transfer TCPCL disconnect regressions |
+| `demo/test_lunar_four.py` | Seven native processes, four protected lunar sources, selectable orbital or ground backlog, per-hop identity and payload verification |
 | `demo/test_five_node_stream.py` | Streaming record encoding, growing playlist, and archive verification tests |
 | `demo/test_node_health.py` | Host process and BPNode application readiness tests |
 | `demo/test_endpoint_restart.py` | Launch an isolated native mission and verify same-process BPNode restart and key rotation |

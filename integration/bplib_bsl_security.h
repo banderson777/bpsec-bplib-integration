@@ -26,14 +26,20 @@ int BPLib_BSL_SecurityInitWithIntegrity(const uint8_t key[32], const uint8_t int
  * Source and security-source identities remain in allocator zero. */
 int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t integrity_key[64], uint32_t allocator);
 
+/** Configure the four-source native lab with required BIB and BCB group keys.
+ * Pass a source node (10–13), or zero for the shared receiver. */
+int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_key[64], unsigned source);
+
 /** Release the library and its key store. Safe to call when uninitialized. */
 void BPLib_BSL_SecurityClose(void);
 
 /** Encrypt (protect=true) or authenticate and decrypt (protect=false) payload
- * block 1 of a nonfragmented BPv7 bundle from ipn:10.1 to ipn:50.1.
+ * block 1 of a nonfragmented BPv7 bundle between the configured endpoints.
  * The default policy requires one payload AES-256-GCM BCB. Combined policy
  * requires an encrypted payload and encrypted full-scope HMAC-SHA-512 BIB.
- * Security source is ipn:10.0. Caller owns the input and output buffers.
+ * The default security source is ipn:10.0. In the lunar profile, source nodes
+ * 10 through 13 use their own service-zero EID as security source, and the
+ * receiver pins it to the primary source. Caller owns the input and output buffers.
  * Input and encoded output must each fit BPLIB_MAX_BUNDLE_LEN (normally 17000 bytes).
  * Protection overhead counts toward that limit. Capacity is the writable output size.
  * Returns 0 and sets output_size to the encoded length on success. Returns

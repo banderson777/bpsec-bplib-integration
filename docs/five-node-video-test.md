@@ -382,6 +382,12 @@ python3 demo/test_five_node.py --build-dir "$BPSEC_BUILD" \
   --run-dir "$BPSEC_RUN-node5-restart" --restart-node5-after-receipt --port-base 15800
 ```
 
+### Four lunar surface sources
+
+The [four-source lunar scenario](lunar-four-source.md) uses a separate native
+mission build. Three sources share an orbital relay. The fourth reaches Earth
+directly. Both paths share one ground station and a downstream mission receiver.
+
 ### Native custody edge tests
 
 Use the Python environment with `cbor2` from the lab setup. Each invocation
