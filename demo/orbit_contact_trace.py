@@ -7,7 +7,6 @@ import json
 import math
 from collections import Counter, defaultdict
 from pathlib import Path
-import platform
 import re
 import zipfile
 
@@ -46,6 +45,13 @@ def analyze(run, out, port_base):
     trace = events(run)
     start = state['start_ns']
     port = str(port_base+5)
+    with (run/'samples.jsonl').open() as samples:
+        for line in samples:
+            last_sample = json.loads(line)['ns']
+    # Exclude process teardown. The final regular sample can precede a timeout
+    # by one polling interval; end-of-run file and custody audits are independent.
+    stop = state.get('drained_ns', last_sample)
+    trace = [e for e in trace if start <= e[0] <= stop]
     closes = [e for e in trace if e[2]=='close' and port in (e[3]['local'], e[3]['peer']) and e[0]>=start]
     first = closes[0][0] if closes else None
     db = defaultdict(list)
@@ -64,8 +70,10 @@ def analyze(run, out, port_base):
             if kind in ('db_wait','db_custody'):
                 key = f'{node}/{kind}/{fields["op"]}'
                 db['all/'+key].append(int(fields['ns']))
+                db[f'all/{node}/{kind}/combined'].append(int(fields['ns']))
                 if near:
                     db['first_close_2s/'+key].append(int(fields['ns']))
+                    db[f'first_close_2s/{node}/{kind}/combined'].append(int(fields['ns']))
             if kind == 'close' and port in (fields['local'],fields['peer']):
                 reasons[node,fields['reason']] += 1
             if 'id' in fields:
@@ -89,7 +97,8 @@ def analyze(run, out, port_base):
         """Return this peer's first orbital close with its socket endpoint and time."""
         return next((dict(ns=t, elapsed_s=round((t-start)/NS,6), **fields)
                      for t,n,_,fields in closes if n==node),None)
-    summary = dict(kernel=platform.release(), tick_hz=state['tick_hz'], 
+    summary = dict(kernel=state['kernel'], logical_cpus=state['logical_cpus'],
+                   guest_memory_bytes=state['guest_memory_bytes'], tick_hz=state['tick_hz'],
                    offered=result['offered'], rate=state['per_source_offers_per_second'],
                    feed_batch=state['feed_batch'], admitted_at_cutoff=result['admitted_in_window'],
                    delivered_at_cutoff=result['delivered_in_window'], delivered=result['delivered_final'],
