@@ -533,3 +533,18 @@ egress to ground, ground forwarding to a MOC, and local delivery. LUN4 bypasses
 the orbital hop. Compare outstanding work at the same boundary and time across
 profiles. A TCPCL ACK confirms transport receipt; the independent custody
 audit checks committed releases and reopens each stopped node's database.
+
+With the source window set to `max`, all four sources together kept up through
+320 offered files/s under the sustained-backlog criterion. At 384 files/s,
+the 10 Hz source feeder and its eight-file batch limit set a nominal ceiling
+of 320 admissions/s. It admitted 38,273 of 46,080 files during the 120-second
+window (318.94/s). Of the 7,851 outstanding at cutoff, 7,807 were awaiting
+source admission and 44 were already in the network. No ready-input tick was
+blocked by the custody window. All 46,080 files arrived and all ten nodes
+reported zero retained custody 29.53 s after cutoff. The audit reconciled
+126,731 committed custody releases. This is a lab file-feeder limit. The run
+does not establish the maximum throughput of an orbital or ground link.
+
+To reproduce the last two loads, run the preceding example in fresh directories
+with `--source-custody-window max` and `--rate 80` or `--rate 96`. The rate
+argument is per source. [Download the per-trial delivery, custody, and timing evidence](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48408729478/artifacts/16338143015).

@@ -302,8 +302,8 @@ def main():
     parser.add_argument('--port-base', type=int, default=38400)
     args = parser.parse_args()
     args.build_dir, args.run_dir = args.build_dir.resolve(), args.run_dir.resolve()
-    if not 1 <= args.rate <= 64 or not 1 <= args.seconds <= 120 or not 1 <= args.drain_seconds <= 1800:
-        parser.error('choose rate 1..64, duration 1..120, and drain timeout 1..1800 seconds')
+    if not 1 <= args.rate <= 96 or not 1 <= args.seconds <= 120 or not 1 <= args.drain_seconds <= 1800:
+        parser.error('choose rate 1..96, duration 1..120, and drain timeout 1..1800 seconds')
     if not 1024 <= args.port_base <= 65526:
         parser.error('choose a base port from 1024 through 65526')
     if args.trace_egress and not args.audit_releases:
