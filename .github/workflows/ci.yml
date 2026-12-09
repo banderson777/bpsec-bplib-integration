@@ -58,7 +58,7 @@ jobs:
           python3 demo/test_orbital_egress.py
           GIT_DIR=/dev/null python3 demo/five_node.py build --four-mocs --orbit-trace --build-dir "$RUNNER_TEMP/lunar-build"
           profile=(--rate 8 --drain-seconds 480)
-          if [[ "${{ inputs.high_load_orbital_trace }}" == "true" ]]; then
+          if [[ "${{ inputs.high_load_orbital_trace }}" == "true" || "$GITHUB_REF_NAME" == "validation/orbital-egress" ]]; then
             profile=(--rate 16 --drain-seconds 1200 --trace-egress)
           fi
           python3 demo/test_lunar_load.py --build-dir "$RUNNER_TEMP/lunar-build" --run-dir "$RUNNER_TEMP/lunar-acceptance" --audit-releases --feed-batch 8 --seconds 120 "${profile[@]}"
