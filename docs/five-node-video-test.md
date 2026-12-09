@@ -623,3 +623,5 @@ The mixed plain-delivery harness also accepts `--explicit-ipn` to send
 three-element default-allocator EIDs in the primary block. Both C and
 Rust normalize these wire EIDs to the same packed identity for the lab
 route. The fixture verifies the application bytes in each direction.
+
+The source admission setting `BPNODE_DEMO_SOURCE_CUSTODY_WINDOW` accepts an unsigned decimal count or `max`. Nodes 1–2 default to 1,024 and Earth-side nodes 3–5 to the native unsigned-long maximum. See the [window configuration and comparison runbook](lunar-four-source.md#configuring-the-source-custody-window).

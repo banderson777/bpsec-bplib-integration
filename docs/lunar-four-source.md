@@ -226,7 +226,7 @@ custody is released, then to orbital forwarding. They provide no evidence of CPU
 All 3,840 files arrived, with zero custody outstanding after 53.512 s of drain.
 [Original hosted measurements](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48375643873)
 
-The source slows admission at 32 outstanding in-memory custody entries. Work already queued
+In that historical run, the source slowed admission at 32 outstanding in-memory custody entries. Work already queued
 for processing can push sampled durable rows above 32. In the control, the demo woke workers about every
 200 ms. BPNode used ten notifications as its one-second maintenance clock, so checks for
 due compressed custody signals and storage cleanup could run about two seconds apart or
@@ -460,3 +460,33 @@ Each invocation needs a new run directory. Source arguments are ordered surface 
 `manifest.json` lists the workload and expected SHA-256 for every segment. `result.json` appears after the receiver verifies every file and receipt, all seven custody databases drain, and the observed bundle identities match on both paths. Keys 5, 6, and 7 in `unique_ingress_by_source` identify the orbiter, ground station, and mission receiver respectively. Source 13 sends one additional completion bundle after all data arrive. A retransmission of the same bundle counts once in this field.
 
 `sampled_peak_custody` is the largest durable custody row count seen in periodic samples at each node. `custody_before_restoring_contact` records the upstream count just before the withheld process starts. These measurements show where stored bundles accumulate. Elapsed time includes the configured outage and custody drain. Each run directory contains private, disposable endpoint keys.
+
+### Configuring the source custody window
+
+The native file feeder reads `BPNODE_DEMO_SOURCE_CUSTODY_WINDOW` once at
+startup. Each lunar source and the orbiter default to 1,024 bundles. The Earth
+station and all MOCs default to `ULONG_MAX`. For the classic five-node lab,
+nodes 1–2 default to 1,024 and nodes 3–5 (ground, cloud, MOC) to `ULONG_MAX`.
+The startup log prints the effective value on every node. Only the originating
+file feeder uses the window. Transit forwarding, custody release timers, pool
+capacity and storage quotas have their own controls.
+
+Use an unsigned decimal count or the literal `max` for the largest native
+unsigned long (18,446,744,073,709,551,615 on 64-bit Ubuntu). Zero holds new
+file admission, including completion records. At each tick the feeder admits
+the smaller of its batch limit and the remaining in-memory custody slots.
+Previously queued work can still enter durable storage. A large window does
+not preallocate that number of slots.
+
+For an individual process set the environment variable before starting its
+node. For the seven- and ten-node Python runners use `--source-custody-window`
+to configure the four lunar sources together. The load runner verifies all
+ten effective settings in the startup logs and records them in `window.json`.
+For example:
+
+```sh
+python3 demo/test_lunar_load.py --build-dir "$LUNAR_BUILD" --run-dir "$LUNAR_RUN/window64" \
+  --source-custody-window 64 --rate 20 --seconds 120 --feed-batch 8 \
+  --drain-seconds 1200 --audit-releases --trace-egress
+python3 demo/saturation_probe.py "$LUNAR_RUN/window64"
+```

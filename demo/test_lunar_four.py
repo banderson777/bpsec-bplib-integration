@@ -1,5 +1,6 @@
 """Run four independent lunar surface sources through two ingress points in native C BPNode."""
 import argparse
+import ctypes
 from contextlib import closing
 import hashlib
 import json
@@ -13,6 +14,16 @@ import subprocess
 import time
 
 from five_node import check_nodes, node_command, verify_outputs, wait_for_nodes
+
+
+def source_window(value):
+    """Accept the native unsigned-long range and resolve max for reproducible launches."""
+    maximum = ctypes.c_ulong(-1).value
+    if value == 'max':
+        return maximum
+    if not value.isascii() or not value.isdecimal() or int(value) > maximum:
+        raise argparse.ArgumentTypeError(f'expected 0..{maximum} or max')
+    return int(value)
 
 
 def prepare(args, staged_sizes=()):
@@ -145,6 +156,8 @@ def launch_node(args, processes, node, *, measure_load=False):
     if node <= 4 or node >= 7:
         env['BPNODE_DEMO_BIB_KEY_FILE'] = str(run / f'node{node}/integrity.key')
     if node <= 4:
+        if getattr(args, 'source_custody_window', None) is not None:
+            env['BPNODE_DEMO_SOURCE_CUSTODY_WINDOW'] = str(args.source_custody_window)
         env.update(BPNODE_DEMO_FEED_GATE='1', BPNODE_DEMO_FEED_DELAY_MS=str(args.interval_ms[node - 1]),
                    BPNODE_DEMO_FEED_BATCH=str(args.batch))
     with (run / f'node{node}.log').open('wb') as log:
@@ -245,6 +258,7 @@ def main():
     parser.add_argument('--run-dir', required=True, type=Path, help='new directory for the seven nodes and results')
     parser.add_argument('--counts', type=int, nargs=4, default=[4]*4, metavar=('S1','S2','S3','DIRECT'))
     parser.add_argument('--interval-ms', type=int, nargs=4, default=[0]*4, help='minimum delay between feed batches per source')
+    parser.add_argument('--source-custody-window', type=source_window, help='outstanding custody slots per lunar source (decimal or max)')
     parser.add_argument('--batch', type=int, default=4, help='maximum ADUs per source feed tick')
     parser.add_argument('--payload-bytes', type=int, default=512)
     parser.add_argument('--withhold', choices=['none','ground','receiver','moc1','moc2','moc3','moc4'], default='none')

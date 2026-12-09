@@ -35,7 +35,8 @@ The matrix also includes candidate matches that still need verification.
 | DTN.4.00010, application payload acceptance | `BPLib_PI_Ingress` and `BPLib_PI_TryIngress` share channel validation and bundle creation. `Test_BPLib_PI_TryIngress_FullQueue` checks the queue timeout and release of a refused allocation. |
 | DTN.3.00080, DTN.3.00090 and DTN.3.00180, payload confidentiality, authentication and integrity | The endpoint checks its configured security source, target and RFC 9173 parameters. `demo/test_security.py` exercises the compiled adapter. These checks apply to the configured security profile. |
 | DTN.3.00020, retention assurance | `integration/storage_recovery_regression.c` exercises stored bundle recovery. The five-node delivery test checks that custody is released after signal processing. These tests cover the lab retention policy. |
-| BPNode restart and key rotation (local lifecycle contract) | `integration/bpnode_ingress_regression.c` checks when Software Bus unsubscribe is valid. The native restart test reloads the endpoint under cFS and checks the replacement key. |
+| BPNode restart and key rotation (local lifecycle contract) | `integration/bpnode_demo_window_test.c` | Exercises custody-window parsing, role defaults and admission arithmetic at unsigned-long boundaries. |
+| `integration/bpnode_ingress_regression.c` checks when Software Bus unsubscribe is valid. The native restart test reloads the endpoint under cFS and checks the replacement key. |
 | Ordered video playback (local application contract) | `demo/test_five_node_stream.py` checks delayed segments, corrupt payloads, cancellation and completion markers. |
 
 ## Local source inventory
@@ -80,6 +81,7 @@ databases are outside this inventory.
 | `integration/custody_admission_regression.c` | Actual custody admission and indexes; duplicates under resource pressure, byte limits, pending commit protection and storage-mutex contention |
 | `integration/custody_db_regression.c` | Actual custody indexes and red-black trees; allocation/duplicate rollback, sequence retry, counts, and mixed-order deletion |
 | `integration/custody_regression.c` | Durable allocator failures and CCS mutex ownership |
+| `integration/bpnode_demo_window_test.c` | Exercises custody-window parsing, role defaults and admission arithmetic at unsigned-long boundaries. |
 | `integration/bpnode_ingress_regression.c` | Ingress task regression for idle and failed receives, TCPCLv4 burst rechecks, bit-budget exhaustion, failed yields, STCP and subscription cleanup |
 | `integration/video_sink_regression.c` | Sink regression with OSAL/decoder stubs |
 | `integration/CMakeLists.txt` | Adapter object library, smoke/regression targets, conditional test registration |
@@ -104,6 +106,7 @@ databases are outside this inventory.
 | `demo/test_lunar_load.py` | Timed ten-node mixed-size traffic, per-node sampling, MOC verification and custody drain |
 | `demo/lunar_load_metrics.py` | Correlates native monotonic-clock events with offered records and computes throughput, latency and queue measurements |
 | `demo/lunar_resources.py` | Compares native resource and throughput samples by node and exports offline charts and CSV |
+| `demo/saturation_probe.py` | Measures backlog at each hop, native source custody admission decisions and the slowest orbital ACKs during a two-minute run. |
 | `demo/orbital_egress.py` | Joins orbital queue attempts with final TCPCL ACKs and ground worker intervals on a shared monotonic clock |
 | `demo/test_orbital_egress.py` | Checks attribution of overlapping transfers, identity collisions, missing events and mismatched ACKs |
 | `demo/orbit_contact_trace.py` | Correlates the two orbital peers, monotonic close times, per-bundle custody and storage waits |

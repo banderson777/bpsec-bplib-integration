@@ -13,7 +13,7 @@ import threading
 import time
 
 from five_node import verify_outputs
-from test_lunar_four import launch_node, prepare, send_completion, verify_routes
+from test_lunar_four import launch_node, prepare, send_completion, source_window, verify_routes
 
 # Largest to smallest nonempty application payload supported by the lunar runner.
 SIZES = (4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1)
@@ -218,6 +218,15 @@ def run_test(args):
         for node in range(10, 0, -1):
             launch_node(args, processes, node, measure_load=True)
         wait_for_contacts(run, processes)
+        windows = {}
+        for node in processes:
+            expected = (args.source_custody_window if node <= 4 and args.source_custody_window is not None
+                        else 1024 if node <= 5 else source_window('max'))
+            marker = f'DEMO node={node} source_custody_window={expected}'
+            if marker not in (run / f'node{node}.log').read_text(errors='replace').splitlines():
+                raise RuntimeError(f'node {node} did not confirm custody window {expected}')
+            windows[node] = expected
+        state['source_custody_windows'] = windows
         for source in range(1, 5):
             (run / f'node{source}/input/release').touch()
         sent_eof = set()
@@ -285,14 +294,15 @@ def main():
     parser.add_argument('--audit-releases', action='store_true', help='trace all ten nodes and verify matched custody commits and post-shutdown stores')
     parser.add_argument('--trace-egress', action='store_true', help='trace the orbital ground-facing queue through final TCPCL ACK; requires --audit-releases')
     parser.add_argument('--orbit-trace', action='store_true', help='enable probes on orbiter and ground only')
+    parser.add_argument('--source-custody-window', type=source_window, help='outstanding custody slots per lunar source (decimal or max)')
     parser.add_argument('--rate', type=int, default=8, help='offered data bundles per second per LUN')
     parser.add_argument('--seconds', type=int, default=120)
     parser.add_argument('--drain-seconds', type=int, default=480)
     parser.add_argument('--port-base', type=int, default=38400)
     args = parser.parse_args()
     args.build_dir, args.run_dir = args.build_dir.resolve(), args.run_dir.resolve()
-    if not 1 <= args.rate <= 32 or not 1 <= args.seconds <= 120 or not 1 <= args.drain_seconds <= 1800:
-        parser.error('choose rate 1..32, duration 1..120, and drain timeout 1..1800 seconds')
+    if not 1 <= args.rate <= 64 or not 1 <= args.seconds <= 120 or not 1 <= args.drain_seconds <= 1800:
+        parser.error('choose rate 1..64, duration 1..120, and drain timeout 1..1800 seconds')
     if not 1024 <= args.port_base <= 65526:
         parser.error('choose a base port from 1024 through 65526')
     if args.trace_egress and not args.audit_releases:
