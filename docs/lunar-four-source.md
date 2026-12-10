@@ -580,3 +580,47 @@ of the last two intervals and holds at least five seconds of input at cutoff.
 The workflow repeats the first qualifying rate and archives both trials.
 Per-stage times include storage, scheduling and transport. Terminal file
 hashes and durable custody releases are audited independently after drain.
+
+### Measured throughput with a 64-file feeder batch
+
+Four sources offered mixed-size files for 120 seconds per trial on one
+GitHub-hosted Ubuntu 24.04 runner. Every source reported a custody window of
+18,446,744,073,709,551,615. The third column counts files delivered before
+the sources stopped offering new files. Drain time includes delivery of the
+remaining files and release of durable custody on all ten nodes.
+
+| Offered files/s (total) | Files offered | Delivered by 120 s | Delivered after drain | Drain after cutoff | Outstanding custody |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 384 | 46,080 | 46,001 | 46,080 | 4.43 s | 0 |
+| 512 | 61,440 | 61,333 | 61,440 | 5.50 s | 0 |
+| 640 | 76,800 | 66,271 | 76,800 | 29.50 s | 0 |
+| 768 | 92,160 | 65,870 | 92,160 | 59.66 s | 0 |
+| 768 (repeat) | 92,160 | 65,164 | 92,160 | 61.93 s | 0 |
+
+The first persistent backlog was on the three lunar paths into the orbiter
+at 640 offered files/s. Each had 1,060–1,085 admitted files still awaiting
+orbital ingress at cutoff. The direct LUN4 path had 43. The shared
+orbiter-to-ground stage had 85 pending and passed about 395 files/s over
+the offer window. This localizes the accumulating work to the paths before
+orbital ingress. The probes measure the combined effects of sender storage,
+scheduling, TCPCL and receiver processing on a single host.
+
+At 768 offered files/s the direct LUN4-to-ground backlog also grew, reaching
+0, 456 and 1,071 at the three checkpoints. This triggered the workflow's
+growth criterion. On the repeat it already held 1,083 files at the first
+checkpoint and still held 1,050 at cutoff. The repeat reproduced a large
+backlog and a delivery plateau (543–549 files/s across the two trials),
+although it did not reproduce the same growth curve. Neither trial recorded
+a custody-window block or a contact restart. Orbiter-to-ground send-to-ACK
+p95 was 1.62 and 1.69 ms. Each trial delivered 23,040 byte-verified files to
+each MOC and reconciled 253,451 committed custody releases. The ten reopened
+node databases were empty of outstanding custody in both trials.
+[Hosted run and timing, delivery and custody evidence](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48435090639).
+
+The local WSL2 run had a lower operating limit. At 160 total files/s, the
+ground-to-MOC4 backlog grew from 330 to 447 to 575. All 19,200 files arrived
+and all ten nodes cleared custody after 547.13 seconds of drain. At 384
+files/s under WSL2, only 38,323 of 46,080 files arrived by the 900-second
+drain deadline and 11,518 custody rows remained across the ten nodes. The
+orbital contact restarted 201 times. This profile failed the acceptance
+test. The hosted run at the same offered rate cleared custody in 4.43 seconds.
