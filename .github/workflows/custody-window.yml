@@ -42,7 +42,7 @@ jobs:
             rc=$?
             set -e
             if [[ "$rc" == 0 ]]; then python3 demo/saturation_probe.py "$dir" || rc=$?; fi
-            for f in window.json result.json saturation.json orbital-egress.csv orbital-egress.json throughput.csv delivery-audit.json custody-release-audit.json samples.jsonl; do
+            for f in window.json result.json saturation.json orbital-egress.csv orbital-egress.json throughput.csv offers.csv delivery-audit.json custody-release-audit.json samples.jsonl; do
               if [[ -f "$dir/$f" ]]; then cp "$dir/$f" "evidence/$label/"; fi
             done
             if [[ "$rc" != 0 ]]; then

@@ -2,7 +2,7 @@
 import unittest
 
 from orbital_egress import correlate, ground_timing
-from saturation_probe import forwarding_backlogs
+from saturation_probe import forwarding_backlogs, hop_arrivals
 
 
 def item(seq, depth, ready=0):
@@ -31,6 +31,14 @@ class OrbitalTimingTest(unittest.TestCase):
                        (30, 'ground_read', dict(xfer=20, duplex=0)),
                        (32, 'ground_worker', dict(active=0)),
                        (45, 'ground_read', dict(xfer=21, duplex=1))]
+
+    def test_sparse_hop_sequences(self):
+        """Retries can skip BP sequences or repeat an identity without losing a file."""
+        records = [(21, 10, 0, 12, 42), (19, 10, 0, 12, 42), (23, 10, 0, 17, 42),
+                   (27, 10, 0, 21, 16), (14, 11, 0, 0, 42)]
+        self.assertEqual(sorted(hop_arrivals(records, 10, 2)), [19, 23, 27])
+        with self.assertRaises(ValueError):
+            hop_arrivals(records, 10, 3)
 
     def test_forwarding_backlog(self):
         """Attribute a growing shared orbital backlog independently of staged source files."""

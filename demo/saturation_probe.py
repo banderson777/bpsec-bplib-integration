@@ -46,6 +46,23 @@ def forwarding_backlogs(snapshots):
     return result
 
 
+def hop_arrivals(records, source, file_count):
+    """Return first arrival times for distinct primary identities including completion.
+
+    BP creation sequences can skip after a refused local ingress. Only the
+    application indexes are dense. The harness releases the completion after
+    the offer window, so it never enters the 40/80/120-second snapshots.
+    """
+    first = {}
+    for stamp, origin, created, sequence, _ in records:
+        if origin == source:
+            key = (created, sequence)
+            first[key] = min(stamp, first.get(key, stamp))
+    if len(first) != file_count + 1:
+        raise ValueError(f'incomplete forwarding observations for BP source {source}')
+    return list(first.values())
+
+
 def summarize(run):
     """Count data at successive route boundaries and partition the same slow ACKs."""
     state = json.loads((run / 'window.json').read_text())
@@ -69,21 +86,16 @@ def summarize(run):
         stages = {'offer': offers[n], 'admit': [v[0] for (src, seq), v in boundary['admit'].items()
                                                    if src == n and seq < count]}
         for edge in route:
-            first = {}
-            for ns, src, created, seq, _ in links[edge]:
-                if src == n + 9 and seq < count:
-                    key = (created, seq)
-                    first[key] = min(first.get(key, ns), ns)
-            stages[f'{edge[0]}->{edge[1]}'] = list(first.values())
+            stages[f'{edge[0]}->{edge[1]}'] = hop_arrivals(links[edge], n + 9, count)
         stages['deliver'] = [v[0] for (src, seq), v in boundary['deliver'].items() if src == n and seq < count]
-        if any(len(values) != count for values in stages.values()):
+        if any(len(stages[stage]) != count for stage in ('offer', 'admit', 'deliver')):
             raise ValueError(f'incomplete stage observations for source {n}')
         series = {k: sorted(values) for k, values in stages.items()}
         snapshots[n] = {sec: {k: bisect_left(values, start + sec * 10**9) for k, values in series.items()}
                         for sec in range(10, duration + 1, 10)}
     with (run / 'orbital-egress.csv').open() as stream:
         rows = [{k: int(v) for k, v in r.items()} for r in csv.DictReader(stream)]
-    rows = [r for r in rows if not r['admin'] and r['seq'] < count and start <= r['send'] < end]
+    rows = [r for r in rows if not r['admin'] and start <= r['send'] < end]
     cutoff = percentile([r['send_to_ack'] for r in rows], .95)
     slow = [r for r in rows if r['send_to_ack'] >= cutoff]
     ground = [(ns, f['active']) for ns, event, f in trace_events(run / 'node6.log', 'ground_') if event == 'ground_worker']
