@@ -61,3 +61,25 @@ the actual processing order and acceptance conditions.
 - Controlled failures of each of the two OpenSSL cipher initialization calls
   returned an endpoint error, preserved the caller's output buffer, reported
   zero output bytes and logged the selected AES-256-GCM cipher name.
+
+## Next tests for the native C interface
+
+The existing endpoint suite checks wrong keys, tampering, target structure,
+capacity, relay-mutable blocks and lunar endpoint pairs. Native restart
+tests cover key rotation. The following are proposed acceptance tests for
+the boundary between BPNode, BPLib and BSL.
+
+| Priority | Test | Pass condition |
+| --- | --- | --- |
+| 1 | Exchange independently generated bundles in both directions for the supported AES-256-GCM profile and the combined HMAC-SHA-512 plus AES-256-GCM profile. Record keys dedicated to testing, input bytes, scope flags, target numbers, IVs and expected results. | An independent peer accepts C output and the C endpoint accepts the peer's output. Both recover the expected payload. A changed authenticated field is rejected with zero output and the caller's buffer intact. Compare cryptographic results using the recorded IV. |
+| 2 | Exercise each host boundary failure independently, including second-key loading, context registration, block creation/removal, allocation, and final encoding. Exercise the metadata adapter's supported fields and output ownership separately. | Every failed transform leaves caller output untouched. Partial initialization is cleaned up, returned metadata can be released as documented, and a subsequent valid initialization and transform succeed. Run the same cases under address and leak sanitizers. |
+| 3 | Hold a transform in progress at a test barrier while another thread calls close. Repeat with queued workers, then reinitialize under the caller's lifecycle lock with different keys. | Close waits for the active operation. A call made after close fails with zero output, old-key ciphertext fails after rotation, new-key traffic succeeds, and the workers exit without a race or deadlock. |
+| 4 | Interleave valid and invalid protected application bundles on a native C source–relay–destination route, including an outage and restart with protected bundles already in durable storage. | The receiver publishes only the expected authenticated payloads, exactly once per application file. A failed transform publishes no file. Trace custody decisions separately at their designated hop and verify retained rows against those decisions and expiry. |
+| 5 | Repeat the supported endpoint profiles on RHEL 9 with FIPS mode enabled and SELinux enforcing. Capture the provider selection, service security context and algorithm results. | Supported operations complete through the configured provider, unavailable algorithms fail cleanly, and the native node can access its intended key and storage locations under enforcement. Record skips separately from passes. |
+
+Use the [RFC 9173 Appendix A examples](https://www.rfc-editor.org/rfc/rfc9173.html#appendix-A)
+for known-answer checks at the matching security-context layer. Record which
+examples the endpoint policy intentionally rejects. For example, the RFC's
+combined example uses one multi-target BCB, while this C endpoint profile
+expects two single-target BCBs. A second implementation using the endpoint's
+exact policy is needed for the positive, end-to-end combined-profile case.
