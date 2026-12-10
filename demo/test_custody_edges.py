@@ -59,6 +59,13 @@ class Lab:
         proc.log_offset = offset
         self.nodes[node] = proc
         wait_for_nodes({node: proc}, self.run)
+        domain = os.environ.get('BPNODE_TEST_SELINUX_DOMAIN')
+        if domain:
+            context = Path(f'/proc/{proc.pid}/attr/current').read_bytes().rstrip(b'\0\n').decode()
+            if context.split(':')[2] != domain:
+                raise RuntimeError(f'node {node} SELinux context {context} does not use {domain}')
+            self.evidence.setdefault('selinux_contexts', {}).setdefault(node, []).append(context)
+
 
     def stop(self, node):
         """Reap a local cFS process before restarting it or ending a test."""
@@ -209,6 +216,51 @@ def expiration_outage(lab):
     return {'expired_id': next(iter(original)), 'expiry_observed_seconds': round(elapsed, 3), 'surviving_ids_before_reconnect': sorted(controls)}
 
 
+def mixed_security(lab):
+    """Restart a custodian with corrupted ciphertext on disk, then admit valid traffic."""
+    # Keep the last hop down. Only the first payload is deliberately corrupted
+    # after native protection. Use segment 9 so any bad publication is visible.
+    data, eof = [(lab.inputs / f'{i:08}.adu').read_bytes() for i in range(2)]
+    (lab.inputs / '00000001.adu').unlink()
+    session = (lab.runtime / 'node1/session').read_bytes()
+    (lab.inputs / '00000000.adu').write_bytes(next(segment_records(session, 9, b'reject me', 4096)))
+    (lab.inputs / 'stream').touch()
+    for n in (4, 3, 2):
+        lab.start(n)
+    lifetime_ms = 45000
+    lab.start(1, BPNODE_DEMO_TAMPER_CIPHERTEXT='1', BPNODE_DEMO_BUNDLE_LIFETIME_MS=str(lifetime_ms))
+    offered = time.monotonic()
+    lab.gate.touch()
+    bad = lab.wait(lambda: lab.held(4), 'corrupted record never entered final relay custody')
+    if len(bad) != 1:
+        raise AssertionError(f'expected one corrupted bundle, found {bad}')
+    lab.wait(lambda: all(not lab.held(n) for n in (1, 2, 3)), 'upstream custody failed to clear')
+    lab.stop(4)
+    if lab.held(4) != bad:
+        raise AssertionError('custody lost during relay shutdown')
+    lab.start(4)
+    lab.start(5)
+    log = lab.run / 'node5.log'
+    lab.wait(lambda: 'security rejected bundle at node=5' in log.read_text(errors='replace'),
+             'receiver never rejected the recovered corrupt bundle')
+    lab.no_delivery()
+    if lab.held(4) != bad:
+        raise AssertionError('final relay released custody on failed authentication')
+    # The normal data and completion record use the same route and keys.
+    for i, record in enumerate((data, eof), start=1):
+        tmp = lab.inputs / 'next.pending'
+        tmp.write_bytes(record)
+        tmp.rename(lab.inputs / f'{i:08}.adu')
+    lab.wait(lambda: not (lab.held(4) & bad), 'corrupt custody did not expire')
+    elapsed = time.monotonic() - offered
+    if elapsed < lifetime_ms / 1000:
+        raise AssertionError(f'corrupt custody cleared before expiry at {elapsed:.2f}s')
+    lab.wait(lab.finished, 'valid application records or final custody did not drain')
+    return {'corrupt_id': next(iter(bad)), 'configured_lifetime_ms': lifetime_ms,
+            'release_observed_seconds': round(elapsed, 3), 'authenticated_rejections':
+            log.read_text(errors='replace').count('security rejected bundle at node=5')}
+
+
 def relay_handshake(sender, receiver):
     """Forward the lab's unextended TCPCLv4 contact and session headers in protocol order."""
     for src, dst in ((sender, receiver), (receiver, sender)):
@@ -289,7 +341,7 @@ def tcpcl_disconnect(lab):
 
 def main():
     """Run one fault on real native processes and write evidence only after checking final state."""
-    cases = {'storage': storage_recovery, 'expiration': expiration_outage, 'disconnect': tcpcl_disconnect}
+    cases = {'storage': storage_recovery, 'expiration': expiration_outage, 'disconnect': tcpcl_disconnect, 'mixed-security': mixed_security}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('case', choices=cases)
     parser.add_argument('--build-dir', type=Path, required=True)

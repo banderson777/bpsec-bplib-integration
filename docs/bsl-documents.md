@@ -66,7 +66,7 @@ the actual processing order and acceptance conditions.
 
 The existing endpoint suite checks wrong keys, tampering, target structure,
 capacity, relay-mutable blocks and lunar endpoint pairs. Native restart
-tests cover key rotation. The following are proposed acceptance tests for
+tests cover key rotation. The following are acceptance criteria for
 the boundary between BPNode, BPLib and BSL.
 
 | Priority | Test | Pass condition |
@@ -83,3 +83,55 @@ examples the endpoint policy intentionally rejects. For example, the RFC's
 combined example uses one multi-target BCB, while this C endpoint profile
 expects two single-target BCBs. A second implementation using the endpoint's
 exact policy is needed for the positive, end-to-end combined-profile case.
+
+### Execution and evidence
+
+The Linux CTest targets `endpoint_security_regression` and `bsl_boundary`
+exercise priorities 1–3. The Python reference peer uses cbor2, AESGCM and
+HMAC directly, without calling BSL. It verifies both targets of the pinned
+RFC 9173 A.4 example and checks its inner SHA-384 result before exercising
+the endpoint's SHA-512 profile. The peer provides an independent wire and
+policy implementation. Third-party DTN product interoperability remains a
+separate qualification. GNU linker wrappers inject the C failures only in
+the regression executable. CI also runs that executable with sanitizers.
+
+The five-node native bootstrap runs priority 4 with an initially disconnected
+sink. A source fault alters one protected record before forwarding. The
+harness records its durable ID at the last relay, stops that relay, checks
+its closed database and restarts it. After the sink rejects the recovered
+bundle, the harness checks that no application file was published and that
+the relay still holds custody. Valid data and EOF then use the same route.
+The destination inventory, byte comparison, completion count and five-node
+custody check are mandatory. To repeat using a built five-node mission:
+
+```sh
+"$BPSEC_PYTHON" demo/test_custody_edges.py mixed-security \
+  --build-dir "$NATIVE_BUILD" --run-dir "$NEW_RUN_DIR"
+```
+
+On Ubuntu WSL2 the sink recorded two rejections, the corrupted ID cleared
+46.23 seconds after offer with a 45-second lifetime, the expected file
+matched byte-for-byte, and all five custody databases drained. The
+boundary test passed 25 repetitions with ASan, LSan and UBSan. Valgrind
+also reported zero errors and no outstanding allocations.
+
+### RHEL 9 qualification
+
+Run the following on a RHEL 9 x86-64 host already booted in FIPS mode with
+SELinux enforcing. Use a locally built native mission, its Python environment,
+a new evidence directory and the expected deployed BPNode SELinux type.
+Run as the intended service account. Give that account access to the same
+storage and key locations used for the deployment under test.
+
+```sh
+scripts/verify-rhel9-bsl.sh "$NATIVE_BUILD" "$BPSEC_PYTHON" "$NEW_EVIDENCE_DIR" "$BPNODE_SELINUX_TYPE"
+```
+
+The runner checks the OpenSSL default FIPS property in the C process,
+checks the selected providers for AES-256-GCM and HMAC, requires ChaCha20
+to be unavailable, and runs both endpoint profiles and the native outage
+case. It verifies each launched node's actual SELinux type and records its
+context and the labels of the lab keys and database. Retain
+`qualification.log` and `native/result.json`. Exit 77 records an
+ineligible platform. The local Ubuntu preflight returned 77. A qualifying
+RHEL 9 execution remains outstanding.

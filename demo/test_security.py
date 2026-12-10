@@ -8,6 +8,11 @@ from pathlib import Path
 import sys
 import unittest
 import cbor2
+if __package__:
+    from . import bsl_reference_peer as peer
+else:
+    import bsl_reference_peer as peer
+from cryptography.exceptions import InvalidTag
 
 DEFAULT_LIBRARY = Path(__file__).resolve().parents[1] / 'demo/build/integration/libbplib_bsl_security.so'
 LIBRARY = Path(os.environ.get('BPSEC_SECURITY_TEST_LIBRARY', DEFAULT_LIBRARY)).resolve()
@@ -57,6 +62,45 @@ class EndpointSecurity(unittest.TestCase):
         self.assertNotIn(b'authenticated video chunk', first)
         self.assertEqual(cbor2.loads(self.transform(False, first)), cbor2.loads(self.plain))
         self.assertEqual([block[0] for block in cbor2.loads(first)[1:]], [12, 1])
+
+    def test_independent_peer(self):
+        """Exchange both profiles bidirectionally and reject an authenticated primary-field change."""
+        plain = cbor2.loads(self.plain)
+        for integrity in (None, bytes(range(64))):
+            self.lib.BPLib_BSL_SecurityClose()
+            key = bytes(range(32))
+            self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(key, integrity), 0)
+            produced = cbor2.loads(self.transform(True, self.plain))
+            self.assertEqual(peer.accept(produced, key, integrity), plain)
+            nonces = [bytes([ordinal + (2 if integrity else 0)]) * 12 for ordinal in (1, 2)]
+            incoming = peer.protect(*plain, key, integrity, nonces)
+            self.assertEqual(cbor2.loads(self.transform(False, wire(incoming))), plain)
+            for sample in (incoming, produced):
+                sample[0] = list(sample[0])
+                sample[0][-1] += 1
+                self.transform(False, wire(sample), success=False)
+                with self.assertRaises(InvalidTag):
+                    peer.accept(sample, key, integrity)
+
+    def test_reference_rfc9173_a4(self):
+        """Open the published multi-target A.4 fixture and check its inner BIB at context level."""
+        import hmac
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        corpus = Path(__file__).resolve().parents[1] / 'BSL/test/fuzz_mock_bpa_bpv7_cbor-corpus'
+        encoded = (corpus / 'rfc9173-exA45.cbor').read_bytes()
+        primary, bib, bcb, payload = cbor2.loads(encoded)
+        targets, _, _, _, params, results = peer.fields(bcb[4])
+        cipher = AESGCM(b'qwertyuiopasdfgh' * 2)
+        self.assertEqual((sorted(targets), len(results)), ([1, 3], 2))
+        for number, tags in zip(targets, results):
+            target = {1: payload, 3: bib}[number]
+            target[4] = cipher.decrypt(dict(params)[1], target[4] + dict(tags)[1],
+                                       peer.scope(primary, target, bcb))
+        self.assertEqual(payload, cbor2.loads((corpus / 'rfc9173-exA113.cbor').read_bytes())[-1])
+        digest = hmac.digest(bytes.fromhex('1a2b') * 8,
+                             peer.scope(primary, payload, bib) + cbor2.dumps(payload[4]), 'sha384')
+        self.assertEqual(dict(peer.fields(bib[4])[-1][0])[1], digest)
+        self.transform(False, encoded, success=False)
 
     def test_lunar_endpoint_scope(self):
         """Verify sender pinning, all four protected source identities, and isolation of the five-node profile."""

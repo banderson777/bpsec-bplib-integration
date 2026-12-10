@@ -1,0 +1,85 @@
+"""Independent RFC 9173 wire peer for the two supported C endpoint profiles.
+
+Only test keys belong here. The caller supplies a separate 96-bit IV per
+BCB. The peer implements scope 7 for the lab's CRC-free primary and payload.
+It uses cbor2, HMAC and AESGCM directly and never calls the C bundle library.
+"""
+import hmac
+import io
+
+import cbor2
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+def sequence(*items):
+    """Encode a CBOR sequence, without an enclosing array."""
+    return b''.join(cbor2.dumps(item) for item in items)
+
+
+def scope(primary, target, security):
+    """Build full-scope AAD or the IPPT prefix from the three block headers."""
+    return sequence(7, primary, *target[:3], *security[:3])
+
+
+def asb(target, context, parameters, result):
+    """Construct the lab's single-target ASB with one security result."""
+    return sequence([target], context, 1, [2, [10, 0]], parameters, [[[1, result]]])
+
+
+def protect(primary, payload, key, integrity, nonces):
+    """Build the encrypted wire blocks and optionally authenticate the payload."""
+    target = list(payload)
+    bib = [11, 2, 0, 0, b'']
+    if integrity is not None:
+        digest = hmac.digest(integrity, scope(primary, target, bib) + cbor2.dumps(target[4]), 'sha512')
+        bib[4] = asb(1, 1, [[1, 7], [3, 7]], digest)
+    targets = [target] if integrity is None else [target, bib]
+    security = []
+    for index, block in enumerate(targets):
+        bcb = [12, len(targets) + 1 + index, int(block[1] == 1), 0, b'']
+        iv = nonces[index]
+        sealed = AESGCM(key).encrypt(iv, block[4], scope(primary, block, bcb))
+        block[4] = sealed[:-16]
+        bcb[4] = asb(block[1], 2, [[1, iv], [2, 3], [4, 7]], sealed[-16:])
+        security.append(bcb)
+    return [primary] + ([bib] if integrity is not None else []) + security + [target]
+
+
+def fields(data):
+    """Read one complete six-field ASB and reject trailing data."""
+    stream = io.BytesIO(data)
+    items = [cbor2.load(stream) for _ in range(6)]
+    if stream.read(1):
+        raise ValueError('trailing ASB data')
+    return items
+
+
+def accept(blocks, key, integrity):
+    """Authenticate and open C-produced records using independent crypto operations."""
+    primary, *canonical = blocks
+    expected = [11, 12, 12, 1] if integrity is not None else [12, 1]
+    if [b[0] for b in canonical] != expected:
+        raise ValueError('unexpected profile')
+    by_number = {b[1]: list(b) for b in canonical}
+    sealed = set()
+    for security in (b for b in canonical if b[0] == 12):
+        targets, context, flags, source, params, results = fields(security[4])
+        number, = targets
+        parameters = dict(params)
+        if (context, flags, source, parameters.get(2), parameters.get(4)) != (2, 1, [2, [10, 0]], 3, 7):
+            raise ValueError('unexpected BCB parameters')
+        if number in sealed:
+            raise ValueError('duplicate target')
+        sealed.add(number)
+        target = by_number[number]
+        tag = dict(results[0])[1]
+        target[4] = AESGCM(key).decrypt(parameters[1], target[4] + tag, scope(primary, target, security))
+    if sealed != ({1, 2} if integrity is not None else {1}):
+        raise ValueError('missing target')
+    payload = by_number[1]
+    if integrity is not None:
+        bib = by_number[2]
+        digest = hmac.digest(integrity, scope(primary, payload, bib) + cbor2.dumps(payload[4]), 'sha512')
+        if not hmac.compare_digest(bib[4], asb(1, 1, [[1, 7], [3, 7]], digest)):
+            raise ValueError('invalid BIB')
+    return [primary, payload]
