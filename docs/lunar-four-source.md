@@ -624,3 +624,4 @@ files/s under WSL2, only 38,323 of 46,080 files arrived by the 900-second
 drain deadline and 11,518 custody rows remained across the ten nodes. The
 orbital contact restarted 201 times. This profile failed the acceptance
 test. The hosted run at the same offered rate cleared custody in 4.43 seconds.
+[Download the local WSL2 delivery and custody audits](validation-lunar-feeder-2026-12-09/local-feeder-custody-audits.zip).
