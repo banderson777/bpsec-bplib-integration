@@ -99,6 +99,7 @@ class StationLab(Lab):
     def wait(self, predicate, description):
         """Surface adapter failures at the current custody checkpoint."""
         def checked():
+            """Check the adapter is still serving before polling custody state."""
             if self.adapter.done():
                 self.adapter.result()
                 raise RuntimeError('TCPCL adapter exited before drain')

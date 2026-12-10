@@ -440,3 +440,4 @@ See [quick start](quickstart.md) and [publishing](publishing.md).
 - `demo/test_upstream_ipn_routing.py` compares destination decoding, SQLite route keys and live UDP egress across two native BPNode installations. See the [IPN routing regression](upstream-ipn-routing.md).
 
 - `demo/test_hdtn_ground.py` exchanges bundles between the compiled BSL bridge and NASA's HDTN UDP ground station. See the [HDTN interoperability test](hdtn-ground.md).
+- `demo/test_hdtn_custody.py` passes protected data through HDTN between two native C custodians, preserves all six extension blocks at C ingress, and verifies delivery and custody drain after storage recovery. See the [five-node runbook](hdtn-ground.md#five-node-protected-custody-through-hdtn).
