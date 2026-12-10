@@ -11,6 +11,7 @@
 #endif
 #ifndef _WIN32
 #include <netdb.h>
+#include <netinet/tcp.h>
 #endif
 #ifndef _WIN32
 #include <poll.h>
@@ -123,6 +124,13 @@ static bool nonblocking(bplib_socket_t fd)
 #endif
     return flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
 #endif
+}
+
+/** TCPCL exchanges small headers and acknowledgements before sending the next frame. */
+static void enable_tcp_nodelay(bplib_socket_t fd)
+{
+    int enabled = 1;
+    (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&enabled, sizeof(enabled));
 }
 
 static const uint8_t contact[CONTACT_LEN] = {0x64, 0x74, 0x6e, 0x21, 0x04, 0x00};
@@ -597,7 +605,7 @@ BPLib_Status_t BPLib_TCPCLA_Connect(BPLib_TCPCLA_t *cla, const char *host,
             socklen_t error_len = sizeof(error);
 #endif
             if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &error_len) == 0 && error == 0)
-            { cla->SocketFd = fd; break; }
+            { enable_tcp_nodelay(fd); cla->SocketFd = fd; break; }
             status = BPLIB_OS_ERROR;
         }
         bplib_socket_close(fd);
@@ -650,6 +658,7 @@ BPLib_Status_t BPLib_TCPCLA_Accept(BPLib_TCPCLA_t *cla, uint32_t timeout_ms)
         BPLib_TCPCLA_Close(cla);
         return BPLIB_OS_ERROR;
     }
+    enable_tcp_nodelay(fd);
     cla->SocketFd = fd;
     return BPLIB_SUCCESS;
 }
@@ -712,13 +721,34 @@ BPLib_Status_t BPLib_TCPCLA_Send(BPLib_TCPCLA_t *cla, const void *bundle,
 
 /** Try the dispatcher lock and receive one encoded bundle into caller storage; report zero
  * bytes on failure. */
-BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *bundle,
-                                    size_t buffer_size, size_t *size, uint32_t timeout_ms)
+static BPLib_Status_t receive_bundle(BPLib_TCPCLA_t *cla, void *bundle,
+                                     size_t buffer_size, size_t *size, uint32_t timeout_ms,
+                                     bool wait_when_idle)
 {
     if (cla == NULL || bundle == NULL || size == NULL) return BPLIB_NULL_PTR_ERROR;
     *size = 0;
     if (!try_lock(cla)) return BPLIB_CLA_TIMEOUT;
     if (cla->SocketFd == BPLIB_INVALID_SOCKET) { unlock(cla); return BPLIB_APP_STATE_ERR; }
+    if (!wait_when_idle && cla->PendingHead == NULL)
+    {
+        struct pollfd pfd = {.fd = (bplib_socket_t)cla->SocketFd, .events = POLLIN};
+#ifdef _WIN32
+        int ready = WSAPoll(&pfd, 1, 0);
+#else
+        int ready = poll(&pfd, 1, 0);
+#endif
+        if (ready == 0 || (ready < 0 && bplib_socket_interrupted(bplib_socket_last_error())))
+        {
+            unlock(cla);
+            return BPLIB_CLA_TIMEOUT;
+        }
+        if (ready < 0)
+        {
+            close_unlocked(cla);
+            unlock(cla);
+            return BPLIB_OS_ERROR;
+        }
+    }
     begin_io(cla, timeout_ms);
     BPLib_Status_t status = cla->Protocol == BPLib_TCPCLA_TCPCLV4 ?
         receive_v4(cla, bundle, buffer_size, size, timeout_ms) :
@@ -726,4 +756,16 @@ BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *bundle,
     status = finish_io(cla, status);
     unlock(cla);
     return status;
+}
+
+BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *bundle,
+                                    size_t buffer_size, size_t *size, uint32_t timeout_ms)
+{
+    return receive_bundle(cla, bundle, buffer_size, size, timeout_ms, true);
+}
+
+BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *cla, void *bundle,
+                                       size_t buffer_size, size_t *size, uint32_t timeout_ms)
+{
+    return receive_bundle(cla, bundle, buffer_size, size, timeout_ms, false);
 }

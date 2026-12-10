@@ -30,7 +30,6 @@ set -e
 export BPSEC_WORKSPACE="$HOME/src/bpsec-bplib-integration"
 export BPSEC_BUILD="$BPSEC_WORKSPACE/build/native"
 export BPSEC_RUN="$BPSEC_WORKSPACE/build/runs/five-node-demo-1"
-export BPSEC_SEGMENTS="$HOME/bpsec-video-segments"
 cd "$BPSEC_WORKSPACE"
 ```
 
@@ -44,26 +43,22 @@ set -e
 python3 demo/five_node.py build --build-dir "$BPSEC_BUILD"
 ```
 
-Prepare the video segments and run directory only after the build succeeds. The
-`prepare` command creates `BPSEC_RUN`, so do not create that directory yourself.
+After the build succeeds, put `moon-30s.mp4` in the checkout root. The
+`prepare` command uses FFmpeg to segment it and creates the new `BPSEC_RUN`.
 
 ```bash
 set -e
-mkdir -p "$BPSEC_SEGMENTS"
-ffmpeg -hide_banner -y -f lavfi -i testsrc2=size=320x240:rate=10 \
-  -t 12 -an -c:v mpeg2video -g 10 -f segment -segment_time 2 \
-  "$BPSEC_SEGMENTS/segment-%06d.ts"
-python3 demo/five_node.py prepare \
-  --build-dir "$BPSEC_BUILD" \
-  --run-dir "$BPSEC_RUN" \
-  --segment-dir "$BPSEC_SEGMENTS"
+python3 demo/five_node.py prepare --build-dir "$BPSEC_BUILD" --run-dir "$BPSEC_RUN"
 ```
 
 Start nodes 5, 4, 3, and 2 in separate terminals. Each node uses its own isolated
 runtime directory under `$BPSEC_RUN/nodeN` and the same `--port-base` for the full
-lab. In a sixth terminal, start the live viewer after node 5 is running; it waits
-for the first authenticated segment. Then start node 1 to begin the transfer. The
-viewer opens with `ffplay` and plays each complete segment as node 5 publishes it.
+lab. In a sixth terminal, start the viewer after node 5 is running. Then start
+node 1 to begin the transfer. The viewer uses `ffplay` and opens playback controls
+in the browser. It plays
+segments as they arrive and resumes in order after a gap. After 30 seconds
+without the next segment, the controls offer another wait or cancellation.
+Use `--verified` to wait for the entire recording before playback.
 
 ```bash
 # Terminal 5: MOC / sink / decrypt
@@ -78,7 +73,7 @@ python3 demo/five_node.py node --run-dir "$BPSEC_RUN" --node 3 --port-base 34000
 # Terminal 2: relay / relay node
 python3 demo/five_node.py node --run-dir "$BPSEC_RUN" --node 2 --port-base 34000
 
-# Terminal 6: live video viewer (start before node 1)
+# Terminal 6: video viewer (start before node 1)
 python3 demo/five_node.py view --run-dir "$BPSEC_RUN"
 
 # Terminal 1: source / encrypt node
@@ -111,7 +106,7 @@ separate terminals:
 
 ```bash
 # Terminal 6: live playback; waits for node 5 and then plays the growing queue
-python3 demo/five_node.py view --run-dir "$BPSEC_RUN" --startup-timeout 0
+python3 demo/five_node.py view --run-dir "$BPSEC_RUN" --live
 ```
 
 ```bash
@@ -136,6 +131,16 @@ This command launches the same five node processes internally as a controller,
 verifies the transfer byte-for-byte, waits for custody to drain, and preserves
 logs and runtime state under the selected run directory. The manual five-terminal
 flow is intended when you want to observe each node in its own terminal window.
+
+## Fixes
+
+### Legacy C relay stalled during sustained bundle arrivals
+
+In the five-node video demo, node 5 could receive later segments while playback waited indefinitely for an earlier chunk. A relay still held that chunk in SQLite and its custody retry was due. The C storage function `BPLib_STOR_EgressForID()` returned early whenever the ingress work queue was busy. A continuous stream of arrivals could therefore postpone forwarding for the entire contact, even with an open link and unexpired bundles.
+
+The relay now polls storage independently of ingress activity. Each poll can select a bounded batch, enqueue bundles while the outgoing queue has space, or finish accounting for a consumed batch. It checks the stored count and batch together under the storage lock so pending work can finish even when the count reaches zero. [C storage implementation](bplib/bpa/stor/src/bplib_stor.c)
+
+The regression `Test_BPLib_STOR_UpdateCustodialBundles_Nominal` keeps ingress busy at the retry deadline and checks that the contact batch contains the expected bundles. The five-node WSL test with `moon-30s.mp4` delivered all 1,589 video chunks, matched all 15 segments byte for byte, and drained custody at every node. FFmpeg decoded all 900 frames through the live stream as gaps closed. [Storage regression](bplib/bpa/stor/unit-test/bplib_stor_tests.c) · [Five-node transfer test](demo/test_five_node.py)
 
 ## Start here
 

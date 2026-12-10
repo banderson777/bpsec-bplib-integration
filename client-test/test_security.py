@@ -62,7 +62,7 @@ class SecurityTests(unittest.TestCase):
         oversized = self.bundle(count=4097)
         with self.assertRaisesRegex(ValueError, "receipt limit"):
             store.accept(oversized, self.codec.encode(oversized))
-        self.assertFalse((self.root / "ground-000000.ts").exists())
+        self.assertFalse(list(self.root.glob("*/ground-000000.ts")))
 
     def test_new_keys_and_nonces_across_runs(self):
         """Check fresh random keys and nonces, plus stable reuse of a private key file."""
@@ -133,17 +133,29 @@ class SecurityTests(unittest.TestCase):
         ground_dir = self.root / "ground"
         store = GroundStore(ground_dir, self.codec)
         last = self.bundle(1)
+        output = ground_dir / last["session"].hex() / "ground-000000.ts"
         store.accept(last, self.codec.encode(last))
-        self.assertFalse((ground_dir / "ground-000000.ts").exists())
+        self.assertFalse(output.exists())
         # Simulate restart after an acknowledged part, then receive the missing part.
         store = GroundStore(ground_dir, Codec(self.key))
         first = self.bundle()
         store.accept(first, self.codec.encode(first))
         store.accept(last, self.codec.encode(last))
-        self.assertEqual((ground_dir / "ground-000000.ts").read_bytes(), b"part0part1")
+        self.assertEqual(output.read_bytes(), b"part0part1")
         with self.assertRaises(ValueError):
             changed = dict(first, payload=b"changed")
             store.accept(changed, self.codec.encode(changed))
+
+    def test_ground_publication_isolated_by_session(self):
+        """Preserve both recordings when two sessions publish the same segment number."""
+        store = GroundStore(self.root, self.codec)
+        first = self.bundle(count=1)
+        second = dict(first, session=b"t" * 16, payload=b"other recording")
+        for message in (first, second, first):
+            store.accept(message, self.codec.encode(message))
+        for message in (first, second):
+            output = self.root / message["session"].hex() / "ground-000000.ts"
+            self.assertEqual(output.read_bytes(), message["payload"])
 
     def test_storage_failure_prevents_ack_and_relay_recovery(self):
         """Require durable writes before accepting custody and reopen the successful spool."""
@@ -278,7 +290,9 @@ class SecurityTests(unittest.TestCase):
         self.assertFalse(errors)
         self.assertTrue(dropped)
         self.assertFalse(relay_store.pending)
-        self.assertEqual((self.root / "ground/ground-000000.ts").read_bytes(), source.read_bytes())
+        outputs = list((self.root / "ground").glob("*/ground-000000.ts"))
+        self.assertEqual(len(outputs), 1)
+        self.assertEqual(outputs[0].read_bytes(), source.read_bytes())
 
     def test_all_demo_entrypoints_roundtrip(self):
         """Run each public demo CLI and compare its output bytes with the input."""
@@ -288,7 +302,7 @@ class SecurityTests(unittest.TestCase):
         cases = [
             ("bpnode_video_demo.py", ["--input-video", str(source), "--output-video", str(self.root / "video.bin"), "--frame-bytes", "20"], self.root / "video.bin"),
             ("continuous_video_demo.py", ["--segment-dir", str(source_dir), "--output-dir", str(self.root / "continuous"), "--chunk-bytes", "20"], self.root / "continuous/ground-000000.ts"),
-            ("custody_video_demo.py", ["--segment-dir", str(source_dir), "--output-dir", str(self.root / "custody"), "--spool", str(self.root / "spool"), "--chunk-bytes", "20"], self.root / "custody/ground-000000.ts")]
+            ("custody_video_demo.py", ["--segment-dir", str(source_dir), "--output-dir", str(self.root / "custody"), "--spool", str(self.root / "spool"), "--chunk-bytes", "20"], None)]
         for script, args, output in cases:
             port1, port2 = self.port(), self.port()
             while port2 == port1: port2 = self.port()
@@ -296,6 +310,10 @@ class SecurityTests(unittest.TestCase):
                                    "--moon-port", str(port1), "--ground-port", str(port2)],
                                   capture_output=True, text=True, timeout=20)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            if output is None:
+                outputs = list((self.root / "custody").glob("*/ground-000000.ts"))
+                self.assertEqual(len(outputs), 1)
+                output = outputs[0]
             self.assertEqual(output.read_bytes(), source.read_bytes())
 
 

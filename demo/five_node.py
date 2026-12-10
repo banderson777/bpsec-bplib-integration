@@ -15,6 +15,7 @@ import json
 import math
 import os
 from pathlib import Path
+import secrets
 import shutil
 import struct
 import subprocess
@@ -23,8 +24,10 @@ import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
+import webbrowser
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_VIDEO = ROOT / 'moon-30s.mp4'
 
 
 def build(directory):
@@ -48,6 +51,12 @@ set(MISSION_GLOBAL_APPLIST bpnode bplib sch_lab)
 set(BPNODE_ENABLE_FIVE_NODE_DEMO ON)
 set(BPNODE_DEMO_SECURITY_LIBRARY "{security.as_posix()}")
 add_compile_definitions(BPLIB_STOR_INSERTBATCHSIZE=1)
+# Keep unsent bundles in SQLite. Large egress queues can exhaust the shared
+# bundle pool and prevent receipt of the custody signals that would drain it.
+add_compile_definitions(BPLIB_QM_TX_QUEUE_DEPTH=64)
+# Finish storage batches promptly so retry state is updated while a bulk run
+# is still in progress, rather than after the entire backlog is queued.
+add_compile_definitions(BPLIB_STOR_LOADBATCHSIZE=64)
 # BPLib's native build expects a bare qcbor target and a separate include path.
 # Resolve both from BSL's staged package so the mission uses the same library.
 if(IS_CFS_ARCH_BUILD)
@@ -115,7 +124,7 @@ def write_json_atomic(path, value):
     os.replace(temporary, path)
 
 
-def prepare(directory, build_dir, segments, chunk):
+def prepare(directory, build_dir, segments, chunk, *, durations=None):
     """Create a new finite recording with isolated nodes, keys, and queued ADUs."""
     files = sorted(segments.glob('segment-*.ts'))
     if not files: raise ValueError('no segment-*.ts input files')
@@ -127,13 +136,24 @@ def prepare(directory, build_dir, segments, chunk):
         data = path.read_bytes()
         pieces = [data[i:i + chunk] for i in range(0, len(data), chunk)] or [b'']
         if len(pieces) > 65536: raise ValueError('segment has too many parts')
-        manifest.append(dict(segment=segment, size=len(data), sha256=hashlib.sha256(data).hexdigest()))
+        entry = dict(segment=segment, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        if durations is not None:
+            entry['duration'] = durations[path]
+        manifest.append(entry)
         for part, piece in enumerate(pieces):
             record = b'BPD1' + session + struct.pack('!IIIII', segment, part, len(pieces), len(files), len(piece)) + piece
             (inputs / f'{sequence:08d}.adu').write_bytes(record); sequence += 1
     (inputs / f'{sequence:08d}.adu').write_bytes(b'BPE1' + session + struct.pack('!IIIII', len(files), 0, 0, len(files), 0))
     (directory / 'manifest.json').write_text(json.dumps(dict(session=session.hex(), segments=manifest, records=sequence + 1, build=str(build_dir)), indent=2))
     print(f'Prepared {len(files)} segments / {sequence + 1} records in {directory}')
+
+
+def prepare_video(directory, build_dir, video, chunk):
+    """Stage an MP4 as MPEG-TS segments and prepare a finite run."""
+    with tempfile.TemporaryDirectory(prefix='bpsec-video-') as staging:
+        segments = Path(staging)
+        durations = transcode_segments(video, segments, 2.0)
+        prepare(directory, build_dir, segments, chunk, durations=durations)
 
 
 def prepare_stream(directory, build_dir):
@@ -192,6 +212,12 @@ def stream_file_segments(source, temporary_directory, segment_duration):
     segment bytes are loaded into memory. A failed transcode raises
     subprocess.CalledProcessError, and an empty result raises ValueError.
     """
+    durations = transcode_segments(source, temporary_directory, segment_duration)
+    return [(path.read_bytes(), duration) for path, duration in durations.items()]
+
+
+def transcode_segments(source, temporary_directory, segment_duration):
+    """Write MPEG-TS segments and return their measured durations in order."""
     output_pattern = temporary_directory / 'segment-%06d.ts'
     segment_list = temporary_directory / 'segments.csv'
     subprocess.run([
@@ -200,7 +226,7 @@ def stream_file_segments(source, temporary_directory, segment_duration):
         '-f', 'segment', '-segment_time', str(segment_duration),
         '-segment_list', str(segment_list), '-segment_list_type', 'csv', str(output_pattern),
     ], check=True)
-    segments = []
+    segments = {}
     with segment_list.open(newline='') as stream:
         for row in csv.reader(stream):
             if len(row) != 3:
@@ -212,14 +238,14 @@ def stream_file_segments(source, temporary_directory, segment_duration):
             duration = float(row[2]) - float(row[1])
             if not math.isfinite(duration) or duration <= 0:
                 raise ValueError(f'invalid FFmpeg segment duration for {path}')
-            segments.append((path.read_bytes(), duration))
+            segments[path] = duration
     if not segments:
         raise ValueError(f'ffmpeg produced no video segments for {source}')
     return segments
 
 
 def watch_folder(directory, watch_directory, pattern, poll_interval, stable_seconds,
-                 segment_duration, chunk):
+                 segment_duration, chunk, *, ack_timeout=300):
     """Queue stable input files in modification-time order for one streaming run.
 
     Use one watcher per run. Intervals and segment duration are in seconds;
@@ -229,6 +255,8 @@ def watch_folder(directory, watch_directory, pattern, poll_interval, stable_seco
     """
     if poll_interval <= 0 or stable_seconds < 0 or segment_duration <= 0:
         raise ValueError('poll interval and segment duration must be positive; stable time cannot be negative')
+    if not math.isfinite(ack_timeout) or ack_timeout <= 0:
+        raise ValueError('acknowledgement timeout must be finite and positive')
     if not 1 <= chunk <= 4096:
         raise ValueError('chunk size must be 1..4096')
     if not watch_directory.is_dir():
@@ -277,9 +305,22 @@ def watch_folder(directory, watch_directory, pattern, poll_interval, stable_seco
             claimed.unlink()
             claimed.parent.rmdir()
 
+    def wait_for_file_ack(file_number):
+        """Wait a bounded time for source acceptance, preserving the queue on failure."""
+        deadline = time.monotonic() + ack_timeout
+        while acknowledged_file_number() < file_number:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(f'node 1 did not acknowledge file {file_number}; check node 1 and restart the watcher with the same run')
+            time.sleep(min(0.1, remaining))
+
     # Acceptance is saved before renaming. Finish a rename interrupted after
     # that checkpoint; do not try to infer which parts of an unaccepted file ran.
     for file_entry in manifest.get('files', []):
+        if file_entry.get('queued') and not file_entry.get('accepted_by_node1'):
+            wait_for_file_ack(file_entry['file_number'])
+            file_entry['accepted_by_node1'] = True
+            write_json_atomic(manifest_path, manifest)
         if file_entry.get('accepted_by_node1'):
             archive_claim(file_entry)
             processed.add(file_entry['identity'])
@@ -392,9 +433,9 @@ def watch_folder(directory, watch_directory, pattern, poll_interval, stable_seco
             manifest['records'] += 1
             queue_record(file_marker(session, file_number))
             manifest['records'] += 1
+            file_entry['queued'] = True
             write_json_atomic(manifest_path, manifest)
-        while acknowledged_file_number() < file_number:
-            time.sleep(0.1)
+        wait_for_file_ack(file_number)
         file_entry['accepted_by_node1'] = True
         write_json_atomic(manifest_path, manifest)
         archive_claim(file_entry)
@@ -416,7 +457,7 @@ def watch_folder(directory, watch_directory, pattern, poll_interval, stable_seco
                 time.sleep(poll_interval)
     except KeyboardInterrupt:
         if processing_file:
-            raise RuntimeError('watcher interrupted while processing a file; discard this run and prepare a fresh stream') from None
+            raise RuntimeError('watcher interrupted during file processing; restart with the same run to recover a fully queued file') from None
         segment_count = len(manifest['segments'])
         eof_record = b'BPE1' + session + struct.pack('!IIIII', segment_count, 0, 0, segment_count, 0)
         # Publish EOF as an ADU before telling node 1 the queue can stop at a gap.
@@ -455,7 +496,7 @@ def check_nodes(processes, log_directory):
                         text = ''
                     else:
                         raise
-        if 'Error initializing BPLib' in text:
+        if 'Error initializing BPLib' in text or 'Could not load file:/cf/bpnode.so' in text:
             raise RuntimeError(f'BPNode application initialization failed on node {number}; inspect {log}')
         ready = ready and f'DEMO node={number} recovered ' in text
     return ready
@@ -476,12 +517,17 @@ def verify(directory, timeout):
     Compare segment lengths and hashes, then check each archive against the
     bytewise concatenation of its segments. A timeout of zero checks immediately.
     """
-    manifest = json.loads((directory / 'manifest.json').read_text())
     output = directory / 'node5/output'
     deadline = time.monotonic() + timeout
     while not (output / 'complete').exists():
         if time.monotonic() >= deadline: raise RuntimeError('MOC completion timed out; inspect node logs and retained databases')
         time.sleep(0.2)
+    manifest = json.loads((directory / 'manifest.json').read_text())
+    verify_outputs(output, manifest)
+
+
+def verify_outputs(output, manifest):
+    """Check completed segment bytes and any per-video archives."""
     for entry in manifest['segments']:
         data = (output / f'ground-{entry["segment"]:06d}.ts').read_bytes()
         if len(data) != entry['size'] or hashlib.sha256(data).hexdigest() != entry['sha256']:
@@ -534,7 +580,106 @@ def live_playlist(output, entries, segment_duration, complete):
     return ('\n'.join(lines) + '\n').encode()
 
 
-def view(directory, player, segment_duration, startup_timeout):
+def wait_for_playback(manifest_path, output, startup_timeout):
+    """Wait for verified complete delivery."""
+    deadline = time.monotonic() + startup_timeout if startup_timeout else None
+    while True:
+        complete = (output / 'complete').is_file()
+        manifest = json.loads(manifest_path.read_text())
+        entries = manifest['segments']
+        if complete:
+            if not entries:
+                raise RuntimeError('node 5 completed without publishing a video segment')
+            verify_outputs(output, manifest)
+            return
+        if deadline is not None and time.monotonic() >= deadline:
+            published = sum((output / f'ground-{entry["segment"]:06d}.ts').is_file()
+                            for entry in entries)
+            raise TimeoutError(f'waiting for verified delivery timed out after {startup_timeout:g} seconds '
+                               f'({published}/{len(entries)} segments published in {output})')
+        time.sleep(0.1)
+
+
+def live_segments(manifest_path, output, stop, waiting):
+    """Yield published segments in order, keeping the stream open across gaps."""
+    index = 0
+    revision = None
+    while not stop.is_set():
+        complete = (output / 'complete').is_file()
+        stat = manifest_path.stat()
+        current = stat.st_ino, stat.st_mtime_ns, stat.st_size
+        if current != revision:
+            entries = json.loads(manifest_path.read_text())['segments']
+            revision = current
+        if index < len(entries):
+            segment = entries[index]['segment']
+            path = output / f'ground-{segment:06d}.ts'
+            if path.is_file():
+                waiting(None)
+                yield path
+                index += 1
+                continue
+        if complete:
+            if index != len(entries):
+                raise RuntimeError('node 5 marked the recording complete with missing segments')
+            return
+        waiting(index)
+        stop.wait(0.2)
+
+
+PLAYBACK_CONTROLS = b"""<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>BPNode playback controls</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font: 1rem system-ui, sans-serif; margin: 3rem auto; max-width: 32rem; padding: 0 1rem; }
+button { font: inherit; padding: .5rem .75rem; }
+</style>
+<h1>BPNode playback</h1>
+<p id="status" role="status">Connecting to node 5...</p>
+<button id="wait" disabled>Wait for more video</button>
+<button id="cancel">Cancel playback</button>
+<script>
+const statusText = document.getElementById('status');
+const wait = document.getElementById('wait');
+const cancel = document.getElementById('cancel');
+async function update() {
+  try {
+    const response = await fetch('status', {cache: 'no-store'});
+    const {segment, expired} = await response.json();
+    statusText.textContent = segment === null ? 'Feeding the video player.' :
+      `Waiting for segment ${segment + 1}.` +
+      (expired ? ' Keep waiting or cancel playback.' : '');
+    wait.disabled = !expired;
+  } catch {
+    statusText.textContent = 'Playback ended or the viewer closed.';
+    wait.disabled = cancel.disabled = true;
+    return;
+  }
+  setTimeout(update, 500);
+}
+wait.onclick = async () => {
+  wait.disabled = true;
+  await fetch('wait', {method: 'POST'});
+};
+cancel.onclick = async () => {
+  cancel.disabled = wait.disabled = true;
+  statusText.textContent = 'Playback cancelled.';
+  await fetch('cancel', {method: 'POST'});
+};
+update();
+</script></html>
+"""
+
+
+def open_playback_controls(url):
+    """Open the local controls in the desktop browser when available."""
+    if os.environ.get('WSL_INTEROP') and shutil.which('explorer.exe'):
+        subprocess.Popen(['explorer.exe', url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        webbrowser.open(url)
+
+
+def view(directory, player, segment_duration, startup_timeout, *, live=True, stall_timeout=30):
     """Serve node 5's published output on loopback while the player runs.
 
     startup_timeout is in seconds; zero waits without a deadline. The viewer
@@ -543,28 +688,30 @@ def view(directory, player, segment_duration, startup_timeout):
     manifest_path = directory / 'manifest.json'
     if not manifest_path.is_file():
         raise ValueError(f'run manifest not found: {manifest_path}')
-    if segment_duration <= 0 or startup_timeout < 0:
-        raise ValueError('segment duration must be positive and startup timeout cannot be negative')
+    if segment_duration <= 0 or startup_timeout < 0 or stall_timeout < 0:
+        raise ValueError('segment duration must be positive and timeouts cannot be negative')
     player_path = shutil.which(player)
     if not player_path:
         raise FileNotFoundError(f'{player} not found; install FFmpeg with ffplay available on PATH')
 
     output = directory / 'node5/output'
-    deadline = time.monotonic() + startup_timeout if startup_timeout else None
-    while True:
-        manifest = json.loads(manifest_path.read_text())
-        entries = manifest['segments']
-        first_segment = output / f'ground-{entries[0]["segment"]:06d}.ts' if entries else None
-        if first_segment and first_segment.is_file():
-            break
-        if (output / 'complete').is_file():
-            raise RuntimeError('node 5 completed without publishing a video segment')
-        if deadline is not None and time.monotonic() >= deadline:
-            raise TimeoutError(f'node 5 did not publish the first segment within {startup_timeout:g} seconds')
-        time.sleep(0.1)
+    if not live:
+        if not (output / 'complete').is_file():
+            print(f'Waiting for verified delivery from node 5 in {directory}', flush=True)
+        wait_for_playback(manifest_path, output, startup_timeout)
+    stop = threading.Event()
+    state = {'lock': threading.Lock(), 'gap': (0, time.monotonic()), 'error': None}
+    controls = f'/controls/{secrets.token_urlsafe(24)}/'
+
+    def waiting(index):
+        with state['lock']:
+            if state['gap'][0] != index:
+                state['gap'] = index, time.monotonic()
 
     class LivePlaylistHandler(SimpleHTTPRequestHandler):
         """Serve the live manifest and files from node 5's output directory."""
+
+        protocol_version = 'HTTP/1.1'
 
         def __init__(self, *args, **kwargs):
             """Keep the file server rooted in published output, not the run."""
@@ -572,18 +719,65 @@ def view(directory, player, segment_duration, startup_timeout):
 
         def do_GET(self):
             """Build a fresh playlist or serve the requested output file."""
-            if urlsplit(self.path).path != '/live.m3u8':
+            path = urlsplit(self.path).path
+            if live and path == controls:
+                self.send_bytes(PLAYBACK_CONTROLS, 'text/html; charset=utf-8')
+                return
+            if live and path == controls + 'status':
+                with state['lock']:
+                    gap, since = state['gap']
+                expired = gap is not None and stall_timeout > 0 and time.monotonic() - since >= stall_timeout
+                self.send_bytes(json.dumps(dict(segment=gap, expired=expired)).encode(), 'application/json')
+                return
+            if live and path == '/live.ts':
+                self.send_response(200)
+                self.send_header('Content-Type', 'video/mp2t')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Transfer-Encoding', 'chunked')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.close_connection = True
+                try:
+                    for segment in live_segments(manifest_path, output, stop, waiting):
+                        with segment.open('rb') as stream:
+                            while chunk := stream.read(64 * 1024):
+                                self.wfile.write(f'{len(chunk):x}\r\n'.encode() + chunk + b'\r\n')
+                    self.wfile.write(b'0\r\n\r\n')
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                except (OSError, ValueError, RuntimeError) as exc:
+                    state['error'] = exc
+                    stop.set()
+                return
+            if path != '/live.m3u8':
                 return super().do_GET()
             latest = json.loads(manifest_path.read_text())
             content = live_playlist(
                 output, latest['segments'], segment_duration, (output / 'complete').is_file()
             )
+            self.send_bytes(content, 'application/vnd.apple.mpegurl')
+
+        def send_bytes(self, content, content_type):
             self.send_response(200)
-            self.send_header('Content-Type', 'application/vnd.apple.mpegurl')
+            self.send_header('Content-Type', content_type)
             self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
             self.send_header('Content-Length', str(len(content)))
             self.end_headers()
             self.wfile.write(content)
+
+        def do_POST(self):
+            path = urlsplit(self.path).path
+            if not live or path not in (controls + 'wait', controls + 'cancel'):
+                self.send_error(404)
+                return
+            self.send_response(204)
+            self.end_headers()
+            if path == controls + 'cancel':
+                stop.set()
+            else:
+                with state['lock']:
+                    gap, _ = state['gap']
+                    state['gap'] = gap, time.monotonic()
 
         def log_message(self, format, *args):
             """Suppress routine polling logs; leave player output visible."""
@@ -594,16 +788,31 @@ def view(directory, player, segment_duration, startup_timeout):
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     process = None
     server_thread.start()
-    playlist_url = f'http://127.0.0.1:{server.server_port}/live.m3u8'
-    print(f'Live viewer: {playlist_url}', flush=True)
+    resource = 'live.ts' if live else 'live.m3u8'
+    url = f'http://127.0.0.1:{server.server_port}/{resource}'
+    print(f'{"Live" if live else "Verified recording"} viewer: {url}', flush=True)
     try:
+        options = ['-f', 'mpegts', '-probesize', '32768', '-analyzeduration', '1000000',
+                   '-sync', 'video', '-noframedrop'] if live else []
         process = subprocess.Popen([
-            player_path, '-autoexit', '-window_title', 'BPNode Node 5 Live Video', playlist_url
+            player_path, '-autoexit', '-window_title', 'BPNode Node 5 Video', *options, url
         ])
-        return_code = process.wait()
+        if live:
+            controls_url = f'http://127.0.0.1:{server.server_port}{controls}'
+            print(f'Playback controls: {controls_url}', flush=True)
+            try:
+                open_playback_controls(controls_url)
+            except OSError:
+                print('Open the playback controls link in a browser.', file=sys.stderr)
+            while process.poll() is None and not stop.wait(0.2):
+                pass
+        if state['error'] is not None:
+            raise RuntimeError('live video stream failed') from state['error']
+        return_code = process.poll() if stop.is_set() else process.wait()
         if return_code:
             raise RuntimeError(f'{player} exited with status {return_code}')
     finally:
+        stop.set()
         if process is not None and process.poll() is None:
             process.terminate()
             process.wait()
@@ -618,7 +827,10 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     builder = sub.add_parser('build'); builder.add_argument('--build-dir', type=Path, default=ROOT / 'demo/build')
     preparer = sub.add_parser('prepare'); preparer.add_argument('--build-dir', type=Path, default=ROOT / 'demo/build')
-    preparer.add_argument('--run-dir', type=Path, required=True); preparer.add_argument('--segment-dir', type=Path, required=True)
+    preparer.add_argument('--run-dir', type=Path, required=True)
+    source = preparer.add_mutually_exclusive_group()
+    source.add_argument('--segment-dir', type=Path, help='directory of pre-segmented MPEG-TS files')
+    source.add_argument('--video', type=Path, help='video to segment with FFmpeg (default: workspace moon-30s.mp4)')
     preparer.add_argument('--chunk-bytes', type=int, default=4096)
     stream_preparer = sub.add_parser('prepare-stream'); stream_preparer.add_argument('--build-dir', type=Path, default=ROOT / 'demo/build')
     stream_preparer.add_argument('--run-dir', type=Path, required=True)
@@ -629,6 +841,8 @@ def main():
     watcher.add_argument('--stable-seconds', type=float, default=2.0)
     watcher.add_argument('--segment-duration', type=float, default=2.0)
     watcher.add_argument('--chunk-bytes', type=int, default=4096)
+    watcher.add_argument('--ack-timeout', type=float, default=300,
+                         help='seconds to wait for node 1 to accept one queued file')
     runner = sub.add_parser('node'); runner.add_argument('--run-dir', type=Path, required=True)
     runner.add_argument('--node', type=int, choices=range(1, 6), required=True); runner.add_argument('--port-base', type=int, default=4600)
     checker = sub.add_parser('verify'); checker.add_argument('--run-dir', type=Path, required=True)
@@ -636,23 +850,45 @@ def main():
     viewer = sub.add_parser('view'); viewer.add_argument('--run-dir', type=Path, required=True)
     viewer.add_argument('--player', default='ffplay')
     viewer.add_argument('--segment-duration', type=float, default=2.0)
-    viewer.add_argument('--startup-timeout', type=float, default=300)
+    viewer.add_argument('--startup-timeout', type=float, default=0,
+                        help='seconds to wait in verified mode (default: wait indefinitely)')
+    playback = viewer.add_mutually_exclusive_group()
+    playback.add_argument('--live', dest='live', action='store_true', default=True,
+                          help='start as segments arrive (default)')
+    playback.add_argument('--verified', dest='live', action='store_false',
+                          help='wait for verified complete delivery before playing')
+    viewer.add_argument('--stall-timeout', type=float, default=30,
+                        help='seconds before offering to extend a live wait (zero disables the timer)')
     args = parser.parse_args()
     if hasattr(args, 'build_dir'): args.build_dir = args.build_dir.resolve()
     if hasattr(args, 'run_dir'): args.run_dir = args.run_dir.resolve()
     if hasattr(args, 'watch_dir'): args.watch_dir = args.watch_dir.resolve()
     if args.command == 'build': build(args.build_dir)
-    elif args.command == 'prepare': prepare(args.run_dir, args.build_dir, args.segment_dir, args.chunk_bytes)
+    elif args.command == 'prepare':
+        if args.segment_dir is not None:
+            prepare(args.run_dir, args.build_dir, args.segment_dir, args.chunk_bytes)
+        else:
+            video = args.video if args.video is not None else DEFAULT_VIDEO
+            if not video.is_file():
+                preparer.error(f'video not found: {video}; add the file or pass --video or --segment-dir')
+            prepare_video(args.run_dir, args.build_dir, video, args.chunk_bytes)
     elif args.command == 'prepare-stream': prepare_stream(args.run_dir, args.build_dir)
     elif args.command == 'watch': watch_folder(
         args.run_dir, args.watch_dir, args.pattern, args.poll_interval, args.stable_seconds,
-        args.segment_duration, args.chunk_bytes
+        args.segment_duration, args.chunk_bytes, ack_timeout=args.ack_timeout
     )
     elif args.command == 'verify': verify(args.run_dir, args.timeout)
-    elif args.command == 'view': view(args.run_dir, args.player, args.segment_duration, args.startup_timeout)
+    elif args.command == 'view':
+        view(args.run_dir, args.player, args.segment_duration, args.startup_timeout,
+             live=args.live, stall_timeout=args.stall_timeout)
     else:
         command, env = node_command(args.run_dir, args.node, args.port_base)
         os.chdir(args.run_dir / f'node{args.node}')
+        dependencies = subprocess.run(['ldd', 'cf/bpnode.so'], env=env, capture_output=True, text=True)
+        missing = [line.strip() for line in dependencies.stdout.splitlines() if '=> not found' in line]
+        if dependencies.returncode or missing:
+            detail = '\n'.join(missing) or dependencies.stderr.strip() or dependencies.stdout.strip()
+            raise SystemExit(f'BPNode dependencies unavailable. Rebuild and stage the lab before launching.\n{detail}')
         # Keep the advisory lock across exec; a second launcher must not open
         # the same SQLite database or cFS shared-memory resources.
         lock = os.open('node.lock', os.O_CREAT | os.O_RDWR, 0o600)

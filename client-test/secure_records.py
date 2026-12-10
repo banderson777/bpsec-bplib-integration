@@ -154,8 +154,7 @@ class GroundStore:
         """Persist authenticated custody bytes before the caller sends an ACK.
 
         message must be codec.decode(blob). Publish complete segments and retain
-        receipts for replay. Raise on conflicts/storage failure. Isolate output
-        directories because segment filenames are shared across sessions.
+        receipts for replay. Raise on conflicts or storage failure.
         """
         segment, part, count = validate_bundle(message)
         session = message["session"].hex()
@@ -192,4 +191,6 @@ class GroundStore:
                         raise ValueError("inconsistent segment")
                     yield record["payload"]
 
-            durable_write_parts(self.directory / f"ground-{segment:06d}.ts", payloads())
+            output = self.directory / session / f"ground-{segment:06d}.ts"
+            durable_write_parts(output, payloads())
+            sync_directory(self.directory)

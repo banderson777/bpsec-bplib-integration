@@ -4,17 +4,162 @@ import hashlib
 import json
 import struct
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
+from urllib.request import Request, urlopen
 
 from five_node import (
-    file_completion_record, file_marker, live_playlist, segment_records,
-    stream_file_segments, verify, watch_folder,
+    file_completion_record, file_marker, live_playlist, live_segments, segment_records,
+    stream_file_segments, verify, view, wait_for_playback, watch_folder,
 )
+
+
+class PlaybackReadiness(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.output = Path(temporary.name)
+        self.manifest = self.output / 'manifest.json'
+        self.manifest.write_text(json.dumps(dict(segments=[
+            dict(segment=i, size=1, sha256=hashlib.sha256(data).hexdigest())
+            for i, data in enumerate((b'a', b'b', b'c'))
+        ])))
+
+    def test_default_waits_through_out_of_order_delivery(self):
+        (self.output / 'ground-000000.ts').write_bytes(b'a')
+        (self.output / 'ground-000002.ts').write_bytes(b'c')
+
+        def finish_delivery(_):
+            (self.output / 'ground-000001.ts').write_bytes(b'b')
+            (self.output / 'complete').touch()
+
+        with patch('five_node.time.sleep', side_effect=finish_delivery) as sleep:
+            wait_for_playback(self.manifest, self.output, 0)
+        sleep.assert_called_once()
+
+    def test_verified_playback_rejects_corrupted_segment(self):
+        for i, data in enumerate((b'a', b'x', b'c')):
+            (self.output / f'ground-{i:06d}.ts').write_bytes(data)
+        (self.output / 'complete').touch()
+        with self.assertRaisesRegex(RuntimeError, 'segment 1 differs from source'):
+            wait_for_playback(self.manifest, self.output, 0)
+
+    def test_verified_timeout_reports_progress(self):
+        (self.output / 'ground-000000.ts').write_bytes(b'a')
+        with patch('five_node.time.monotonic', side_effect=(0, 2)):
+            with self.assertRaisesRegex(TimeoutError, '1/3 segments published'):
+                wait_for_playback(self.manifest, self.output, 1)
+
+    def test_live_stream_waits_at_gap_then_resumes_without_skipping(self):
+        (self.output / 'ground-000000.ts').write_bytes(b'a')
+        (self.output / 'ground-000002.ts').write_bytes(b'c')
+        stop = threading.Event()
+        reported = []
+
+        def waiting(index):
+            reported.append(index)
+            if index == 1:
+                (self.output / 'ground-000001.ts').write_bytes(b'b')
+                (self.output / 'complete').touch()
+
+        with patch.object(stop, 'wait') as wait:
+            payload = b''.join(path.read_bytes() for path in
+                               live_segments(self.manifest, self.output, stop, waiting))
+        self.assertEqual(payload, b'abc')
+        self.assertEqual(reported, [None, 1, None, None])
+        wait.assert_called_once()
+
+    def test_cancel_stops_waiting_without_removing_received_data(self):
+        stop = threading.Event()
+        later = self.output / 'ground-000002.ts'
+        later.write_bytes(b'c')
+
+        def cancel(index):
+            self.assertEqual(index, 0)
+            stop.set()
+
+        self.assertEqual(list(live_segments(self.manifest, self.output, stop, cancel)), [])
+        self.assertEqual(later.read_bytes(), b'c')
+
+    def test_live_stream_sees_segments_added_after_start(self):
+        self.manifest.write_text('{"segments":[]}')
+        stop = threading.Event()
+        segment = self.output / 'ground-000000.ts'
+
+        def publish(_):
+            replacement = self.manifest.with_suffix('.tmp')
+            replacement.write_text('{"segments":[{"segment":0}]}')
+            segment.write_bytes(b'a')
+            replacement.replace(self.manifest)
+            (self.output / 'complete').touch()
+
+        with patch.object(stop, 'wait', side_effect=publish):
+            self.assertEqual(list(live_segments(self.manifest, self.output, stop, lambda _: None)), [segment])
+
+    def test_live_stream_rejects_completion_marker_with_gap(self):
+        (self.output / 'complete').touch()
+        with self.assertRaisesRegex(RuntimeError, 'complete with missing segments'):
+            list(live_segments(self.manifest, self.output, threading.Event(), lambda _: None))
+
+    def test_browser_can_extend_a_wait_and_cancel_live_playback(self):
+        from unittest.mock import Mock
+
+        process = Mock()
+        process.poll.return_value = None
+        output = self.output / 'node5/output'
+        output.mkdir(parents=True)
+
+        def exercise_controls(url):
+            with urlopen(url, timeout=2) as page:
+                self.assertIn(b'Wait for more video', page.read())
+            with urlopen(url + 'status', timeout=2) as response:
+                self.assertEqual(json.load(response)['segment'], 0)
+            with urlopen(Request(url + 'wait', method='POST'), timeout=2) as response:
+                self.assertEqual(response.status, 204)
+            with urlopen(Request(url + 'cancel', method='POST'), timeout=2) as response:
+                self.assertEqual(response.status, 204)
+
+        with patch('five_node.shutil.which', return_value='ffplay'), \
+             patch('five_node.subprocess.Popen', return_value=process), \
+             patch('five_node.open_playback_controls', side_effect=exercise_controls):
+            view(self.output, 'ffplay', 2.0, 0)
+        process.terminate.assert_called_once()
+        self.assertFalse((output / 'complete').exists())
 
 
 class StreamingRecords(unittest.TestCase):
     """Check the byte layout shared by the watcher and BPNode receiver."""
+
+    def test_pending_ack_times_out_and_resumes_without_requeue(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            inputs = root / 'node1/input'
+            inputs.mkdir(parents=True)
+            incoming = root / 'incoming'
+            claim = incoming / '.bpsec-claim-test/clip.mp4'
+            claim.parent.mkdir(parents=True)
+            claim.write_bytes(b'original')
+            ack = inputs / 'file-ack'
+            ack.write_bytes(bytes(4))
+            queued = inputs / '00000000.adu'
+            queued.write_bytes(b'already queued')
+            (root / 'manifest.json').write_text(json.dumps(dict(
+                streaming=True, records=1, segments=[], session=bytes(16).hex(),
+                files=[dict(file_number=1, queued=True, accepted_by_node1=False,
+                            claim='.bpsec-claim-test/clip.mp4', archive='clip.mp4.sent',
+                            identity='clip')],
+            )))
+            args = (root, incoming, '*.mp4', 1, 0, 1, 100)
+            with patch('five_node.time.monotonic', side_effect=(0, 2)):
+                with self.assertRaisesRegex(RuntimeError, 'did not acknowledge file 1'):
+                    watch_folder(*args, ack_timeout=1)
+            self.assertTrue(claim.exists())
+            ack.write_bytes((1).to_bytes(4, 'big'))
+            with patch('five_node.time.sleep', side_effect=KeyboardInterrupt):
+                watch_folder(*args)
+            self.assertEqual(queued.read_bytes(), b'already queued')
+            self.assertEqual((incoming / 'clip.mp4.sent').read_bytes(), b'original')
 
     def test_replacement_survives_ack_and_recovery(self):
         """Replace a claimed input during ACK and replay its accepted checkpoint."""

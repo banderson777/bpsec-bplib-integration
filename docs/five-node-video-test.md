@@ -45,7 +45,13 @@ All subsequent commands are Bash commands, including in Windows Terminal.
 Keep source, builds, runtime databases, and receipts in the Linux filesystem
 (e.g. under your WSL home directory). Windows-mounted source directories can make
 cFS builds considerably slower. Do not copy and reuse another checkout's CMake
-caches. Set these variables independently in every terminal:
+caches. A Windows file copy can also omit Linux shared-library symlinks. If
+startup reports missing BSL libraries, prefer a fresh build under WSL. If the
+versioned libraries from the original build are intact, restore their runtime
+links from the workspace root in WSL with
+`/sbin/ldconfig -n BSL/build/default/src BSL/testroot/usr/lib/x86_64-linux-gnu`.
+This repairs links only in the named directories. Set these variables
+independently in every terminal:
 
 ```sh
 export BPSEC_WORKSPACE="$HOME/source/bpsec-bplib-integration"
@@ -90,20 +96,17 @@ lab configuration, not a remote/cloud deployment tool.
 
 ## Prepare a video
 
-Install FFmpeg to create a short synthetic clip (or supply existing MPEG-TS
-files named `segment-*.ts`). Run this once in the build terminal:
+Install FFmpeg and place `moon-30s.mp4` in the checkout root. The video is a
+local file. Run this once in the build terminal with a new run directory:
 
 ```sh
-mkdir -p "$HOME/bpsec-video-segments"
-ffmpeg -hide_banner -y -f lavfi -i testsrc2=size=320x240:rate=10 \
-  -t 12 -an -c:v mpeg2video -g 10 -f segment -segment_time 2 \
-  "$HOME/bpsec-video-segments/segment-%06d.ts"
 python3 demo/five_node.py prepare --build-dir "$BPSEC_BUILD" \
-  --run-dir "$BPSEC_RUN" --segment-dir "$HOME/bpsec-video-segments"
+  --run-dir "$BPSEC_RUN"
 ```
 
-Use an empty segment directory when generating a new clip so old files cannot
-be included. The controller orders filenames, splits files into 4096-byte pieces,
+Use `--video /path/to/clip.mp4` to choose another video or `--segment-dir`
+to supply a directory containing existing `segment-*.ts` files. The
+controller orders segment filenames, splits files into 4096-byte pieces,
 adds a recording identifier and sequence metadata, and records SHA-256 hashes in
 `manifest.json`. The final record declares the exact segment count. No video
 codec runs inside cFS: it transfers opaque file bytes.
@@ -149,7 +152,7 @@ flowchart LR
 
 ## Live playback at node 5
 
-Install FFmpeg with `ffplay` available on `PATH` and use a WSLg-enabled WSL
+Install FFmpeg with `ffplay` available on `PATH`. Use a WSLg-enabled WSL
 session (or another Linux display). Start nodes 5, 4, 3, and 2 first. In a sixth
 terminal, run this before starting node 1:
 
@@ -157,11 +160,29 @@ terminal, run this before starting node 1:
 python3 demo/five_node.py view --run-dir "$BPSEC_RUN"
 ```
 
-The viewer waits for node 5's first fully authenticated, atomically published
-segment, then plays the growing output through a local HLS playlist. Playback
-advances at completed-segment boundaries (2 seconds with the generated clip).
-The player closes when node 5 publishes `output/complete`. For source segments
-longer than 2 seconds, pass their maximum duration with `--segment-duration`.
+Live playback is the default. The viewer reads published segments in order and
+keeps the player connected across gaps. After 30 seconds waiting for a segment,
+the browser controls offer **Wait for more video**. If the browser does not
+open automatically, use the **Playback controls** link printed in the terminal.
+**Cancel playback** closes the
+viewer and the underlying transfer continues. Set the timer with
+`--stall-timeout SECONDS`. Use `--verified` to check the entire recording
+against the manifest before playback, with `--startup-timeout` if desired.
+
+The native demo's video bundles have a seven-day lifetime. Set
+`BPNODE_DEMO_BUNDLE_LIFETIME_MS` consistently on all five nodes if the mission
+contact schedule needs a different retention window. This applies to newly
+created bundles in a rebuilt demo. The player timer has no effect on bundle
+expiration or custody.
+
+The five-node build caps each in-memory egress queue and each storage load
+batch at 64 bundles. Additional bundles remain in SQLite until memory queues
+can accept them, leaving room in the shared pool to process custody signals.
+The demo waits 30 seconds for custody before retrying a bundle on an open
+contact.
+If the source worker queue fills, the demo leaves the next ADU on disk and tries
+again at a later scheduler tick. This lets the scheduler continue waking the
+workers that drain the queue and service TCPCL contacts.
 
 ## Watch a folder
 
@@ -188,7 +209,7 @@ values. Start nodes 5, 4, 3, and 2, then start the viewer before node 1. A zero
 startup timeout makes the viewer wait indefinitely for the first received file:
 
 ```sh
-python3 demo/five_node.py view --run-dir "$BPSEC_RUN" --startup-timeout 0
+python3 demo/five_node.py view --run-dir "$BPSEC_RUN" --live
 ```
 
 Start node 1, then start the folder watcher in its own terminal. The default
@@ -213,8 +234,11 @@ original input for a fresh run. Leave it running to monitor for
 more files. To finish the session, wait until it is idle between files and press
 Ctrl+C in the watcher terminal; it queues the final record and closes the stream.
 Let node 5 publish `output/complete` and the viewer exit before stopping the nodes.
-If interrupted during a file's transcode/queue, discard that run and prepare a
-fresh stream run; unacknowledged input files remain unrenamed.
+The watcher waits up to `--ack-timeout` seconds (300 by default) for node 1.
+If the file was fully queued before timeout or interruption, restart the watcher
+with the same run directory to finish the acknowledgment without requeuing it.
+If interrupted before the queue checkpoint, preserve the private claim and
+prepare a fresh stream run using that input.
 
 Each input file gets a protected end-of-video record after its segments. Node 5
 uses it to assemble an atomically published replay copy at
@@ -268,6 +292,14 @@ waits for every node's pending custody count to reach zero, stops its child
 processes, and retains logs/databases in a new test directory. It needs
 permission to bind local sockets. Its synthetic `.ts` inputs test transport,
 not playback.
+
+Add `--stress` and allow a longer timeout (for example, `--timeout 520`) to
+exercise about 1,600 chunks across 15 segments. Use `--segment-dir` instead
+to verify a real segmented recording. The playback readiness tests in
+`demo/test_five_node_stream.py` cover delayed and out-of-order delivery,
+corruption, startup timeout, resumption, and cancellation. The manually
+triggered CI stress option runs 32, 128, 512, and 1,604 data bundles and
+checks delivered bytes and custody drain at each load.
 
 ## Persistence and security boundaries
 

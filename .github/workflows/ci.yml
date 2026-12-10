@@ -3,6 +3,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      five_node_stress:
+        description: Run the full five-node delivery stress case
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -22,6 +27,18 @@ jobs:
         env:
           BPSEC_BSL_TESTS: "ON"
         run: bash scripts/bootstrap.sh --native-test
+      - name: Run five-node bundle-count reliability regressions
+        if: ${{ inputs.five_node_stress }}
+        run: |
+          mkdir -p build/runs
+          failed=0
+          for bundles in 32 128 512 1604; do
+            run=$(mktemp -d "$PWD/build/runs/load-${bundles}.XXXXXX")
+            timeout=$((120 + bundles / 4))
+            .venv/bin/python demo/test_five_node.py --build-dir "$PWD/build/native" \
+              --run-dir "$run" --port-base 34100 --bundles "$bundles" --timeout "$timeout" || failed=1
+          done
+          exit "$failed"
       - name: Measure integration C and demo Python line and branch coverage
         run: |
           mkdir -p build/validation

@@ -10,7 +10,7 @@ static BPLib_Status_t receive_status;
 BPLib_Status_t BPLib_CLA_GetContactRunState(uint32_t id, BPLib_CLA_ContactRunState_t *state)
 { (void)id; *state = BPLIB_CLA_STARTED; return BPLIB_SUCCESS; }
 /** Check the TCP-specific receive timeout and return the fixture transport result. */
-BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *buf, size_t capacity, size_t *size, uint32_t timeout)
+BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *cla, void *buf, size_t capacity, size_t *size, uint32_t timeout)
 {
     (void)cla; (void)buf; (void)capacity;
     assert(timeout == BPNODE_TCPCLA_IO_TIMEOUT_MSEC);

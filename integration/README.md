@@ -58,6 +58,9 @@ the stream.
 BPNode uses `BPNODE_TCPCLA_IO_TIMEOUT_MSEC` (default 1000 ms) for TCP frame/ACK
 I/O, independently of its short queue-poll timeout. Missions can override this
 finite budget for their scheduling and link latency; TCP work may span wakeups.
+The ingress task checks socket readiness before waiting on a frame. An idle
+socket leaves the shared dispatcher available for outbound bundles and custody
+signals.
 
 For TCP contacts, configure either an outbound or inbound address:
 

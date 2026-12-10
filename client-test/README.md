@@ -118,8 +118,10 @@ the demo key. This is not the BPSec wire format or a security-transparent relay.
 
 Old `.cbor` files use an incompatible, unauthenticated format and are rejected;
 use the new spool directory without deleting the old artifacts. Ground keeps
-durable per-session chunk receipts in `OUTPUT/.custody/`, acknowledges only
-after persistence, and publishes segments only after every part is present.
+durable per-session chunk receipts in `OUTPUT/.custody/` and acknowledges only
+after persistence. Once every part is present, it publishes the segment as
+`OUTPUT/<session-id>/ground-000000.ts` (for segment zero), using the hexadecimal
+session ID as the directory name.
 Duplicate packets are idempotent; unacknowledged relay records are retried.
 Receipts are retained for recovery and deduplication; archive them with the
 recording after the corresponding relay spool has drained. `--output-dir`
