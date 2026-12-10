@@ -36,9 +36,9 @@ For ongoing development on a newer main, use its recorded submodule pins.
 
 ```bash
 set -e
-git checkout --detach 8c1c832393c99019404639c2379c1a355c264417
+git checkout --detach 352175343b802fefa8aec829feb8996fdaa2671b
 git submodule update --init --recursive
-test "$(git -C cfs-bundle/osal rev-parse HEAD)" = 0f99fdf42bc845a00a0f8576e5ab20eb769435fd
+test "$(git -C cfs-bundle/osal rev-parse HEAD)" = 4558fd324200e3494e8afb032345859e220f1a44
 bash scripts/bootstrap.sh --check
 BPSEC_BSL_TESTS=ON bash scripts/bootstrap.sh --native-test
 ```
@@ -60,6 +60,28 @@ Twenty rounds launch five native nodes each. All 100 startups must initialize
 all 12 BPNode child tasks. Use a new run directory if repeating the startup
 test. To return to development afterward, run `git switch main` followed
 by `git submodule update --init --recursive`.
+
+### December 10 upstream merge and acceptance results
+
+Integration revision `35217534` promotes the following tested dependency pins.
+The cFS merge takes NASA's component revisions for the other updated submodules
+and pins the forked cFE and OSAL merges so the native BPNode build retains
+its local changes.
+
+| Dependency | Integration branch | NASA dev revision merged | Public fork revision |
+| --- | --- | --- | --- |
+| OSAL | `native-task-publication` | `0649c747` | [4558fd32](https://github.com/banderson777/osal/commit/4558fd32) |
+| cFE | `native-upstream-sync` | `a80ef819` | [724fc6aa](https://github.com/banderson777/cFE/commit/724fc6aa) |
+| cFS | `native-upstream-sync` | `91e7833` | [64df8fe6](https://github.com/banderson777/cFS/commit/64df8fe6) |
+
+The OSAL pin includes the earlier task-ID publication fix, `0f99fdf4`.
+A fresh recursive clone passed all 16 BSL and 44 C integration targets.
+Before promotion, Ubuntu CI passed the OSAL shared-task regression and
+registered all 12 workers in each of 100 native BPNode startups. Ten of
+the 20 rounds deliberately delayed task-ID publication. The ten-node run
+delivered 3,836 of 3,840 bundles during the 120-second offer window and
+all 3,840 after drain, with zero outstanding custody on all ten nodes.
+[Pre-promotion build and test evidence](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48568381975).
 
 ## Run the ten-node custody acceptance test
 
