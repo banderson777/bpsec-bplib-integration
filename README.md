@@ -15,6 +15,52 @@ Clone with `--recurse-submodules`, then run `bash scripts/bootstrap.sh --native-
 The [publication guide](docs/publishing.md) explains how all component changes are
 saved to GitHub and how complete-source release archives include their dependencies.
 
+### Verify a fresh clone and the OSAL startup fix
+
+Use an x86-64 Ubuntu 24.04 terminal (native Linux or WSL2). Keep the
+checkout in the Linux filesystem at a path without spaces. Start in a
+directory where the clone destination does not already exist.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git build-essential cmake ninja-build pkg-config rsync \
+  libssl-dev libjansson-dev libsqlite3-dev python3 python3-venv unzip ruby valgrind gcovr
+mkdir -p ~/src
+cd ~/src
+git clone --recurse-submodules https://github.com/banderson777/bpsec-bplib-integration.git bpsec-clean
+cd bpsec-clean
+```
+
+To reproduce the verified source revision, run the following in the clone.
+For ongoing development on a newer main, use its recorded submodule pins.
+
+```bash
+set -e
+git checkout --detach 8c1c832393c99019404639c2379c1a355c264417
+git submodule update --init --recursive
+test "$(git -C cfs-bundle/osal rev-parse HEAD)" = 0f99fdf42bc845a00a0f8576e5ab20eb769435fd
+bash scripts/bootstrap.sh --check
+BPSEC_BSL_TESTS=ON bash scripts/bootstrap.sh --native-test
+```
+
+Then exercise the OSAL task-publication regression and repeated native
+BPNode startup from the same checkout:
+
+```bash
+cmake -S cfs-bundle/osal -B build/osal-tests -G Ninja \
+  -DENABLE_UNIT_TESTS=ON -DOSAL_SYSTEM_BSPTYPE=generic-linux \
+  -DOSAL_CONFIG_DEBUG_PERMISSIVE_MODE=TRUE
+cmake --build build/osal-tests --target coverage-shared-task-testrunner -j4
+ctest --test-dir build/osal-tests -R '^coverage-shared-task$' --no-tests=error --output-on-failure
+python3 demo/test_child_startup.py --build-dir build/native \
+  --run-dir build/child-startup --rounds 20
+```
+
+Twenty rounds launch five native nodes each. All 100 startups must initialize
+all 12 BPNode child tasks. Use a new run directory if repeating the startup
+test. To return to development afterward, run `git switch main` followed
+by `git submodule update --init --recursive`.
+
 ## Run the ten-node custody acceptance test
 
 Four lunar sources send 3,840 data bundles to four Mission Operations Centers. The Linux
