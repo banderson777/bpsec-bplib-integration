@@ -73,7 +73,36 @@ def transform(lib, protect, data):
     return None if status else output.raw[:size.value]
 
 
-def exercise(root, work, lib, combined, outgoing, transit=False):
+def rust_transform(rust_cli, work, aes, hmac, protect, data):
+    """Run the Rust wire CLI with private ephemeral keys and require complete output."""
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        stage = Path(tmp)
+        mode = ('seal-combined' if protect else 'open-combined') if hmac else ('protect' if protect else 'unprotect')
+        command = [rust_cli, mode, stage / 'aes']
+        (stage / 'aes').write_bytes(aes)
+        if hmac:
+            (stage / 'hmac').write_bytes(hmac)
+            command.append(stage / 'hmac')
+        (stage / 'input').write_bytes(data)
+        result = subprocess.run([*command, stage / 'input', stage / 'output'], capture_output=True)
+        if result.returncode == 1 and not (stage / 'output').exists():
+            return None
+        result.check_returncode()
+        return (stage / 'output').read_bytes()
+
+
+def clear_blocks(data):
+    """Verify any restored local payload CRC and compare application-visible content."""
+    blocks = application_blocks(data)
+    payload = blocks[-1]
+    if payload[3]:
+        if payload[-1] != block_crc(payload, payload[3]):
+            raise AssertionError('Invalid local plaintext CRC')
+        blocks[-1] = [*payload[:3], 0, payload[4]]
+    return blocks
+
+
+def exercise(root, work, lib, combined, outgoing, transit=False, rust_cli=None):
     """Check one protected exchange with a routing control and record the station log."""
     work.mkdir(mode=0o700)
     aes, hmac = os.urandom(32), os.urandom(64)
@@ -84,9 +113,20 @@ def exercise(root, work, lib, combined, outgoing, transit=False):
     primary = primary_crc([7, 4, 0, [2, [50, 1]], [2, [10, 1]], [2, [10, 0]], [stamp, 1], 600000])
     payload = [1, 1, 0, 0, os.urandom(40)]
     plain = wire([primary, payload])
-    protected = transform(lib, True, plain)
+    def endpoint(protect, data):
+        """Use the same keys and input encoding for either independent endpoint."""
+        if rust_cli is None:
+            return transform(lib, protect, data)
+        return rust_transform(rust_cli, work, aes, hmac if combined else None, protect, data)
+
+    protected = endpoint(True, plain)
     if not protected:
         raise RuntimeError('BSL could not protect test bundle')
+    if rust_cli:
+        from_rust = transform(lib, False, protected)
+        from_c = endpoint(False, transform(lib, True, plain))
+        if not from_rust or not from_c or any(clear_blocks(b) != [primary, payload] for b in (from_rust, from_c)):
+            raise AssertionError('Direct Rust/C endpoint exchange failed')
     binary = root / 'build/module/hdtn_one_process/hdtn-one-process'
     with (work / 'console.log').open('wb') as log, closing(socket.socket(
             socket.AF_INET, socket.SOCK_DGRAM)) as sock:
@@ -125,9 +165,9 @@ def exercise(root, work, lib, combined, outgoing, transit=False):
                 (work / 'egress.cbor').write_bytes(response)
             (work / 'plain.cbor').write_bytes(plain)
             if transit:
-                opened = transform(lib, False, response) if response else None
+                opened = endpoint(False, response) if response else None
                 if (not opened or application_blocks(response) != application_blocks(protected)
-                        or application_blocks(opened) != [primary, payload]):
+                        or clear_blocks(opened) != [primary, payload]):
                     raise AssertionError('Transit changed protected wire or endpoint failed to open it')
                 outcome = 'forwarded intact; BSL opened at destination'
             elif outgoing:
@@ -143,8 +183,8 @@ def exercise(root, work, lib, combined, outgoing, transit=False):
                 expected = {b[1] for b in blocks[1:] if b[0] in (1, 11)}
                 if targets != expected or combined != any(b[0] == 11 for b in blocks[1:]):
                     raise AssertionError('HDTN target coverage differs from the requested profile')
-                opened = transform(lib, False, response)
-                if opened and application_blocks(opened) != [primary, payload]:
+                opened = endpoint(False, response)
+                if opened and clear_blocks(opened) != [primary, payload]:
                     raise AssertionError('HDTN-to-BSL plaintext mismatch')
                 outcome = 'accepted' if opened else 'BSL rejected HDTN wire'
             elif response:
@@ -159,7 +199,7 @@ def exercise(root, work, lib, combined, outgoing, transit=False):
                     raise AssertionError('HDTN egress was not the original clear bundle')
                 second_header = primary.copy()
                 second_header[6] = [stamp, 2]
-                damaged = cbor2.loads(transform(lib, True, wire([primary_crc(second_header), payload])))
+                damaged = cbor2.loads(endpoint(True, wire([primary_crc(second_header), payload])))
                 damaged[-1][4] = bytes([damaged[-1][4][0] ^ 1]) + damaged[-1][4][1:]
                 if exchange(wire(damaged)) is not None:
                     raise AssertionError('HDTN forwarded damaged ciphertext')
@@ -186,12 +226,13 @@ def exercise(root, work, lib, combined, outgoing, transit=False):
                     else 'unable to decrypt the target block number 1')
         if required not in diagnostics:
             raise AssertionError(f'Missing HDTN rejection evidence: {required}')
-    return outcome
+    return outcome.replace('BSL', 'Rust') if rust_cli else outcome
 
 
 def main():
     """Run both security directions and profiles in fresh, isolated working directories."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--rust-cli', type=Path, help='Also cross-check C and drive HDTN with the Rust lab_bpsec executable')
     parser.add_argument('--run-dir', type=Path, help='New evidence directory (default: unique temporary directory)')
     for arg in ('hdtn-root', 'library'):
         parser.add_argument('--' + arg, type=Path, required=True)
@@ -207,14 +248,15 @@ def main():
     lib.BPLib_BSL_SecurityTransform.argtypes = [ctypes.c_bool, ctypes.c_void_p, ctypes.c_size_t,
                                                 ctypes.c_void_p, ctypes.c_size_t,
                                                 ctypes.POINTER(ctypes.c_size_t)]
+    rust_cli = args.rust_cli.resolve() if args.rust_cli else None
     results = {}
     for combined in (False, True):
         for outgoing in (False, True):
             case = ('bib-bcb' if combined else 'bcb') + ('-from-hdtn' if outgoing else '-to-hdtn')
-            results[case] = exercise(args.hdtn_root.resolve(), run / case, lib, combined, outgoing)
+            results[case] = exercise(args.hdtn_root.resolve(), run / case, lib, combined, outgoing, rust_cli=rust_cli)
             print(case, results[case], flush=True)
         case = ('bib-bcb' if combined else 'bcb') + '-transit'
-        results[case] = exercise(args.hdtn_root.resolve(), run / case, lib, combined, False, True)
+        results[case] = exercise(args.hdtn_root.resolve(), run / case, lib, combined, False, True, rust_cli)
         print(case, results[case], flush=True)
     (run / 'results.json').write_text(json.dumps(results, indent=2))
     expected = {
@@ -225,6 +267,8 @@ def main():
         'bcb-transit': 'forwarded intact; BSL opened at destination',
         'bib-bcb-transit': 'forwarded intact; BSL opened at destination',
     }
+    if rust_cli:
+        expected = {case: result.replace('BSL', 'Rust') for case, result in expected.items()}
     if results != expected:
         raise AssertionError(f'Interoperability changed from the pinned baseline: {results}')
 

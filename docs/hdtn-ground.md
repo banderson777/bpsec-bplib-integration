@@ -47,3 +47,15 @@ For a lunar route requiring end-to-end BIB and BCB protection, use HDTN as a tra
 ### Validation record
 
 On December 10, 2026, the Linux checkout at `f0444c4` passed all 38 integration CTests under Ubuntu WSL2 with the pinned HDTN build enabled. The HDTN test exercised the six combinations in the results table. In separate native cFS runs, the five-node scenario delivered three segments byte for byte and all five nodes released accepted custody. The BPNode restart probe verified clean Software Bus teardown, rejection of the old key and successful operation with the rotated key. These results cover the C endpoint profiles and mission fixtures described above.
+
+### Rust endpoint comparison
+
+Build the Rust peer with `cargo build --locked --example lab_bpsec` in the Rust checkout. From the integration checkout run the same HDTN matrix with Rust as the endpoint:
+
+```sh
+.venv/bin/python demo/test_hdtn_ground.py --hdtn-root "$HDTN_SOURCE_ROOT" \
+  --library build/native/integration/libbplib_bsl_security.so \
+  --rust-cli ../bpsec-bplib-rust/target/debug/examples/lab_bpsec
+```
+
+Each case also exchanges protected bundles directly between Rust and C in both directions. The driver validates any local plaintext CRC before comparing content. The Rust run reproduced the six C outcomes in the table above, including the missing forwarded payload CRC. C and Rust both kept their security-source policy enabled.

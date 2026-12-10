@@ -29,3 +29,5 @@ python3 demo/test_upstream_ipn_routing.py \
 ```
 
 The test creates fresh flight directories and databases, runs the builds sequentially, and retains each console log and database under the run directory. It starts contact 2, injects three independently identifiable CRC-32C bundles and reads the stored destination after each admission. It then opens contact 0 and checks the creation timestamp, sequence, destination and payload on UDP egress. The final database assertion distinguishes the upstream stranded row from the fork's complete drain. If an updated upstream revision fixes decoding, this pinned comparison will flag the changed behavior at admission.
+
+The optional `--rust-cli /path/to/target/debug/examples/lab_bpsec` argument seals the three fixtures with Rust's combined BIB/BCB profile before admission and opens each forwarded bundle with Rust. The test uses IPN source and report-to EIDs supported by that profile. The original NASA and fork TX builds reproduced the same routing keys and delivery counts shown above with the protected payloads.
