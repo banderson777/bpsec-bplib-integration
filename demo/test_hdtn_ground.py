@@ -26,16 +26,25 @@ def application_blocks(data):
     return [primary] + [b for b in canonical if b[0] != 6]
 
 
-def configure(root, work, combined, outgoing, aes, hmac):
-    """Derive a loopback contact and exact-EID security rules from NASA's UDP example."""
+def configure_route(root, work, station):
+    """Write the loopback UDP route and contact plan shared by the HDTN tests."""
     configs = root / 'config_files'
     layout = json.loads((configs / 'hdtn' /
                          'hdtn_ingress1udp_port4556_egress1udp_port4558flowid2_0.8Mbps.json').read_text())
-    station = 10 if outgoing else 40
     layout.update(myNodeId=station, userInterfaceOn=False)
     layout['inductsConfig']['inductVector'][0]['numRxCircularBufferElements'] = 32
     layout['outductsConfig']['outductVector'][0].update(nextHopNodeId=50, remoteHostname='127.0.0.1')
     layout['storageConfig']['totalStorageCapacityBytes'] = 16000000
+    plan = {'contacts': [dict(contact=1, source=station, dest=50, startTime=0,
+                              endTime=600, rateBitsPerSec=10000000, owlt=1)]}
+    for name, value in [('hdtn', layout), ('plan', plan)]:
+        (work / (name + '.json')).write_text(json.dumps(value, indent=2))
+
+
+def configure(root, work, combined, outgoing, aes, hmac):
+    """Configure the route and exact-EID security rules for the endpoint matrix."""
+    configure_route(root, work, 10 if outgoing else 40)
+    configs = root / 'config_files'
     suffix = 'con_plus_int' if combined else 'con'
     template = configs / 'bpsec' / f'ipn2.1_{suffix}.json'
     policy = json.loads(template.read_text())
@@ -56,10 +65,7 @@ def configure(root, work, combined, outgoing, aes, hmac):
         event_set['securityOperationEvents'] = [
             {'eventId': event, 'actions': ['failBundleForwarding']}
             for event in ('sopCorruptedAtAcceptor', 'sopMisconfiguredAtAcceptor')]
-    plan = {'contacts': [dict(contact=1, source=station, dest=50, startTime=0,
-                              endTime=600, rateBitsPerSec=10000000, owlt=1)]}
-    for name, value in [('hdtn', layout), ('policy', policy), ('plan', plan)]:
-        (work / (name + '.json')).write_text(json.dumps(value, indent=2))
+    (work / 'policy.json').write_text(json.dumps(policy, indent=2))
 
 
 def transform(lib, protect, data):

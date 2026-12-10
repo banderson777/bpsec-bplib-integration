@@ -329,6 +329,18 @@ if (NOT WIN32)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../demo/test_hdtn_ground.py"
           --hdtn-root "${HDTN_SOURCE_ROOT}" --library "$<TARGET_FILE:bplib_bsl_security>")
       set_tests_properties(hdtn_ground_interop PROPERTIES RUN_SERIAL TRUE TIMEOUT 360 LABELS interoperability)
+      # The native custody test also needs the installed five-node cFS mission.
+      get_filename_component(_native_lab_dir "${CFS_BUILD}" DIRECTORY)
+      set(HDTN_CUSTODY_BUILD "" CACHE PATH "Installed five-node mission build for the HDTN custody regression")
+      if (HDTN_CUSTODY_BUILD)
+        set(_native_lab_dir "${HDTN_CUSTODY_BUILD}")
+      endif()
+      if (HDTN_CUSTODY_BUILD OR EXISTS "${_native_lab_dir}/mission/bpnode_platform_cfg.h")
+        add_test(NAME hdtn_native_six_block_custody
+          COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../demo/test_hdtn_custody.py"
+            --hdtn-root "${HDTN_SOURCE_ROOT}" --build-dir "${_native_lab_dir}")
+        set_tests_properties(hdtn_native_six_block_custody PROPERTIES RUN_SERIAL TRUE TIMEOUT 600 LABELS interoperability)
+      endif()
     endif()
     add_test(NAME endpoint_security_regression
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../demo/test_security.py" "$<TARGET_FILE:bplib_bsl_security>")

@@ -261,14 +261,14 @@ def mixed_security(lab):
             log.read_text(errors='replace').count('security rejected bundle at node=5')}
 
 
-def relay_handshake(sender, receiver):
+def relay_handshake(sender, receiver, sender_eid=b'ipn:40.0', receiver_eid=b'ipn:50.0'):
     """Forward the lab's unextended TCPCLv4 contact and session headers in protocol order."""
     for src, dst in ((sender, receiver), (receiver, sender)):
         contact = read_exact(src, 6)
         if contact != b'dtn!\x04\0':
             raise ValueError('unexpected TCPCL contact header')
         dst.sendall(contact)
-    for src, dst, eid in ((sender, receiver, b'ipn:40.0'), (receiver, sender, b'ipn:50.0')):
+    for src, dst, eid in ((sender, receiver, sender_eid), (receiver, sender, receiver_eid)):
         header = read_exact(src, 21)
         if header[0] != 7 or int.from_bytes(header[-2:], 'big') != len(eid):
             raise ValueError('unexpected TCPCL session header')

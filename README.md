@@ -8,6 +8,10 @@ transfer, custody drain, link/relay recovery, endpoint restart, security rejecti
 storage-failure, and IV-restart checks pass on native Linux. The separate Python simulations
 use their own authenticated record format and shared keys.
 
+The [HDTN interoperability runbook](docs/hdtn-ground.md) covers endpoint policy
+compatibility and the five-node regression for protected custody bundles with six
+extension blocks. It includes the build commands and custody-drain criteria.
+
 For a component-by-component summary and complete diffs, see [Changes to NASA code](THIRD_PARTY.md#changes-to-nasa-code).
 
 ## Download and run

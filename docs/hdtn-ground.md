@@ -34,7 +34,61 @@ The combined-profile mismatch is in the grouping of security targets. The C endp
 
 In the reverse direction, the HDTN ground station emits security source `ipn:10.1`. The C integration requires `ipn:10.0` for this traffic and one target per BCB. The test checks the source and target coverage on the wire before calling the C acceptor. This qualifies the configured endpoint profiles, rather than every capability of either library. [HDTN security source](https://github.com/nasa/HDTN/blob/f92cec5cad507cb69a3a05188334ba29ffdbbf5e/module/ingress/src/receive.cpp#L454) · [C acceptor policy](../integration/bplib_bsl_security.c)
 
-For a lunar route requiring end-to-end BIB and BCB protection, use HDTN as a transit station with BSL acceptance at mission operations. The regression compares the primary, payload and security blocks across transit, allowing HDTN to add a Previous Node block. A passing regression means each pinned result was reproduced, including the expected rejections. The test does not exercise custody, TCPCL, nonzero IPN allocators or load.
+For a lunar route requiring end-to-end BIB and BCB protection, use HDTN as a transit station with BSL acceptance at mission operations. The regression compares the primary, payload and security blocks across transit, allowing HDTN to add a Previous Node block. A passing regression means each pinned result was reproduced, including the expected rejections. The endpoint matrix covers UDP. The native custody regression below also exercises TCPCL on both sides of its test adapter. Both fixtures use allocator zero and a small fixed workload.
+
+## Five-node protected custody through HDTN
+
+Run this test on the same idle Linux host as the endpoint matrix. Build the five-node
+cFS mission with the updated BPLib headers so BPNode, BPLib and their callers agree
+on the bundle layout. Starting from the native build in the quickstart:
+
+```sh
+cmake -S integration -B build/native/integration \
+  -DCFS_BUILD="$PWD/build/native/cfs" -DHDTN_CUSTODY_BUILD="$PWD/build/native" \
+  -DHDTN_SOURCE_ROOT="$HDTN_SOURCE_ROOT" -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
+cmake --build build/native/integration -j4
+ctest --test-dir build/native/integration -R '^hdtn_native_six_block_custody$' --no-tests=error -V
+```
+
+For a named evidence directory, run the [driver](../demo/test_hdtn_custody.py) with
+`--build-dir build/native --hdtn-root "$HDTN_SOURCE_ROOT" --run-dir PATH` using
+the quickstart Python environment. Choose a new directory. It contains the HDTN
+console, five BPNode logs, and `result.json`. The run directories also contain
+ephemeral endpoint keys and should stay private.
+
+The topology is five native C BPNode processes. On the node 2 to node 3 TCPCL
+session, a test adapter sends each protected data transfer through a separate
+HDTN UDP station at `ipn:60.0`. HDTN has a contact plan and no BPSec keys. The
+adapter carries the hop-local CTEB across the UDP hop separately because the two
+stacks assign different meanings to type 13. It restores the CTEB with an unused
+block number and a fresh CRC. Custody signals return on the native TCPCL session.
+The adapter verifies the primary and protected blocks against the input and checks
+the HDTN Previous Node EID. Every protected transfer entering node 3 must have
+Previous Node, Bundle Age, BIB, two BCBs, CTEB, and a separate payload.
+
+Node 3 refuses two storage writes; node 2 must retain the data bundle throughout.
+After restoring inserts, the test requires byte-for-byte delivery, one publication,
+one application receipt, zero custody rows at all five nodes, and no restart of
+the refused contact. The five-slot build rejected both the data and EOF at C
+ingress with `-137`. The six-slot build passed these checks with the same
+1,024-byte data fixture. The fast decoder regression also checks rejection at
+the first unsupported extension slot. New storage rows recover from BPv7 wire
+data. The legacy reader also recognizes same-ABI raw headers written with five
+slots and restores their original payload header at its new offset.
+
+## Configuration choices for this profile
+
+| Need | Configuration or implementation consequence |
+| --- | --- |
+| Carry combined protection through a ground station | Give HDTN the UDP induct/outduct and contact plan for the destination and omit the BPSec acceptor policy on that transit instance. The tested route leaves decryption and integrity verification to the C destination. Keep endpoint keys there. |
+| Have HDTN decrypt a C confidentiality-only bundle | Match the acceptor rule to security source `ipn:10.0`, bundle source `ipn:10.1`, and destination `ipn:50.1` for this fixture. Target payload type 1 and match AES-256-GCM, key and scope 7. Preserve the failure actions. This passed decryption and rejection of damaged ciphertext. Forwarding the resulting plaintext still requires the HDTN payload-CRC fix. The `securityBlockCrc` parameter applies to the security block itself. |
+| Have C accept HDTN-originated protection | The pinned HDTN sets its outgoing security source to service 1 in code. The C bridge checks service 0 in code. Changing an HDTN policy match or its custody service ID cannot change that on-wire identity. A future C per-peer allowlist could authorize an exact service-1 EID for the intended key while keeping current defaults. The combined profile would still require compatible target grouping. |
+| Require confidentiality of both payload and BIB and integrity at HDTN | Keep the required targets. The pinned HDTN compares the complete configured target mask with each individual BCB. A target-list edit cannot make that check enforce aggregate coverage across the two BCBs. Supporting this at the endpoint requires implementation work. |
+| Obtain native custody across the HDTN hop | The pinned HDTN codec decodes block 13 as its priority extension. The `enforceBundlePriority` option controls forwarding behavior after decoding. Turning it off does not enable CCSDS custody. A C source channel can omit the CTEB via `CustodyTransferBlkConfig.IncludeBlock` for traffic that does not require custody; the five-node custody fixture explicitly enables it. Native custody at HDTN requires compatible CTEB and custody-signal processing. |
+
+See the pinned [HDTN service IDs](https://github.com/nasa/HDTN/blob/f92cec5cad507cb69a3a05188334ba29ffdbbf5e/module/ingress/src/receive.cpp#L454),
+[block type assignments](https://github.com/nasa/HDTN/blob/f92cec5cad507cb69a3a05188334ba29ffdbbf5e/common/bpcodec/include/codec/bpv7.h#L92)
+and [C endpoint checks](../integration/bplib_bsl_security.c).
 
 ## RFC checks and reasons for the C changes
 
@@ -47,6 +101,14 @@ For a lunar route requiring end-to-end BIB and BCB protection, use HDTN as a tra
 ### Validation record
 
 On December 10, 2026, the Linux checkout at `f0444c4` passed all 38 integration CTests under Ubuntu WSL2 with the pinned HDTN build enabled. The HDTN test exercised the six combinations in the results table. In separate native cFS runs, the five-node scenario delivered three segments byte for byte and all five nodes released accepted custody. The BPNode restart probe verified clean Software Bus teardown, rejection of the old key and successful operation with the rotated key. These results cover the C endpoint profiles and mission fixtures described above.
+
+The December 10 six-slot rerun on Ubuntu WSL2 passed all 46 configured CTests,
+including the endpoint matrix and native six-block custody test. Node 3 refused
+two writes, the refused contact restarted zero times, and each of the five final
+custody counts was zero. The input and published segment both had SHA-256
+`785b0751fc2c53dc14a4ce3d800e69ef9ce1009eb327ccf458afe09c242c26c9`.
+The decoder-boundary and SQLite recovery tests also passed with AddressSanitizer,
+leak detection and UndefinedBehaviorSanitizer enabled.
 
 ### Rust endpoint comparison
 

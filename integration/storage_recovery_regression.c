@@ -176,6 +176,36 @@ static void recovery(const char *path)
     assert(bundle->blocks.PrimaryBlock.MonoTime.Time==222 && bundle->blocks.PrimaryBlock.MonoTime.BootEra==7);
     assert(bundle->Meta.IngressID==UINT32_MAX && !bundle->Meta.LocalBundle);
     BPLib_MEM_BundleFree(&instance.pool,bundle); idle();
+
+    /* A raw metadata row created before the receive limit increased has a
+     * different payload offset and byte count. Exercise that original ABI. */
+    struct {
+        BPLib_PrimaryBlock_t primary;
+        BPLib_ExtensionBlock_t extensions[5];
+        BPLib_CanBlockHeader_t payload;
+        BPLib_ARP_AdminRecord_t *admin;
+    } old = {0};
+    old.primary = legacy.PrimaryBlock;
+    old.extensions[4].Header.BlockType = BPLib_BlockType_Age;
+    old.payload.BlockNum = 1;
+    assert(sqlite3_prepare_v2(instance.BundleStorage.db,
+        "UPDATE bundle_blobs SET blob_data=? WHERE id=(SELECT MIN(id) FROM bundle_blobs)", -1, &insert, NULL)==SQLITE_OK);
+    assert(sqlite3_bind_blob(insert,1,&old,sizeof(old),SQLITE_STATIC)==SQLITE_OK);
+    assert(sqlite3_step(insert)==SQLITE_DONE);
+    sqlite3_finalize(insert);
+    /* A valid header with a mismatched stored byte count still fails closed. */
+    assert(BPLib_SQL_LoadBundle(&instance,1,&bundle)==BPLIB_STOR_SQL_LOAD_ERR && bundle==NULL);
+    idle();
+    assert(sqlite3_prepare_v2(instance.BundleStorage.db,"UPDATE bundle_data SET bundle_bytes=?", -1, &insert, NULL)==SQLITE_OK);
+    assert(sqlite3_bind_int64(insert,1,sizeof(old)+sizeof(wire))==SQLITE_OK);
+    assert(sqlite3_step(insert)==SQLITE_DONE);
+    sqlite3_finalize(insert);
+    assert(BPLib_SQL_LoadBundle(&instance,1,&bundle)==BPLIB_SUCCESS && bundle);
+    assert(bundle->Meta.TotalBytes==sizeof(BPLib_BBlocks_t)+sizeof(wire));
+    assert(bundle->blocks.PrimaryBlock.BundleId==123 && bundle->blocks.PayloadHeader.BlockNum==1);
+    assert(bundle->blocks.ExtBlocks[4].Header.BlockType==BPLib_BlockType_Age);
+    assert(bundle->blocks.ExtBlocks[5].Header.BlockType==0 && bundle->blocks.AdminRecordPayload==NULL);
+    BPLib_MEM_BundleFree(&instance.pool,bundle); idle();
 }
 /** Verify that a locally built ADU is stored as a complete wire bundle and restored correctly. */
 static void constructed(void)
