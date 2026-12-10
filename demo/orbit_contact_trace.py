@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 import zipfile
 
+from lunar_load_metrics import native_record
+
 NS = 10**9
 TRACE = re.compile(r'^BPTRACE (\d+) (\w+) ((?:\w+=[\w.-]+ ?)+)$')
 
@@ -21,7 +23,7 @@ def events(run):
         count = 0
         with (run / f'node{node}.log').open(errors='replace') as f:
             for line in f:
-                match = TRACE.fullmatch(line.strip())
+                match = TRACE.fullmatch(native_record(line, 'BPTRACE '))
                 if match:
                     fields = dict(item.split('=', 1) for item in match[3].split())
                     merged.append((int(match[1]), node, match[2], fields))

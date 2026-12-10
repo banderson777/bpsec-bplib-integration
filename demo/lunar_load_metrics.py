@@ -11,6 +11,16 @@ NS = 1_000_000_000
 EVENT = re.compile(r'^BPLOAD (admit|deliver|rx) (\d+) (\d+) (\d+) (\d+) (\d+)$')
 
 
+def native_record(line, marker):
+    """Extract a native probe after any partial cFS console write on the same line.
+
+    Probe writers append their own newline in one write. Keep the complete
+    suffix for the caller's anchored parser; malformed fields still fail.
+    """
+    offset = line.find(marker)
+    return line[offset:].rstrip() if offset >= 0 else ''
+
+
 def distribution(values):
     """Return nearest-rank percentiles and maximum, retaining null for a missing observation."""
     data = sorted(values)
@@ -30,7 +40,7 @@ def read_events(run):
                     start = re.fullmatch(r'DEMO node=\d+ contact=(\d+) started', line.rstrip())
                     if start:
                         starts[node, int(start[1])] += 1
-                match = EVENT.fullmatch(line.rstrip())
+                match = EVENT.fullmatch(native_record(line, 'BPLOAD '))
                 if not match:
                     continue
                 stage = match[1]

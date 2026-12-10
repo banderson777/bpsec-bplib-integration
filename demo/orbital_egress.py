@@ -4,6 +4,7 @@ from collections import defaultdict, deque
 import csv
 import json
 
+from lunar_load_metrics import native_record
 from orbit_contact_trace import TRACE, percentiles
 
 
@@ -38,7 +39,7 @@ def read_events(log, prefix='orb_'):
         for line in stream:
             if ' ' + prefix not in line:
                 continue
-            match = TRACE.fullmatch(line.strip())
+            match = TRACE.fullmatch(native_record(line, 'BPTRACE '))
             if not match:
                 raise ValueError(f'malformed orbital event: {line[:180]}')
             fields = dict(field.split('=') for field in match[3].split())
@@ -153,6 +154,7 @@ def summarize_egress(run, per_source):
     received = set()
     with (run / 'node6.log').open(errors='replace') as stream:
         for line in stream:
+            line = native_record(line, 'BPLOAD ')
             if line.startswith('BPLOAD rx '):
                 source, created, seq = map(int, line.split()[2:5])
                 if source in (10, 11, 12):

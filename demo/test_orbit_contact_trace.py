@@ -28,8 +28,8 @@ class OrbitalTraceTest(unittest.TestCase):
             (run/'samples.jsonl').write_text(json.dumps({'ns':5*NS}))
             (run/'node5.log').write_text(
                 'BPTRACE 1100000000 accept id=33 src=10 created=0 seq=4\n'
-                'BPTRACE 1500000000 close local=50000 peer=3001 reason=explicit_close\n'
-                'BPTRACE 3000000000 close local=50001 peer=3005 reason=pending_queue_full\n'
+                'EVS partial console writeBPTRACE 1500000000 close local=50000 peer=3001 reason=explicit_close\n'
+                'EVS PoBPTRACE 3000000000 close local=50001 peer=3005 reason=pending_queue_full\n'
                 'BPTRACE 3100000000 db_wait op=store ns=25000 rc=0\n')
             (run/'node6.log').write_text(
                 'BPTRACE 2900000000 accept id=33 src=10 created=0 seq=4\n'

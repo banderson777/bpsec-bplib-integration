@@ -158,6 +158,7 @@ def audit_custody_releases(run):
     Count duplicate matches independently. The live-drain condition also
     requires every MOC's file/receipt inventory, payload hashes and source route.
     """
+    from lunar_load_metrics import native_record
     from orbit_contact_trace import TRACE
     report = {}
     for node in range(1, 11):
@@ -166,9 +167,10 @@ def audit_custody_releases(run):
         traced = False
         with (run / f'node{node}.log').open(errors='replace') as log:
             for line in log:
-                if not line.startswith('BPTRACE '):
+                record = native_record(line, 'BPTRACE ')
+                if not record:
                     continue
-                trace = TRACE.fullmatch(line.rstrip())
+                trace = TRACE.fullmatch(record)
                 if not trace:
                     raise ValueError(f'incomplete trace record at node {node}')
                 traced = True
