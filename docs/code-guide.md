@@ -434,3 +434,7 @@ See [quick start](quickstart.md) and [publishing](publishing.md).
 - `demo/bsl_reference_peer.py` constructs and verifies the fixed test profiles with Python cryptographic primitives and CBOR. See the [endpoint tests](../demo/test_security.py).
 - `integration/bsl_boundary_test.c` exercises native metadata ownership, partial failures, shutdown and key rotation using test-only link wrappers.
 - `scripts/verify-rhel9-bsl.sh` qualifies a native build under the operator's RHEL 9 FIPS and SELinux deployment policy.
+
+### Upstream interoperability
+
+- `demo/test_upstream_ipn_routing.py` compares destination decoding, SQLite route keys and live UDP egress across two native BPNode installations. See the [IPN routing regression](upstream-ipn-routing.md).
