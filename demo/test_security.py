@@ -40,7 +40,7 @@ class EndpointSecurity(unittest.TestCase):
         self.key = os.urandom(32)
         self.assertEqual(self.lib.BPLib_BSL_SecurityInit(self.key), 0)
         self.addCleanup(self.lib.BPLib_BSL_SecurityClose)
-        self.plain = wire([[7, 4, 0, [2, [50, 1]], [2, [10, 1]], [2, [10, 0]], [1000, 1], 3600000], [1, 1, 0, 0, b'authenticated video chunk']])
+        self.plain = wire([peer.primary_crc([7, 4, 0, [2, [50, 1]], [2, [10, 1]], [2, [10, 0]], [1000, 1], 3600000]), [1, 1, 0, 0, b'authenticated video chunk']])
 
     def transform(self, protect, data, success=True, capacity=17000):
         """Run the bridge and assert either encoded output or a fail-closed buffer."""
@@ -77,7 +77,8 @@ class EndpointSecurity(unittest.TestCase):
             self.assertEqual(cbor2.loads(self.transform(False, wire(incoming))), plain)
             for sample in (incoming, produced):
                 sample[0] = list(sample[0])
-                sample[0][-1] += 1
+                sample[0][7] += 1
+                sample[0] = peer.primary_crc(sample[0])
                 self.transform(False, wire(sample), success=False)
                 with self.assertRaises(InvalidTag):
                     peer.accept(sample, key, integrity)
@@ -113,9 +114,11 @@ class EndpointSecurity(unittest.TestCase):
             self.assertEqual(self.lib.BPLib_BSL_SecurityInitLunar(self.key, integrity_key, source), 0)
             blocks = cbor2.loads(self.plain)
             blocks[0][4][1][0] = source
+            blocks[0] = peer.primary_crc(blocks[0])
             plain = wire(blocks)
             encrypted.append((plain, self.transform(True, plain)))
             blocks[0][4][1][0] = 14
+            blocks[0] = peer.primary_crc(blocks[0])
             self.transform(True, wire(blocks), success=False)
             self.lib.BPLib_BSL_SecurityClose()
         self.assertEqual(self.lib.BPLib_BSL_SecurityInitLunar(self.key, integrity_key, 0), 0)
@@ -123,6 +126,7 @@ class EndpointSecurity(unittest.TestCase):
             self.assertEqual(cbor2.loads(self.transform(False, protected)), cbor2.loads(plain))
             substituted = cbor2.loads(protected)
             substituted[0][4][1][0] = 13 if substituted[0][4][1][0] == 10 else 10
+            substituted[0] = peer.primary_crc(substituted[0])
             self.transform(False, wire(substituted), success=False)
         self.lib.BPLib_BSL_SecurityClose()
         self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, integrity_key), 0)
@@ -141,10 +145,12 @@ class EndpointSecurity(unittest.TestCase):
             blocks = cbor2.loads(self.plain)
             blocks[0][3][1][0] = 49 + pair
             blocks[0][4][1][0] = 9 + pair
+            blocks[0] = peer.primary_crc(blocks[0])
             plain = wire(blocks)
             protected[pair] = self.transform(True, plain)
             self.assertEqual(cbor2.loads(self.transform(False, protected[pair])), blocks)
             blocks[0][3][1][0] = 50 + pair % 4
+            blocks[0] = peer.primary_crc(blocks[0])
             self.transform(True, wire(blocks), success=False)
             self.lib.BPLib_BSL_SecurityClose()
         for pair in range(1, 5):
@@ -226,6 +232,37 @@ class EndpointSecurity(unittest.TestCase):
         decoder = cbor2.CBORDecoder(io.BytesIO(block[4]))
         return [decoder.decode() for _ in range(6)]
 
+    def test_required_crcs(self):
+        """Both endpoint profiles require a valid primary CRC and a CRC-free ciphertext."""
+        for integrity in (None, os.urandom(64)):
+            self.lib.BPLib_BSL_SecurityClose()
+            self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, integrity), 0)
+            # An otherwise authentic GCM tag cannot replace the primary CRC.
+            header, payload = cbor2.loads(self.plain)
+            header.pop()
+            header[2] = 0
+            nonces = [os.urandom(12) for _ in range(2 if integrity else 1)]
+            missing = peer.protect(header, payload, self.key, integrity, nonces)
+            self.transform(False, wire(missing), False)
+            for kind in (1, 2):
+                blocks = cbor2.loads(self.plain)
+                blocks[0] = peer.primary_crc(blocks[0], kind)
+                protected = self.transform(True, wire(blocks))
+                self.assertEqual(self.transform(False, protected), wire(blocks))
+                for protect, data in ((True, wire(blocks)), (False, protected)):
+                    bad = cbor2.loads(data)
+                    bad[0][-1] = bytes([bad[0][-1][0] ^ 1]) + bad[0][-1][1:]
+                    self.transform(protect, wire(bad), False)
+                    bad[0].pop()
+                    bad[0][2] = 0
+                    self.transform(protect, wire(bad), False)
+                sealed = cbor2.loads(protected)
+                payload = sealed[-1]
+                payload[3] = kind
+                payload.append(b'')
+                payload[-1] = peer.block_crc(payload, kind)
+                self.transform(False, wire(sealed), False)
+
     def test_invalid_payload_structure(self):
         """Reject a second payload-type block on both sides of the bridge."""
         for protect, data in [(True, self.plain), (False, self.transform(True, self.plain))]:
@@ -260,6 +297,7 @@ class EndpointSecurity(unittest.TestCase):
         blocks[-1][4] = bytes([blocks[-1][4][0] ^ 1]) + blocks[-1][4][1:]
         self.transform(False, wire(blocks), False)
         blocks = cbor2.loads(protected); blocks[0][6][1] += 1
+        blocks[0] = peer.primary_crc(blocks[0])
         self.transform(False, wire(blocks), False)
         self.lib.BPLib_BSL_SecurityClose()
         self.assertEqual(self.lib.BPLib_BSL_SecurityInit(os.urandom(32)), 0)
@@ -268,6 +306,7 @@ class EndpointSecurity(unittest.TestCase):
     def test_wrong_endpoints_and_repeated_protection(self):
         """Reject non-policy destinations and refuse to add a second BCB."""
         blocks = cbor2.loads(self.plain); blocks[0][3] = [2, [40, 1]]
+        blocks[0] = peer.primary_crc(blocks[0])
         self.transform(True, wire(blocks), False)
         protected = self.transform(True, self.plain)
         self.transform(True, protected, False)

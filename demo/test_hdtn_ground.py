@@ -12,7 +12,7 @@ import time
 import tempfile
 
 import cbor2
-from bsl_reference_peer import fields
+from bsl_reference_peer import block_crc, fields, primary_crc
 
 
 def wire(blocks):
@@ -81,7 +81,7 @@ def exercise(root, work, lib, combined, outgoing, transit=False):
     if lib.BPLib_BSL_SecurityInitWithIntegrity(aes, hmac if combined else None):
         raise RuntimeError('BSL initialization failed')
     stamp = time.time_ns() // 1000000 - 946684800000
-    primary = [7, 4, 0, [2, [50, 1]], [2, [10, 1]], [2, [10, 0]], [stamp, 1], 600000]
+    primary = primary_crc([7, 4, 0, [2, [50, 1]], [2, [10, 1]], [2, [10, 0]], [stamp, 1], 600000])
     payload = [1, 1, 0, 0, os.urandom(40)]
     plain = wire([primary, payload])
     protected = transform(lib, True, plain)
@@ -110,9 +110,9 @@ def exercise(root, work, lib, combined, outgoing, transit=False):
         try:
             control_header = primary.copy()
             control_header[4] = [2, [99, 1]]
-            control = wire([control_header, payload])
             for attempt in range(30):
                 control_header[6] = [stamp, 100 + attempt]
+                control_header = primary_crc(control_header)
                 control = wire([control_header, payload])
                 response = exchange(control)
                 if response and cbor2.loads(response)[0] == control_header:
@@ -148,15 +148,23 @@ def exercise(root, work, lib, combined, outgoing, transit=False):
                     raise AssertionError('HDTN-to-BSL plaintext mismatch')
                 outcome = 'accepted' if opened else 'BSL rejected HDTN wire'
             elif response:
-                if application_blocks(response) != [primary, payload]:
+                forwarded = application_blocks(response)
+                if len(forwarded) != 2 or forwarded[0] != primary:
+                    raise AssertionError('HDTN changed the primary header or retained security blocks')
+                clear = forwarded[1]
+                crc_kind = clear[3]
+                if crc_kind and (len(clear) != 6 or clear[-1] != block_crc(clear, crc_kind)):
+                    raise AssertionError('Invalid restored payload CRC')
+                if clear[:3] != payload[:3] or clear[4] != payload[4]:
                     raise AssertionError('HDTN egress was not the original clear bundle')
                 second_header = primary.copy()
                 second_header[6] = [stamp, 2]
-                damaged = cbor2.loads(transform(lib, True, wire([second_header, payload])))
+                damaged = cbor2.loads(transform(lib, True, wire([primary_crc(second_header), payload])))
                 damaged[-1][4] = bytes([damaged[-1][4][0] ^ 1]) + damaged[-1][4][1:]
                 if exchange(wire(damaged)) is not None:
                     raise AssertionError('HDTN forwarded damaged ciphertext')
-                outcome = 'accepted; damaged ciphertext dropped'
+                outcome = ('accepted; damaged ciphertext dropped; forwarded payload CRC ' +
+                           ('present' if crc_kind else 'missing'))
             else:
                 outcome = 'HDTN dropped BSL wire'
             response = exchange(control)
@@ -210,7 +218,7 @@ def main():
         print(case, results[case], flush=True)
     (run / 'results.json').write_text(json.dumps(results, indent=2))
     expected = {
-        'bcb-to-hdtn': 'accepted; damaged ciphertext dropped',
+        'bcb-to-hdtn': 'accepted; damaged ciphertext dropped; forwarded payload CRC missing',
         'bib-bcb-to-hdtn': 'HDTN dropped BSL wire',
         'bcb-from-hdtn': 'BSL rejected HDTN wire',
         'bib-bcb-from-hdtn': 'BSL rejected HDTN wire',

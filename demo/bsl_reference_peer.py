@@ -1,7 +1,7 @@
 """Independent RFC 9173 wire peer for the two supported C endpoint profiles.
 
 Only test keys belong here. The caller supplies a separate 96-bit IV per
-BCB. The peer implements scope 7 for the lab's CRC-free primary and payload.
+BCB. The peer implements scope 7 for the checksummed primary and CRC-free encrypted payload.
 It uses cbor2, HMAC and AESGCM directly and never calls the C bundle library.
 """
 import hmac
@@ -9,6 +9,26 @@ import io
 
 import cbor2
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+def block_crc(block, kind):
+    """Compute a BPv7 CRC over deterministic CBOR with zeroed CRC value bytes."""
+    width, polynomial = {1: (16, 0x8408), 2: (32, 0x82f63b78)}[kind]
+    mask = (1 << width) - 1
+    value = mask
+    for octet in cbor2.dumps([*block[:-1], bytes(width // 8)]):
+        value ^= octet
+        for _ in range(8):
+            value = (value >> 1) ^ (polynomial if value & 1 else 0)
+    return (value ^ mask).to_bytes(width // 8, 'big')
+
+
+def primary_crc(primary, kind=2):
+    """Return a checksummed nonfragment primary header after constructing or editing it."""
+    header = list(primary[:8]) + [b'']
+    header[2] = kind
+    header[-1] = block_crc(header, kind)
+    return header
 
 
 def sequence(*items):

@@ -38,6 +38,10 @@ void BPLib_BSL_SecurityClose(void);
 
 /** Encrypt (protect=true) or authenticate and decrypt (protect=false) payload
  * block 1 of a nonfragmented BPv7 bundle between the configured endpoints.
+ * Both profiles require a valid primary CRC under RFC 9171 section 4.3.1.
+ * Acceptance terminates security at the destination and returns plaintext for
+ * local delivery. An intermediate acceptor forwarding that plaintext would
+ * also need to restore target CRCs under RFC 9173 section 4.8.2.
  * The default policy requires one payload AES-256-GCM BCB. Combined policy
  * requires an encrypted payload and encrypted full-scope HMAC-SHA-512 BIB.
  * The default security source is ipn:10.0. In the lunar profile, source nodes
