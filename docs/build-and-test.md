@@ -305,3 +305,5 @@ The [standalone scalar review](scalar-accounting-review-2026-11-01.md) expands
 checks. The suite remains **37 entries**; ten related modes passed ASan/UBSan.
 
 For a native comparison against the original NASA BPLib, follow the [three-component IPN routing regression](upstream-ipn-routing.md).
+
+The optional [HDTN ground-station test](hdtn-ground.md) exercises the C bridge across an independent BP implementation.

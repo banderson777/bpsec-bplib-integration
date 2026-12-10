@@ -323,6 +323,13 @@ if (NOT WIN32)
     set_tests_properties(bsl_boundary PROPERTIES TIMEOUT 20)
   endif()
   if (Python3_Interpreter_FOUND)
+    set(HDTN_SOURCE_ROOT "" CACHE PATH "NASA HDTN checkout containing a BPSec-enabled hdtn-one-process build")
+    if (HDTN_SOURCE_ROOT)
+      add_test(NAME hdtn_ground_interop
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../demo/test_hdtn_ground.py"
+          --hdtn-root "${HDTN_SOURCE_ROOT}" --library "$<TARGET_FILE:bplib_bsl_security>")
+      set_tests_properties(hdtn_ground_interop PROPERTIES RUN_SERIAL TRUE TIMEOUT 360 LABELS interoperability)
+    endif()
     add_test(NAME endpoint_security_regression
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../demo/test_security.py" "$<TARGET_FILE:bplib_bsl_security>")
     set_tests_properties(endpoint_security_regression PROPERTIES TIMEOUT 60 ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")

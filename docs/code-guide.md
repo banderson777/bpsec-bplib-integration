@@ -438,3 +438,5 @@ See [quick start](quickstart.md) and [publishing](publishing.md).
 ### Upstream interoperability
 
 - `demo/test_upstream_ipn_routing.py` compares destination decoding, SQLite route keys and live UDP egress across two native BPNode installations. See the [IPN routing regression](upstream-ipn-routing.md).
+
+- `demo/test_hdtn_ground.py` exchanges bundles between the compiled BSL bridge and NASA's HDTN UDP ground station. See the [HDTN interoperability test](hdtn-ground.md).
