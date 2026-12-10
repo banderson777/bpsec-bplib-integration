@@ -36,6 +36,20 @@ In the reverse direction, the HDTN ground station emits security source `ipn:10.
 
 For a lunar route requiring end-to-end BIB and BCB protection, use HDTN as a transit station with BSL acceptance at mission operations. The regression compares the primary, payload and security blocks across transit, allowing HDTN to add a Previous Node block. A passing regression means each pinned result was reproduced, including the expected rejections. The endpoint matrix covers UDP. The native custody regression below also exercises TCPCL on both sides of its test adapter. Both fixtures use allocator zero and a small fixed workload.
 
+## Pinned HDTN deficiencies and closure criteria
+
+These findings apply to HDTN `f92cec5`. The endpoint matrix records the first, third and fourth outcomes on the wire. The GCM finding comes from reviewing the sender's encryption loop. The intact-custody test records the fifth outcome. Use the following checks when qualifying a replacement HDTN build.
+
+| Finding | Evidence and what would close it |
+| --- | --- |
+| Missing CRC on onward plaintext | The BCB-only acceptor recovered the original bytes and then forwarded a payload with CRC type zero. A passing replacement must emit a valid payload CRC when the acceptor forwards plaintext without another security service. The damaged-ciphertext control must still be dropped. [RFC 9173 §4.8.2](https://www.rfc-editor.org/rfc/rfc9173.html#section-4.8.2) |
+| AES-GCM key and IV reuse when sourcing a multi-target BCB | The pinned sender invokes GCM separately for each target with the same key and IV. Keep multi-target **origination** out of this mission profile. A corrected sender must use a distinct key/IV pair for each encryption invocation and produce wire data that its peer verifies. The C and Rust combined senders use independent IVs in separate BCBs. [HDTN sender](https://github.com/nasa/HDTN/blob/f92cec5cad507cb69a3a05188334ba29ffdbbf5e/common/bpsec/src/BpSecBundleProcessor.cpp#L1013) · [RFC 9173 §4.6](https://www.rfc-editor.org/rfc/rfc9173.html#section-4.6) |
+| Combined-profile rejection at the acceptor | HDTN evaluates both required target types against each BCB individually. The test records missing mask 2048 for the payload BCB. To qualify an acceptor for this mission, require successful verification across both BCBs and rejection if either required protection is absent. The RFC interpretation and target grouping are discussed below. |
+| Fixed source service number | HDTN originates with service 1 and this mission pins service 0 at the C and Rust acceptors. Both EIDs can identify a node. Endpoint interoperability requires an explicitly authorized security-source EID and key at both ends, with a negative check for an unauthorized source. |
+| Custody extension type conflict | HDTN interprets type 13 as priority and reports the intact C custody bundle as malformed. Transparent protected transit works when the lab adapter carries custody metadata across the UDP hop. Qualifying HDTN as a custodian would require accepting an intact CTEB, issuing a matching CCS, retaining the subject durably and releasing it upon downstream acceptance or expiry. [Intact-CTEB regression](https://github.com/banderson777/bpsec-bplib-rust/blob/7a28d532d97d85fb8b9b5ffdf10aa91087bb0372/examples/check_hdtn_custody.py) |
+
+The six-extension receive error `-137` was in C BPLib. Its fix and five-node custody-drain regression are described below.
+
 ## Five-node protected custody through HDTN
 
 Run this test on the same idle Linux host as the endpoint matrix. Build the five-node
