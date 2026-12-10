@@ -4,18 +4,20 @@ The root Apache-2.0 LICENSE applies to local integration additions. Each upstrea
 component retains its own copyright headers, licenses and notices. Retain those
 files when redistributing source or binary packages.
 
-| Component | Original upstream | Local publication |
-| --- | --- | --- |
-| BPLib | https://github.com/nasa/bplib | banderson777/bplib, codex/integration |
-| BPNode | https://github.com/nasa/bp | banderson777/bp, codex/integration |
-| BSL | https://github.com/NASA-AMMOS/BSL | banderson777/BSL, codex/integration |
-| cFS bundle | https://github.com/nasa/cFS | banderson777/cFS, native-upstream-sync |
-| OSAL (cFS submodule) | https://github.com/nasa/osal | banderson777/osal, native-task-publication |
-| cFE | https://github.com/nasa/cFE | banderson777/cFE, codex/integration |
+## Changes to NASA code
 
-The cFE change provides per-process RAM mount selection for the multi-node native
-lab. The BSL change provides sample policy-parser compatibility with older Jansson.
-BPLib, BPNode and integration fixes are documented in the review reports in docs/.
+This inventory covers the six NASA and NASA-AMMOS forks in the C integration verified in December 2026. Each comparison shows the complete tracked difference from the upstream revision included in the build to the pinned fork revision. The integration repository contains the lab harness, documentation and cross-component acceptance tests.
+
+| Component | Integration branch | Changes in the fork | Complete upstream comparison |
+| --- | --- | --- | --- |
+| [BPLib](https://github.com/nasa/bplib) | [`native-custody-signal-retry`](https://github.com/banderson777/bplib/tree/native-custody-signal-retry) | Storage and block-write safety, custody retry and release, duplicate handling, IPN decoding, report collection and egress tracing. | [Diff against c5fb8358](https://github.com/banderson777/bplib/compare/c5fb8358dd99149aa7ba463ed416d76049521a3a...399996919de86fcc0eededd44436d695ed391bb3) |
+| [BPNode](https://github.com/nasa/bp) | [`native-idle-poll`](https://github.com/banderson777/bp/tree/native-idle-poll) | Native endpoint security and restart teardown, TCPCL worker scheduling, custody windows, source pacing, report collection and multi-node mission scenarios. | [Diff against c9cc1dd9](https://github.com/banderson777/bp/compare/c9cc1dd9adfe788fe8df4c63ed6ee6b5d6afb668...31a37391bd16c4ddd8e44e21a15e18060f9782c7) |
+| [BSL](https://github.com/NASA-AMMOS/BSL) | [`native-upstream-sync`](https://github.com/banderson777/BSL/tree/native-upstream-sync) | RFC 9173 authentication checks, allocation-failure recovery, key and buffer contracts, and Jansson compatibility. | [Diff against e8aa0cb1](https://github.com/banderson777/BSL/compare/e8aa0cb1a1cb4c0a413dd007e1a5c336b2ec6261...556f588b37841faa1b9d90ac224d4518dc8ecd34) |
+| [cFS bundle](https://github.com/nasa/cFS) | [`native-upstream-sync`](https://github.com/banderson777/cFS/tree/native-upstream-sync) | Mission integration and dependency pins for the tested cFE and OSAL forks. | [Diff against 91e78332](https://github.com/banderson777/cFS/compare/91e78332e3ce88cbd08978deced0f5bb3a01a6bf...64df8fe6ffce897d37d01de8c816a72032ba2346) |
+| [cFE](https://github.com/nasa/cFE) | [`native-upstream-sync`](https://github.com/banderson777/cFE/tree/native-upstream-sync) | Per-process RAM mount selection for isolated native nodes and directory creation for generated headers. | [Diff against a80ef819](https://github.com/banderson777/cFE/compare/a80ef81915c076bf3f820f06ec860723adb6cd3f...724fc6aa7becc21bce475ed37aa5c3b8c61019c0) |
+| [OSAL](https://github.com/nasa/osal) | [`native-task-publication`](https://github.com/banderson777/osal/tree/native-task-publication) | Task startup waits for ID publication when a child outruns its creator. Includes the task-registration regression test. | [Diff against 0649c747](https://github.com/banderson777/osal/compare/0649c747e5aa739ca99467a89d7957ff7042b02a...4558fd324200e3494e8afb032345859e220f1a44) |
+
+[Verified build, merge pins and acceptance results](README.md#december-10-upstream-merge-and-acceptance-results).
 
 BSL recursively includes QCBOR, m-lib and Unity. The cFS bundle recursively includes
 OSAL, PSP, scheduler and other NASA components and tools. Their license/notice

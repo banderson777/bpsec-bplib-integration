@@ -8,6 +8,8 @@ transfer, custody drain, link/relay recovery, endpoint restart, security rejecti
 storage-failure, and IV-restart checks pass on native Linux. The separate Python simulations
 use their own authenticated record format and shared keys.
 
+For a component-by-component summary and complete diffs, see [Changes to NASA code](THIRD_PARTY.md#changes-to-nasa-code).
+
 ## Download and run
 
 See the [beginner quick start](docs/quickstart.md) for Ubuntu 24.04 / Windows WSL2.
