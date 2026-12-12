@@ -347,6 +347,7 @@ static void ccs_sender(void)
     BPLib_CT_BundleSeqCollection_t *c=&instance.Ct.OpenCcss[slot].BundleSeqCollections[0];
     assert(sent_count==0 && c->FirstSeqNum==9 && c->SeqRangeLen==1 && c->SeqRange[0]==6 && c->LastSeqNumAdded==14);
     sender_add(10,7,BPLib_CT_CustodyRefused); sender_flush();
+    assert(sent_count == 2); /* Never send contradictory claims together. */
     for (uint64_t n=9;n<=14;++n) assert(sender_contains(n,7,BPLib_CT_CustodyAccepted));
     assert(!sender_contains(8,7,BPLib_CT_CustodyAccepted) && !sender_contains(15,7,BPLib_CT_CustodyAccepted));
     assert(sender_contains(10,7,BPLib_CT_CustodyRefused));
@@ -431,10 +432,57 @@ static void durability(const char *path)
     }
     assert(BPLib_SQL_Init(&instance,path)==BPLIB_SUCCESS);
 }
+/** Exercise the same nested CCS encoding as Rust and malformed alternatives.
+ * A rejected map must never publish even a valid first sequence. */
+static void check_ccs_wire(const unsigned char *wire_data, size_t length, size_t expected)
+{
+    QCBORDecodeContext dec;
+    BPLib_CT_BundleSeqCollection_t parsed[BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS];
+    size_t count = 99;
+    QCBORDecode_Init(&dec, (UsefulBufC){wire_data, length}, QCBOR_DECODE_MODE_NORMAL);
+    BPLib_Status_t status = BPLib_QCBOR_BundleSeqCollectionParserImpl(&dec, parsed, &count);
+    assert(count == expected && (status == BPLIB_SUCCESS) == (expected != 0));
+    if (expected)
+    {
+        assert(QCBORDecode_Finish(&dec) == QCBOR_SUCCESS);
+        assert(parsed[0].DispositionCode == 1 && parsed[0].SeqId == 1 &&
+               parsed[0].FirstSeqNum == 7 && parsed[0].SeqRange[0] == 1);
+        if (expected == 3) assert(parsed[2].SeqId == 3 && parsed[2].FirstSeqNum == 9);
+        if (expected == 2) assert(parsed[1].DispositionCode == -1 && parsed[1].FirstSeqNum == 8);
+    }
+}
+
+/** Direct, grouped, gapped and single-run signals plus malformed boundaries. */
+static void ccs_collections(void)
+{
+#define CHECK_CCS(n, ...) do { const unsigned char data[] = {__VA_ARGS__}; \
+    check_ccs_wire(data, sizeof(data), n); } while (0)
+    CHECK_CCS(1, 0xa1,1,0x83,1,7,0x81,1);
+    CHECK_CCS(1, 0xa1,1,0x81,0x83,1,7,0x81,1);
+    CHECK_CCS(3, 0xa1,1,0x83,0x83,1,7,1,0x83,2,8,1,0x83,3,9,1);
+    CHECK_CCS(2, 0xa2,1,0x81,0x83,1,7,0x83,1,1,1,0x20,0x81,0x83,1,8,1);
+    /* The existing storage fixtures exercise an empty map as a no-op. */
+    CHECK_CCS(0, 0xa1,1,0x80);
+    CHECK_CCS(0, 0xa1,1,0x81,0x84,1,7,1,0);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,0,7,1);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,0x82,2,0x82,10,0,7,1);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,1,7,0x81,0);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,1,7,0x82,1,1);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,1,0x1b,255,255,255,255,255,255,255,255,2);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,1,7,0x1b,1,0,0,0,0,0,0,0);
+    CHECK_CCS(0, 0xa1,1,0x82,0x83,1,7,1,0x83,2,8,0x81);
+    CHECK_CCS(0, 0xa2,1,0x83,1,7,1,1,0x83,2,8,1);
+    CHECK_CCS(0, 0xa2,1,0x81,0x83,1,7,2,0x20,0x81,0x83,1,8,1);
+    CHECK_CCS(0, 0xa2,1,0x83,1,7,1,0x20,0x85,0x83,1,8,1,0x83,2,8,1,
+                 0x83,3,8,1,0x83,4,8,1,0x83,5,8,1);
+#undef CHECK_CCS
+}
+
 /** Decode administrative custody collections and reject unsupported disposition or range
  * encodings. */
 static void ccs_parse(void)
 {
+    ccs_collections();
     BPLib_CT_BundleSeqCollection_t parsed[BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS];
     const int64_t codes[]={1,-1,2,0,INT64_C(4294967297),-INT64_C(4294967295),INT64_MAX,INT64_MIN};
     for (size_t i=0;i<sizeof(codes)/sizeof(codes[0])+1;++i)

@@ -8,6 +8,9 @@ transfer, custody drain, link/relay recovery, endpoint restart, security rejecti
 storage-failure, and IV-restart checks pass on native Linux. The separate Python simulations
 use their own authenticated record format and shared keys.
 
+The [C and Rust custody guide](docs/rust-custody.md) explains the two accepted
+CCS encodings, recovery of a lost acceptance and the mixed five-node replay.
+
 The [HDTN interoperability runbook](docs/hdtn-ground.md) covers endpoint policy
 compatibility and the five-node regression for protected custody bundles with six
 extension blocks. It includes the build commands and custody-drain criteria.

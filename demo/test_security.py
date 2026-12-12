@@ -63,6 +63,17 @@ class EndpointSecurity(unittest.TestCase):
         self.assertEqual(cbor2.loads(self.transform(False, first)), cbor2.loads(self.plain))
         self.assertEqual([block[0] for block in cbor2.loads(first)[1:]], [12, 1])
 
+    def test_asb_sequence_boundaries(self):
+        """Read six buffered ASB items and reject missing or trailing bytes."""
+        fields = [[1], 2, 1, [2, [10, 0]], [[1, bytes(12)]], [[1, bytes(16)]]]
+        encoded = b"".join(map(cbor2.dumps, fields))
+        self.assertEqual(peer.fields(encoded), fields)
+        with self.assertRaises(cbor2.CBORDecodeEOF):
+            peer.fields(encoded[:-1])
+        for suffix in (bytes([0]), bytes([0x58])):
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "trailing"):
+                peer.fields(encoded + suffix)
+
     def test_independent_peer(self):
         """Exchange both profiles bidirectionally and reject an authenticated primary-field change."""
         plain = cbor2.loads(self.plain)

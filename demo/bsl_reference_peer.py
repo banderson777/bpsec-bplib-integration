@@ -67,9 +67,16 @@ def protect(primary, payload, key, integrity, nonces):
 
 def fields(data):
     """Read one complete six-field ASB and reject trailing data."""
-    stream = io.BytesIO(data)
-    items = [cbor2.load(stream) for _ in range(6)]
-    if stream.read(1):
+    # cbor2 can read ahead into its private buffer. Keep one decoder for
+    # the entire CBOR sequence and check that buffer for trailing octets,
+    # including the start of a truncated seventh item.
+    decoder = cbor2.CBORDecoder(io.BytesIO(data))
+    items = [decoder.decode() for _ in range(6)]
+    try:
+        extra = decoder.read(1)
+    except cbor2.CBORDecodeEOF:
+        return items
+    if extra:
         raise ValueError('trailing ASB data')
     return items
 
