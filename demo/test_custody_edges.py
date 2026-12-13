@@ -277,14 +277,14 @@ def mixed_security(lab):
             log.read_text(errors='replace').count('security rejected bundle at node=5')}
 
 
-def relay_handshake(sender, receiver):
+def relay_handshake(sender, receiver, sender_eid=b'ipn:40.0', receiver_eid=b'ipn:50.0'):
     """Forward the lab's unextended TCPCLv4 contact and session headers in protocol order."""
     for src, dst in ((sender, receiver), (receiver, sender)):
         contact = read_exact(src, 6)
         if contact != b'dtn!\x04\0':
             raise ValueError('unexpected TCPCL contact header')
         dst.sendall(contact)
-    for src, dst, eid in ((sender, receiver, b'ipn:40.0'), (receiver, sender, b'ipn:50.0')):
+    for src, dst, eid in ((sender, receiver, sender_eid), (receiver, sender, receiver_eid)):
         header = read_exact(src, 21)
         if header[0] != 7 or int.from_bytes(header[-2:], 'big') != len(eid):
             raise ValueError('unexpected TCPCL session header')
@@ -339,6 +339,9 @@ def tcpcl_disconnect(lab):
             if not {11, 12} <= {b[0] for b in blocks[1:]}:
                 raise AssertionError('interrupted bundle did not contain BIB and BCB')
             cut = length // 2
+            # No transfer ACK can be valid. The configured custody timeout
+            # must not hold the failed send once the next contact is usable.
+            cut_at = time.monotonic()
             receiver.sendall(header + wire[:cut])
             receiver.shutdown(socket.SHUT_WR)
             if receiver.recv(1):
@@ -347,12 +350,31 @@ def tcpcl_disconnect(lab):
         if len(retained) != 1 or lab.held(5):
             raise AssertionError('partial transfer changed custody ownership')
         lab.no_delivery()
-        pending.rename(tail)
+        with closing(lab.database(4)) as db:
+            retry_ms, = db.execute('SELECT retransmit_trigger FROM bundle_data WHERE bundle_id=?',
+                                   (next(iter(retained)),)).fetchone()
         sender, _ = listener.accept()
         with sender, socket.create_connection(('127.0.0.1', destination), timeout=lab.timeout) as receiver:
             sender.settimeout(lab.timeout)
+            relay_handshake(sender, receiver)
+            ready_at = time.monotonic()
+            # Keep EOF gated until we observe the original source identity.
+            retry_header = read_exact(sender, 22)
+            kind, flags, _, extensions, size = struct.unpack('>BBQIQ', retry_header)
+            if (kind, flags, extensions) != (1, 3, 0) or not 1 < size <= 4096:
+                raise AssertionError('invalid retry segment')
+            retry_wire = read_exact(sender, size)
+            arrived = time.monotonic()
+            if cbor2.loads(retry_wire)[0] != blocks[0] or lab.held(4) != retained:
+                raise AssertionError('retry changed primary identity or prematurely released custody')
+            if retry_ms <= 0 or 1000 * (arrived - cut_at) >= retry_ms:
+                raise AssertionError('unacknowledged send waited for the full custody retry period')
+            receiver.sendall(retry_header + retry_wire)
+            pending.rename(tail)
             forward_retry(lab, sender, receiver)
-    return {'declared_bytes': length, 'forwarded_bytes': cut, 'upstream_ids_after_cut': sorted(retained)}
+    return {'declared_bytes': length, 'forwarded_bytes': cut, 'upstream_ids_after_cut': sorted(retained),
+            'configured_retry_ms': retry_ms, 'cut_to_retry_ms': round(1000 * (arrived - cut_at), 2),
+            'ready_to_retry_ms': round(1000 * (arrived - ready_at), 2)}
 
 
 def main():

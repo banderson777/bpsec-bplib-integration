@@ -340,6 +340,10 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
     mock_bpa_ctr_init(&container);
     if (BSL_Data_CopyFrom(&container.encoded, input_size, input) || mock_bpa_ctr_decode(&container)) goto done;
     MockBPA_Bundle_t *bundle = container.bundle;
+    /* RFC 9171 section 4.3.1 permits omission only for a primary-target BIB.
+     * Both supported endpoint profiles protect the payload. The mock decoder
+     * already validates the value of any supplied CRC before this check. */
+    if (bundle->primary_block.crc_type == BSL_BUNDLECRCTYPE_NONE) goto done;
     for (wire_source = first_source; wire_source <= last_source; ++wire_source)
         if (ipn(&bundle->primary_block.src_node_id, 0, wire_source, 1)) break;
     if (wire_source > last_source ||
@@ -375,10 +379,13 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
         }
     }
     if (payloads != 1) goto done;
+    MockBPA_CanonicalBlock_t *payload = find_block(bundle, 1);
+    /* RFC 9173 section 4.8.1 removes the CRC from the encrypted target.
+     * Apply the same wire-format check in both receiving profiles. */
+    if (!protect && payload->crc_type != BSL_BUNDLECRCTYPE_NONE) goto done;
     if (protect)
     {
         /* RFC 9173 requires removing the target CRC before either security operation. */
-        MockBPA_CanonicalBlock_t *payload = find_block(bundle, 1);
         payload->crc_type = 0;
         if (integrity_enabled)
         {
@@ -396,9 +403,8 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
     }
     else if (integrity_enabled)
     {
-        MockBPA_CanonicalBlock_t *payload = find_block(bundle, 1);
         MockBPA_CanonicalBlock_t *bib = find_block(bundle, bib_number);
-        if (!payload || payload->crc_type != 0 || !bib || bib->crc_type != 0) goto done;
+        if (!bib || bib->crc_type != BSL_BUNDLECRCTYPE_NONE) goto done;
         if (!bib_number || bcbs != 2 || bcb_numbers[0] == bcb_numbers[1] ||
             !memcmp(nonces[0], nonces[1], sizeof(nonces[0]))) goto done;
         unsigned payload_bcb = bcb_targets[0] == 1 ? 0 : 1;

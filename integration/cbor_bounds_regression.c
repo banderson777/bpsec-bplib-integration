@@ -60,6 +60,10 @@ static BPLib_Status_t decode(unsigned type, unsigned index, BPLib_Bundle_t *bund
 int main(void)
 {
     BPLib_Bundle_t *bundle = calloc(1, sizeof(*bundle)); assert(bundle);
+    /* HDTN adds Previous Node to Age, CTEB, BIB and the pair of BCBs.
+     * Exercise slot six explicitly so lowering the limit fails this test. */
+    assert(decode(BPLib_BlockType_Age, 5, bundle) == BPLIB_SUCCESS);
+    memset(bundle, 0, sizeof(*bundle));
     const unsigned types[] = {BPLib_BlockType_PrevNode, BPLib_BlockType_Age,
         BPLib_BlockType_HopCount, BPLib_BlockType_CTEB, 23};
     for (size_t i = 0; i < sizeof(types)/sizeof(types[0]); ++i)

@@ -1,0 +1,13 @@
+case,relay,files,bytes,ccs,session_limit,trace,drain_s,p95_s,cpu_s,peak_mib,advanced_ages,outstanding
+baseline,rust,512,688256,ccsds,32,True,90.3415,57.9337,1.49,12.664,0,0
+baseline,c,512,688256,,,False,36.8086,32.6293,0.98,24.816,,0
+updated,rust,512,688256,ccsds,32,True,96.0116,90.2545,1.84,12.254,0,0
+updated,c,512,688256,,,False,98.3284,89.4381,3.45,24.926,,0
+tuned,rust,512,688256,ccsds,32,True,92.142,60.2529,1.85,12.816,0,0
+tuned,c,512,688256,,,False,34.9834,31.7776,1.38,24.961,,0
+legacy,rust,512,688256,legacy,32,True,63.5059,57.7461,1.46,12.852,0,0
+legacy,c,512,688256,,,False,36.3158,31.635,1.34,25.004,,0
+final-ccsds,rust,512,688256,ccsds,32,True,67.8109,65.6464,2.03,12.855,0,0
+final-ccsds,c,512,688256,,,False,36.8466,33.3122,1.4,25.109,,0
+final-legacy,rust,512,688256,legacy,32,True,63.6644,58.0934,1.51,12.863,0,0
+final-legacy,c,512,688256,,,False,37.8523,34.1917,1.47,24.984,,0

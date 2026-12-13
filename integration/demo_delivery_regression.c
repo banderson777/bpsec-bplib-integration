@@ -243,6 +243,27 @@ int main(void)
     assert(read_file("output/ground-000000.ts", bytes, sizeof(bytes), &length) == 0 && length == 0);
     assert(unlink("receipts/000000-00000.adu") == 0);
     assert(unlink("output/ground-000000.ts") == 0 && unlink("output/complete") == 0);
+    /* Rebuild two files from retained receipts. A failed group barrier must
+     * prevent EOF publication. On retry exactly one barrier precedes the
+     * marker rename, so failing the second sync leaves the marker present. */
+    record(first, 0);
+    put32(first + 28, 1);
+    put32(first + 32, 2);
+    put32(end + 20, 2);
+    put32(end + 32, 2);
+    assert(write_file("receipts/000000-00000.adu", first, sizeof(first), "receipts") == 0);
+    put32(first + 20, 1);
+    assert(write_file("receipts/000001-00000.adu", first, sizeof(first), "receipts") == 0);
+    fail_directory("output");
+    assert(deliver(end, sizeof(end)) != 0 && !failures_left && access("output/complete", F_OK) != 0);
+    assert(access("output/ground-000000.ts", F_OK) == 0 && access("output/ground-000001.ts", F_OK) == 0);
+    fail_directory("output");
+    skip_matching_syncs = 1;
+    assert(deliver(end, sizeof(end)) != 0 && !failures_left && access("output/complete", F_OK) == 0);
+    assert(deliver(end, sizeof(end)) == 0);
+    assert(unlink("receipts/000000-00000.adu") == 0 && unlink("receipts/000001-00000.adu") == 0);
+    assert(unlink("output/ground-000000.ts") == 0 && unlink("output/ground-000001.ts") == 0);
+    assert(unlink("output/complete") == 0);
     assert(rmdir("receipts") == 0 && rmdir("output") == 0);
     assert(fchdir(original) == 0 && close(original) == 0 && rmdir(directory) == 0);
     puts("PASS: EOF/read/close error handling, directory-sync retry, validated completion, and immutable replay");

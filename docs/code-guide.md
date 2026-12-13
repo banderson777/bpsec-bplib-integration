@@ -67,7 +67,7 @@ databases are outside this inventory.
 | `integration/memory_regression.c` | Allocation failure cleanup, pool buffer bounds, and blob/reader range regressions |
 | `integration/demo_scheduler_regression.c` | Exercises the native link loop with virtual time, checking four-MOC work wakeups, contact retry cadence and scheduler ownership |
 | `integration/demo_delivery_regression.c` | Real demo data/EOF delivery, read/close/sync error injection, receipt/output consistency, immutable replay, and missing-output reconstruction |
-| `integration/storage_recovery_regression.c` | Real SQL/CBOR/CRC recovery, origin metadata, crash durability, constructed ADUs, encoder boundaries, CCS disposition labels, and real outgoing CCS span/identity handling |
+| `integration/storage_recovery_regression.c` | Real SQL/CBOR/CRC recovery, origin metadata, crash durability, constructed ADUs, encoder boundaries, CCS disposition labels, [direct and grouped numeric CCS decoding](rust-custody.md), and outgoing span, identity and conflict handling |
 | `integration/storage_error_regression.c` | Real SQLite cleanup, egress, custody failure/rollback/accounting and stored-bundle recovery, concurrent custody updates, and CCS sequence bounds |
 | `integration/storage_binding_regression.c` | Actual SQLite chunk bindings: buffer release, bind/step errors, invalid lengths, retry and statement cleanup |
 | `integration/sql_ownership_regression.c` | Real SQLite selection, local/remote egress, discard and scalar counts: instance overlap, rollback and cleanup; database-size geometry/query failures and failed-selection rollback |
@@ -442,3 +442,10 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/verify-alma10-confined.sh` prepares a private cFS runtime with the policy in `scripts/selinux/bpnode_lab.te`.
 - `scripts/stcp_chain.c` exercises the C STCP adapter across four loopback links.
 - `scripts/compare_stcp.py` alternates the C and Rust benchmark executables and writes raw rates.
+
+### Upstream interoperability
+
+- `demo/test_upstream_ipn_routing.py` compares destination decoding, SQLite route keys and live UDP egress across two native BPNode installations. See the [IPN routing regression](upstream-ipn-routing.md).
+
+- `demo/test_hdtn_ground.py` exchanges bundles between the compiled BSL bridge and NASA's HDTN UDP ground station. See the [HDTN interoperability test](hdtn-ground.md).
+- `demo/test_hdtn_custody.py` passes protected data through HDTN between two native C custodians, preserves all six extension blocks at C ingress, and verifies delivery and custody drain after storage recovery. See the [five-node runbook](hdtn-ground.md#five-node-protected-custody-through-hdtn).

@@ -8,12 +8,93 @@ transfer, custody drain, link/relay recovery, endpoint restart, security rejecti
 storage-failure, and IV-restart checks pass on native Linux. The separate Python simulations
 use their own authenticated record format and shared keys.
 
+The [custody timing tests](docs/custody-send-timing.md) compare active
+contact rollover and failed sends with an acknowledged transfer that loses
+its custody response.
+
+The [C and Rust custody guide](docs/rust-custody.md) explains the two accepted
+CCS encodings, recovery of a lost acceptance and the mixed five-node replay.
+
+The [HDTN interoperability runbook](docs/hdtn-ground.md) covers endpoint policy
+compatibility and the five-node regression for protected custody bundles with six
+extension blocks. It includes the build commands and custody-drain criteria.
+
+For a component-by-component summary and complete diffs, see [Changes to NASA code](THIRD_PARTY.md#changes-to-nasa-code).
+
 ## Download and run
 
 See the [beginner quick start](docs/quickstart.md) for Ubuntu 24.04 / Windows WSL2.
 Clone with `--recurse-submodules`, then run `bash scripts/bootstrap.sh --native-test`.
 The [publication guide](docs/publishing.md) explains how all component changes are
 saved to GitHub and how complete-source release archives include their dependencies.
+
+### Verify a fresh clone and the OSAL startup fix
+
+Use an x86-64 Ubuntu 24.04 terminal (native Linux or WSL2). Keep the
+checkout in the Linux filesystem at a path without spaces. Start in a
+directory where the clone destination does not already exist.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git build-essential cmake ninja-build pkg-config rsync \
+  libssl-dev libjansson-dev libsqlite3-dev python3 python3-venv unzip ruby valgrind gcovr
+mkdir -p ~/src
+cd ~/src
+git clone --recurse-submodules https://github.com/banderson777/bpsec-bplib-integration.git bpsec-clean
+cd bpsec-clean
+```
+
+To reproduce the verified source revision, run the following in the clone.
+For ongoing development on a newer main, use its recorded submodule pins.
+
+```bash
+set -e
+git checkout --detach 352175343b802fefa8aec829feb8996fdaa2671b
+git submodule update --init --recursive
+test "$(git -C cfs-bundle/osal rev-parse HEAD)" = 4558fd324200e3494e8afb032345859e220f1a44
+bash scripts/bootstrap.sh --check
+BPSEC_BSL_TESTS=ON bash scripts/bootstrap.sh --native-test
+```
+
+Then exercise the OSAL task-publication regression and repeated native
+BPNode startup from the same checkout:
+
+```bash
+cmake -S cfs-bundle/osal -B build/osal-tests -G Ninja \
+  -DENABLE_UNIT_TESTS=ON -DOSAL_SYSTEM_BSPTYPE=generic-linux \
+  -DOSAL_CONFIG_DEBUG_PERMISSIVE_MODE=TRUE
+cmake --build build/osal-tests --target coverage-shared-task-testrunner -j4
+ctest --test-dir build/osal-tests -R '^coverage-shared-task$' --no-tests=error --output-on-failure
+python3 demo/test_child_startup.py --build-dir build/native \
+  --run-dir build/child-startup --rounds 20
+```
+
+Twenty rounds launch five native nodes each. All 100 startups must initialize
+all 12 BPNode child tasks. Use a new run directory if repeating the startup
+test. To return to development afterward, run `git switch main` followed
+by `git submodule update --init --recursive`.
+
+### December 10 upstream merge and acceptance results
+
+Integration revision `35217534` promotes the following tested dependency pins.
+The cFS merge takes NASA's component revisions for the other updated submodules
+and pins the forked cFE and OSAL merges so the native BPNode build retains
+its local changes.
+
+| Dependency | Integration branch | NASA dev revision merged | Public fork revision |
+| --- | --- | --- | --- |
+| OSAL | `native-task-publication` | `0649c747` | [4558fd32](https://github.com/banderson777/osal/commit/4558fd32) |
+| cFE | `native-upstream-sync` | `a80ef819` | [724fc6aa](https://github.com/banderson777/cFE/commit/724fc6aa) |
+| cFS | `native-upstream-sync` | `91e7833` | [64df8fe6](https://github.com/banderson777/cFS/commit/64df8fe6) |
+
+The OSAL pin includes the earlier task-ID publication fix, `0f99fdf4`.
+A fresh recursive clone passed all 16 BSL and 44 C integration targets.
+Before promotion, Ubuntu CI passed the OSAL shared-task regression and
+registered all 12 workers in each of 100 native BPNode startups. Ten of
+the 20 rounds deliberately delayed task-ID publication. The ten-node run
+delivered 3,836 of 3,840 bundles during the 120-second offer window and
+all 3,840 after drain, with zero outstanding custody on all ten nodes.
+[Pre-promotion build and test evidence](https://github.com/banderson777/bpsec-bplib-integration/actions/runs/48568381975).
 
 ## Run the ten-node custody acceptance test
 

@@ -24,17 +24,29 @@ void *__wrap_malloc(size_t size)
 #endif
 
 /** Supply one encoded bundle and verify the bridge forwards queue parameters. */
-BPLib_Status_t BPLib_CLA_Egress(BPLib_Instance_t *inst, uint32_t contact, void *buffer,
-                                size_t *size, size_t capacity, uint32_t timeout)
+BPLib_Status_t BPLib_CLA_EgressBegin(BPLib_Instance_t *inst, uint32_t contact, void *buffer,
+                                size_t *size, size_t capacity, uint32_t timeout, int64_t *ticket)
 {
     assert(inst == &instance && contact == 0 && timeout == 1000 && capacity == 64);
     ++dequeued;
     if (queue_status == BPLIB_SUCCESS)
     {
+        *ticket = dequeued;
         memcpy(buffer, payload, sizeof(payload));
         *size = sizeof(payload);
     }
     return queue_status;
+}
+
+static unsigned completions;
+/** The queue failure has no ticket. Two real sends succeed and one closed
+ * socket reports failure, all with the original dequeue identity. */
+BPLib_Status_t BPLib_CLA_EgressComplete(BPLib_Instance_t *inst, int64_t ticket, bool sent)
+{
+    assert(inst == &instance && ticket == (int64_t)(completions + 2));
+    assert(sent == (ticket != 4));
+    ++completions;
+    return BPLIB_SUCCESS;
 }
 
 /** Verify the destination queue receives the exact bytes, contact and timeout. */
@@ -80,7 +92,7 @@ int main(void)
     BPLib_TCPCLA_Close(&source);
     queue_status = BPLIB_SUCCESS;
     assert(BPLib_TCPCLA_Egress(&source, &instance, 1000) == BPLIB_APP_STATE_ERR);
-    assert(enqueued == 2 && dequeued == 4);
+    assert(enqueued == 2 && dequeued == 4 && completions == 3);
     BPLib_TCPCLA_Destroy(&source);
     BPLib_TCPCLA_Destroy(&sink);
     return 0;

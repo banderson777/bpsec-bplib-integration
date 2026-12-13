@@ -130,8 +130,24 @@ static void verify(void)
 static void recovery(const char *path)
 {
     store();
+    /* Simulate losing the process while the first transmission is queued.
+     * A new connection must see custody and no abandoned reservation. */
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE bundle_id=123")==0);
+    sql("UPDATE bundle_data SET action_timestamp=9000 WHERE bundle_id=123");
+    BPLib_Bundle_t queued = {0};
+    queued.blocks.PrimaryBlock.BundleId = 123;
+    assert(pthread_mutex_lock(&instance.BundleStorage.lock)==0);
+    assert(BPLib_STOR_ReserveEgress(&instance,&queued)==BPLIB_SUCCESS && queued.EgressTicket>0);
+    assert(pthread_mutex_unlock(&instance.BundleStorage.lock)==0);
+    assert(scalar("SELECT count(*) FROM temp.pending_egress")==1);
     assert(sqlite3_close(instance.BundleStorage.db)==SQLITE_OK);
     assert(BPLib_SQL_Init(&instance,path)==BPLIB_SUCCESS);
+    assert(scalar("SELECT count(*) FROM temp.pending_egress")==0);
+    assert(pthread_mutex_lock(&instance.BundleStorage.lock)==0);
+    assert(BPLib_STOR_ReserveEgress(&instance,&queued)==BPLIB_SUCCESS && queued.EgressTicket>0);
+    assert(pthread_mutex_unlock(&instance.BundleStorage.lock)==0);
+    assert(BPLib_STOR_CompleteEgress(&instance,queued.EgressTicket,true)==BPLIB_SUCCESS);
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE bundle_id=123")==1456);
     verify();
     for (fail_after=0;fail_after<3;)
     {
@@ -175,6 +191,36 @@ static void recovery(const char *path)
     assert(bundle->blocks.PrimaryBlock.BundleId==123);
     assert(bundle->blocks.PrimaryBlock.MonoTime.Time==222 && bundle->blocks.PrimaryBlock.MonoTime.BootEra==7);
     assert(bundle->Meta.IngressID==UINT32_MAX && !bundle->Meta.LocalBundle);
+    BPLib_MEM_BundleFree(&instance.pool,bundle); idle();
+
+    /* A raw metadata row created before the receive limit increased has a
+     * different payload offset and byte count. Exercise that original ABI. */
+    struct {
+        BPLib_PrimaryBlock_t primary;
+        BPLib_ExtensionBlock_t extensions[5];
+        BPLib_CanBlockHeader_t payload;
+        BPLib_ARP_AdminRecord_t *admin;
+    } old = {0};
+    old.primary = legacy.PrimaryBlock;
+    old.extensions[4].Header.BlockType = BPLib_BlockType_Age;
+    old.payload.BlockNum = 1;
+    assert(sqlite3_prepare_v2(instance.BundleStorage.db,
+        "UPDATE bundle_blobs SET blob_data=? WHERE id=(SELECT MIN(id) FROM bundle_blobs)", -1, &insert, NULL)==SQLITE_OK);
+    assert(sqlite3_bind_blob(insert,1,&old,sizeof(old),SQLITE_STATIC)==SQLITE_OK);
+    assert(sqlite3_step(insert)==SQLITE_DONE);
+    sqlite3_finalize(insert);
+    /* A valid header with a mismatched stored byte count still fails closed. */
+    assert(BPLib_SQL_LoadBundle(&instance,1,&bundle)==BPLIB_STOR_SQL_LOAD_ERR && bundle==NULL);
+    idle();
+    assert(sqlite3_prepare_v2(instance.BundleStorage.db,"UPDATE bundle_data SET bundle_bytes=?", -1, &insert, NULL)==SQLITE_OK);
+    assert(sqlite3_bind_int64(insert,1,sizeof(old)+sizeof(wire))==SQLITE_OK);
+    assert(sqlite3_step(insert)==SQLITE_DONE);
+    sqlite3_finalize(insert);
+    assert(BPLib_SQL_LoadBundle(&instance,1,&bundle)==BPLIB_SUCCESS && bundle);
+    assert(bundle->Meta.TotalBytes==sizeof(BPLib_BBlocks_t)+sizeof(wire));
+    assert(bundle->blocks.PrimaryBlock.BundleId==123 && bundle->blocks.PayloadHeader.BlockNum==1);
+    assert(bundle->blocks.ExtBlocks[4].Header.BlockType==BPLib_BlockType_Age);
+    assert(bundle->blocks.ExtBlocks[5].Header.BlockType==0 && bundle->blocks.AdminRecordPayload==NULL);
     BPLib_MEM_BundleFree(&instance.pool,bundle); idle();
 }
 /** Verify that a locally built ADU is stored as a complete wire bundle and restored correctly. */
@@ -317,6 +363,7 @@ static void ccs_sender(void)
     BPLib_CT_BundleSeqCollection_t *c=&instance.Ct.OpenCcss[slot].BundleSeqCollections[0];
     assert(sent_count==0 && c->FirstSeqNum==9 && c->SeqRangeLen==1 && c->SeqRange[0]==6 && c->LastSeqNumAdded==14);
     sender_add(10,7,BPLib_CT_CustodyRefused); sender_flush();
+    assert(sent_count == 2); /* Never send contradictory claims together. */
     for (uint64_t n=9;n<=14;++n) assert(sender_contains(n,7,BPLib_CT_CustodyAccepted));
     assert(!sender_contains(8,7,BPLib_CT_CustodyAccepted) && !sender_contains(15,7,BPLib_CT_CustodyAccepted));
     assert(sender_contains(10,7,BPLib_CT_CustodyRefused));
@@ -401,10 +448,57 @@ static void durability(const char *path)
     }
     assert(BPLib_SQL_Init(&instance,path)==BPLIB_SUCCESS);
 }
+/** Exercise the same nested CCS encoding as Rust and malformed alternatives.
+ * A rejected map must never publish even a valid first sequence. */
+static void check_ccs_wire(const unsigned char *wire_data, size_t length, size_t expected)
+{
+    QCBORDecodeContext dec;
+    BPLib_CT_BundleSeqCollection_t parsed[BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS];
+    size_t count = 99;
+    QCBORDecode_Init(&dec, (UsefulBufC){wire_data, length}, QCBOR_DECODE_MODE_NORMAL);
+    BPLib_Status_t status = BPLib_QCBOR_BundleSeqCollectionParserImpl(&dec, parsed, &count);
+    assert(count == expected && (status == BPLIB_SUCCESS) == (expected != 0));
+    if (expected)
+    {
+        assert(QCBORDecode_Finish(&dec) == QCBOR_SUCCESS);
+        assert(parsed[0].DispositionCode == 1 && parsed[0].SeqId == 1 &&
+               parsed[0].FirstSeqNum == 7 && parsed[0].SeqRange[0] == 1);
+        if (expected == 3) assert(parsed[2].SeqId == 3 && parsed[2].FirstSeqNum == 9);
+        if (expected == 2) assert(parsed[1].DispositionCode == -1 && parsed[1].FirstSeqNum == 8);
+    }
+}
+
+/** Direct, grouped, gapped and single-run signals plus malformed boundaries. */
+static void ccs_collections(void)
+{
+#define CHECK_CCS(n, ...) do { const unsigned char data[] = {__VA_ARGS__}; \
+    check_ccs_wire(data, sizeof(data), n); } while (0)
+    CHECK_CCS(1, 0xa1,1,0x83,1,7,0x81,1);
+    CHECK_CCS(1, 0xa1,1,0x81,0x83,1,7,0x81,1);
+    CHECK_CCS(3, 0xa1,1,0x83,0x83,1,7,1,0x83,2,8,1,0x83,3,9,1);
+    CHECK_CCS(2, 0xa2,1,0x81,0x83,1,7,0x83,1,1,1,0x20,0x81,0x83,1,8,1);
+    /* The existing storage fixtures exercise an empty map as a no-op. */
+    CHECK_CCS(0, 0xa1,1,0x80);
+    CHECK_CCS(0, 0xa1,1,0x81,0x84,1,7,1,0);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,0,7,1);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,0x82,2,0x82,10,0,7,1);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,1,7,0x81,0);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,1,7,0x82,1,1);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,1,0x1b,255,255,255,255,255,255,255,255,2);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,1,7,0x1b,1,0,0,0,0,0,0,0);
+    CHECK_CCS(0, 0xa1,1,0x82,0x83,1,7,1,0x83,2,8,0x81);
+    CHECK_CCS(0, 0xa2,1,0x83,1,7,1,1,0x83,2,8,1);
+    CHECK_CCS(0, 0xa2,1,0x81,0x83,1,7,2,0x20,0x81,0x83,1,8,1);
+    CHECK_CCS(0, 0xa2,1,0x83,1,7,1,0x20,0x85,0x83,1,8,1,0x83,2,8,1,
+                 0x83,3,8,1,0x83,4,8,1,0x83,5,8,1);
+#undef CHECK_CCS
+}
+
 /** Decode administrative custody collections and reject unsupported disposition or range
  * encodings. */
 static void ccs_parse(void)
 {
+    ccs_collections();
     BPLib_CT_BundleSeqCollection_t parsed[BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS];
     const int64_t codes[]={1,-1,2,0,INT64_C(4294967297),-INT64_C(4294967295),INT64_MAX,INT64_MIN};
     for (size_t i=0;i<sizeof(codes)/sizeof(codes[0])+1;++i)

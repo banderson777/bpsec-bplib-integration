@@ -157,3 +157,41 @@ the revised C and Rust trials. Rust uses a one-second retry after forwarding
 failure, while C times outstanding custody. These host measurements include
 process startup and stack-specific storage behavior. The faster C recovery
 did not eliminate the longer total interrupted delivery time.
+
+### Reconciled five-node comparison on 2026-12-13
+
+The [trial data](alma10-reconciled.csv) use integration base `2704008`,
+BPLib `853b0b71`, BPNode `ca0a279` and cFS `64df8fe`. The VM ran
+AlmaLinux 10.3 with FIPS enabled and SELinux enforcing. Each node ran in
+`bpnode_t`, including the restarted processes.
+
+The benchmark sets the C custody interval to one second on both contacts
+and keeps the demo default of 30 seconds in the repository. The new
+[send timing](custody-send-timing.md) starts the interval on successful
+transport completion. C allows another local attempt after 250 ms on a
+failed send. The Rust examples wait one second after forwarding fails.
+The two stacks therefore have different failure behavior. The benchmark
+suppresses segment logs and limits BSL to errors and higher severity.
+A preliminary run with verbose BSL logs was excluded.
+
+Times below are medians of three completed transfers per case. The clock
+starts when the source gate opens. Interrupted delivery includes stopping
+node 4, ten seconds offline and restarting it. Recovery starts at the
+restart request. Each trial verified 1 MiB of payload and all five stores.
+The second round ran Rust first.
+
+| Stack | Live KiB/s | Live delivery (s) | Live drain (s) | Interrupted delivery (s) | Recovery (s) | Interrupted drain (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| C | 563.98 | 1.816 | 2.232 | 12.761 | 1.920 | 13.384 |
+| Rust | 413.17 | 2.478 | 2.480 | 12.311 | 2.104 | 12.311 |
+
+All six C attempts completed. Three of four interrupted Rust attempts
+completed. In round two the Rust sink exited with `BrokenPipe` after
+publishing segment zero as node 4 stopped. The sink sends its acknowledgment
+after publishing the file. The replacement run used unchanged settings.
+The medians exclude the failed attempt.
+
+C recovered sooner after restart but took longer to deliver the full
+interrupted transfer. Its live median fell 11% from 634.57 KiB/s in the
+previous run. With three samples and several changed dependencies, this
+comparison cannot isolate the cause.

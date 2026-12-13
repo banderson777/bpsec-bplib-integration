@@ -172,7 +172,9 @@ static void egress(void)
     sql("DROP TRIGGER reject_mark;");
     fixture(false, true);
     sql("CREATE TRIGGER reject_reset BEFORE UPDATE OF retransmit_timestamp ON bundle_data WHEN NEW.id=2 BEGIN SELECT RAISE(FAIL,'injected timer failure'); END;");
-    assert(BPLib_SQL_MarkBatchEgressed(&instance,&batch,false) != BPLIB_SUCCESS);
+    /* The submit path must never issue a timer update, even if the
+     * corresponding completion was already committed by another worker. */
+    assert(BPLib_SQL_MarkBatchEgressed(&instance,&batch,false) == BPLIB_SUCCESS);
     assert(scalar("SELECT sum(retransmit_timestamp) FROM bundle_data") == 200); idle();
     sql("DROP TRIGGER reject_reset;");
     fixture(false, false); commit_failure("UPDATE");
@@ -193,17 +195,16 @@ static int deny_mark(void *unused,int action,const char *table,const char *colum
 /** Check that failed egress accounting preserves queued state for another attempt. */
 static void egress_retry(unsigned only)
 {
-    for(unsigned local=0;local<2;++local)for(unsigned fault=0;fault<4;++fault)
+    for(unsigned local=0;local<2;++local)for(unsigned fault=0;fault<3;++fault)
     {
-        if((only<4 && fault!=only) || (local && fault==3))continue;
-        fixture(false,fault==3);
+        if(only<3 && fault!=only)continue;
+        fixture(false,false);
         BPLib_STOR_LoadBatch_t *batch=local ? &instance.BundleStorage.ChannelLoadBatches[0] : &instance.BundleStorage.ContactLoadBatches[0];
         batch->Size=2;batch->ReadIndex=2;batch->BundleRowIDs[0]=1;batch->BundleRowIDs[1]=2;
         instance.BundleStorage.LastActiveTime=4321;retry_allocations=retry_queue_calls=0;
         if(fault==0)assert(sqlite3_set_authorizer(instance.BundleStorage.db,deny_mark,NULL)==SQLITE_OK);
         else if(fault==1)sql("CREATE TRIGGER reject_retry BEFORE UPDATE OF egress_attempted ON bundle_data WHEN NEW.id=2 BEGIN SELECT RAISE(FAIL,'injected second mark');END;");
-        else if(fault==2)commit_failure("UPDATE");
-        else sql("CREATE TRIGGER reject_retry BEFORE UPDATE OF retransmit_timestamp ON bundle_data WHEN NEW.id=2 BEGIN SELECT RAISE(FAIL,'injected second timer');END;");
+        else commit_failure("UPDATE");
         size_t count=99;BPLib_Status_t status=BPLib_STOR_EgressForID(&instance,0,local,&count);
         if(fault==0)assert(sqlite3_set_authorizer(instance.BundleStorage.db,NULL,NULL)==SQLITE_OK);
         fprintf(stderr,"retry local=%u fault=%u status=%d count=%zu batch=%zu reader=%zu flags=%d\n",local,fault,status,count,batch->Size,batch->ReadIndex,scalar("SELECT sum(egress_attempted) FROM bundle_data"));
@@ -218,9 +219,9 @@ static void egress_retry(unsigned only)
         else if(fault)sql("DROP TRIGGER reject_retry;");
         count=99;assert(BPLib_STOR_EgressForID(&instance,0,local,&count)==BPLIB_SUCCESS && count==0);
         assert(batch->Size==0 && batch->ReadIndex==0);
-        assert(scalar("SELECT sum(egress_attempted) FROM bundle_data")==(fault==3 ? 0 : 2));
-        assert(scalar("SELECT sum(retransmit_timestamp) FROM bundle_data")==(fault==3 ? 8000 : 200));
-        assert(instance.BundleStorage.BundleCountNotEgressed==(fault==3 ? 2 : 0));
+        assert(scalar("SELECT sum(egress_attempted) FROM bundle_data")==2);
+        assert(scalar("SELECT sum(retransmit_timestamp) FROM bundle_data")==200);
+        assert(instance.BundleStorage.BundleCountNotEgressed==0);
         assert(!retry_allocations && !retry_queue_calls && instance.BundleStorage.LastActiveTime==4321);
         idle();assert(pthread_mutex_trylock(&instance.BundleStorage.lock)==0);assert(pthread_mutex_unlock(&instance.BundleStorage.lock)==0);
     }
@@ -532,6 +533,74 @@ static void ccs_ranges(void)
     use_releases=false;
     pthread_mutex_destroy(&instance.Ct.Lock); idle();
 }
+/** Claim through the same protected path as fresh and recovered custody. */
+static int64_t reserve(uint32_t id)
+{
+    BPLib_Bundle_t bundle = {0};
+    bundle.blocks.PrimaryBlock.BundleId = id;
+    assert(pthread_mutex_lock(&instance.BundleStorage.lock) == 0);
+    assert(BPLib_STOR_ReserveEgress(&instance, &bundle) == BPLIB_SUCCESS);
+    assert(pthread_mutex_unlock(&instance.BundleStorage.lock) == 0);
+    return bundle.EgressTicket;
+}
+
+/** Queue delay cannot consume the response window. A failed send retries
+ * promptly. A stale result, stopped timer or early CCS must never revive it. */
+static void retry_timer(void)
+{
+    BPLib_EID_Pattern_t dest = {.MinNode=2, .MaxNode=2, .MinService=1, .MaxService=1};
+    BPLib_STOR_LoadBatch_t batch = {0};
+    fixture(false, true);
+    sql("UPDATE bundle_data SET dest_node=2,dest_service=1,action_timestamp=50000 WHERE id=1");
+    int64_t first = reserve(1);
+    assert(first > 0 && reserve(1) == 0);
+    test_now = 9000;
+    assert(BPLib_SQL_FindForEIDs(&instance, &batch, &dest, 1, false) == BPLIB_SUCCESS && !batch.Size);
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=1")==100);
+    assert(BPLib_STOR_CompleteEgress(&instance, first, false)==BPLIB_SUCCESS);
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=1")==9250);
+    test_now = 9249;
+    assert(!reserve(1));
+    test_now = 9250;
+    int64_t second = reserve(1);
+    assert(second > first);
+    assert(BPLib_STOR_CompleteEgress(&instance, first, true)==BPLIB_SUCCESS);
+    assert(scalar("SELECT count(*) FROM temp.pending_egress")==1);
+    test_now = 10100;
+    assert(BPLib_STOR_CompleteEgress(&instance, second, true)==BPLIB_SUCCESS);
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=1")==13100);
+    assert(!reserve(1));
+    test_now = 13100;
+    int64_t ticket = reserve(1);
+    assert(ticket > second);
+    sql("CREATE TRIGGER fail_timer BEFORE UPDATE OF retransmit_timestamp ON bundle_data "
+        "BEGIN SELECT RAISE(FAIL,'injected timer error');END;");
+    assert(BPLib_STOR_CompleteEgress(&instance,ticket,true)==BPLIB_STOR_SQL_MARK_EGRESSED_ERR);
+    sql("DROP TRIGGER fail_timer");
+    assert(scalar("SELECT count(*) FROM temp.pending_egress")==0);
+    ticket = reserve(1);
+    assert(ticket > second);
+    commit_failure("UPDATE");
+    assert(BPLib_STOR_CompleteEgress(&instance,ticket,true)==BPLIB_STOR_SQL_MARK_EGRESSED_ERR);
+    sql("DROP TRIGGER fail_commit");
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=1")==13100);
+    assert(scalar("SELECT count(*) FROM temp.pending_egress")==0);
+    ticket = reserve(1);
+    assert(ticket > 0);
+    assert(BPLib_STOR_AddToCustodialUpdateBatch(&instance,1,BPLIB_CT_STOP_RETRANSMIT)==BPLIB_SUCCESS);
+    assert(BPLib_STOR_CompleteEgress(&instance,ticket,true)==BPLIB_SUCCESS);
+    assert(!reserve(1));
+    sql("UPDATE bundle_data SET retransmit_trigger=3000 WHERE id=1");
+    ticket = reserve(1);
+    assert(ticket > 0);
+    assert(BPLib_STOR_AddToCustodialUpdateBatch(&instance,1,BPLIB_CT_MARK_DELETE)==BPLIB_SUCCESS);
+    assert(BPLib_STOR_CompleteEgress(&instance,ticket,false)==BPLIB_SUCCESS);
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=1")==13100);
+    assert(!reserve(1) && !reserve(2));
+    assert(scalar("SELECT count(*) FROM temp.pending_egress")==0);
+    idle();
+}
+
 /** Exercise duplicate refusals on a live contact against the real egress selector.
  * Only the configured deadline makes a retained bundle eligible again. Acceptance
  * takes precedence over a late refusal, and expiry ends retry eligibility. */
@@ -550,7 +619,10 @@ static void refusal_retry(void)
     instance.Ct.BundleCountInCustody = 1;
     assert(BPLib_SQL_FindForEIDs(&instance, &batch, &destination, 1, false) == BPLIB_SUCCESS);
     assert(batch.Size == 1 && batch.BundleRowIDs[0] == 1);
+    int64_t ticket = reserve(1);
+    assert(ticket > 0);
     assert(BPLib_SQL_MarkBatchEgressed(&instance, &batch, false) == BPLIB_SUCCESS);
+    assert(BPLib_STOR_CompleteEgress(&instance, ticket, true) == BPLIB_SUCCESS);
 
     const int64_t refusal_times[] = {2000, 3999};
     for (size_t i = 0; i < sizeof(refusal_times) / sizeof(refusal_times[0]); ++i)
@@ -568,6 +640,8 @@ static void refusal_retry(void)
     assert(BPLib_SQL_FindForEIDs(&instance, &batch, &destination, 1, false) == BPLIB_SUCCESS);
     assert(batch.Size == 1 && batch.BundleRowIDs[0] == 1);
     assert(BPLib_SQL_MarkBatchEgressed(&instance, &batch, false) == BPLIB_SUCCESS);
+    ticket = reserve(1);
+    assert(ticket > 0 && BPLib_STOR_CompleteEgress(&instance, ticket, true) == BPLIB_SUCCESS);
     assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=1") == 7000);
     batch.Size = 0;
     test_now = 7100;
@@ -640,7 +714,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1],"retry_prepare")) egress_retry(0);
     else if (!strcmp(argv[1],"retry_step")) egress_retry(1);
     else if (!strcmp(argv[1],"retry_commit")) egress_retry(2);
-    else if (!strcmp(argv[1],"retry_timer")) egress_retry(3);
+    else if (!strcmp(argv[1],"retry_timer")) retry_timer();
     else if (!strcmp(argv[1],"load")) load();
     else if (!strcmp(argv[1],"custody_queue")) custody_queue();
     else if (!strcmp(argv[1],"lookup")) lookup();
