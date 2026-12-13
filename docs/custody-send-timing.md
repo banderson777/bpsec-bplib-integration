@@ -1,6 +1,6 @@
 # C custody retry and sustained TCPCL delivery
 
-12 December 2026. [Measurements](validation-custody-send/measurements.csv) · [Mixed contact traces](validation-custody-send/traces.json) · [Five-node runbook](five-node-video-test.md#native-custody-edge-tests)
+12 December 2026. [Measurements](validation-custody-send/measurements.csv) · [Mixed contact traces](validation-custody-send/traces.json) · [Five-node runbook](five-node-video-test.md#native-custody-edge-tests) | [Rust to C throughput investigation](rust-c-contact-timing.md)
 
 ## Result
 
