@@ -10,15 +10,60 @@ receiver private keys remained at their respective endpoints. All nodes
 and restarted processes ran as bpnode_t. This experiment does not establish
 FIPS certification or implement a standardized BPSec key distribution context.
 
-[All twelve runs](alma10-pq.csv) used 256 deterministic 4096-byte segments,
+Both performance series used 256 deterministic 4096-byte segments,
 one EOF record and a separate package. The clock starts at source release
 after provisioning trust anchors and includes encapsulation, signing,
 forwarding, verification and decapsulation. Medians below use three trials
 per case. Round two ran Rust first. On interruption, node 4 was stopped
 for ten seconds after segment zero. Node 3 restarted with at least four
 pending records. Recovery starts when node 4 restart was requested. Drain
-is the first empty sample that stayed empty for six seconds. All 60
+is the first empty sample that stayed empty for six seconds. In each series all 60
 SQLite stores passed quick_check and all payload hashes matched.
+
+### Final restart-validation build, 2026-12-13
+
+[All 12 final trials](alma10-pq-final.csv) passed on the binaries from the
+restart and key-rotation qualification. C delivered 1.62 times the median
+live throughput of Rust. Median recovery was 0.934 seconds faster in C.
+The outage restarts two relays. It leaves the endpoints running, so the
+separate restart-pins test below covers the saved-state validation path.
+
+| Stack | Live KiB/s | Live delivery s | Live drain s | Interrupted delivery s | Recovery s | Interrupted drain s |
+|---|---:|---:|---:|---:|---:|---:|
+| C | 667.82 | 1.533 | 1.862 | 11.768 | 1.412 | 12.174 |
+| Rust | 412.84 | 2.480 | 2.481 | 12.552 | 2.346 | 12.552 |
+
+Live throughput ranged from 657.88–685.95 KiB/s in C and
+399.33–415.95 KiB/s in Rust. Recovery ranged from
+1.373–1.719 s in C and 2.123–2.462 s in Rust.
+Node 3 retained 26–35 pending records in C and
+5–11 in Rust across its restart. These counts depend on
+how far the transfer progressed when the relay stopped.
+
+Compared with the [earlier BPK1 runs](alma10-pq.csv), median live
+throughput changed by -1.36% in C and +1.81% in Rust.
+The final runs also used dedicated key labels and the current runner.
+Three observations per case cannot attribute these differences to the fix.
+
+All 12 sessions and packages were distinct. The post-run audit rehashed
+each set of 256 output segments and checked receipt counts, empty pending
+custody and all 60 SQLite stores. Rust retained delivered frames at node 5.
+All 72 process starts, including the 12 relay restarts, ran in `bpnode_t`.
+Endpoint PEM files used `bpnode_lab_key_t`. Relays had no PEM files.
+Both contact logs on every C startup recorded 1000 ms. Rust used the
+one-second retry builds identified below.
+
+The [runner at 86a4840](https://github.com/banderson777/bpsec-bplib-integration/blob/86a4840006ef10fbcad381a4669d08a02a202039/scripts/compare_pq.py)
+used the source revisions and temporary measurement controls below.
+SHA-256 identifies the exact staged binaries.
+
+| Binary | SHA-256 |
+|---|---|
+| bpnode.so | `0ca360d500a78e5871e1380f68d80ee4c1477908af9175ab5ba58ad1b6075bc8` |
+| full_endpoint | `6a054d66de7dc87b49b82c267841ee36a5e5cc53d9f978f0452db71f0160ae0c` |
+| custody_node | `20b2a238c21494445cd4f4c4e5537e9672b1283231dc893eabeb5543f583d3be` |
+
+### Earlier measurements before source restart validation
 
 | Stack | Live KiB/s | Live delivery s | Live drain s | Interrupted delivery s | Recovery s | Interrupted drain s |
 |---|---:|---:|---:|---:|---:|---:|
@@ -95,13 +140,15 @@ directory containing install/cpu1 as MISSION and the staged executable
 directory as RUST_BIN. Run sequentially from the integration checkout.
 
 ```sh
+port=31000
 for trial in 1 2 3; do
     order="c rust"
     if [ "$trial" = 2 ]; then order="rust c"; fi
     for mode in live gap; do
         for stack in $order; do
+            port=$((port + 10))
             python3 scripts/compare_pq.py "$stack" "$mode" --mission "$MISSION" \
-                --rust-bin "$RUST_BIN" --port "$((31000 + trial * 40))" || exit 1
+                --rust-bin "$RUST_BIN" --port "$port" || exit 1
         done
     done
 done
@@ -181,8 +228,8 @@ package rejection checks.
 
 The integration gitlink selects [BPNode 1e5b8e2](https://github.com/banderson777/bp/commit/1e5b8e228dc74a6990200a6c5cb318c350fe70c1).
 Use [Rust cfdfb94](https://github.com/banderson777/bpsec-bplib-rust/commit/cfdfb94e4d56d128efaa43bd5c8f7aa27c2b17b0)
-in a sibling checkout named `bpsec-bplib-rust`. The twelve timing runs
-preceded the source restart validation fix. The eight fault runs include
+in a sibling checkout named `bpsec-bplib-rust`. The original twelve timing runs
+preceded the source restart validation fix. The eight fault runs and final twelve timing runs include
 that fix. Previously a source could reuse stored keys without confirming
 that the signed package still matched its configured identities. Both
 sources now check the session, both key fingerprints and signature before
