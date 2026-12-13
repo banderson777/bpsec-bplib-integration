@@ -8,6 +8,10 @@ transfer, custody drain, link/relay recovery, endpoint restart, security rejecti
 storage-failure, and IV-restart checks pass on native Linux. The separate Python simulations
 use their own authenticated record format and shared keys.
 
+The [custody timing tests](docs/custody-send-timing.md) compare active
+contact rollover and failed sends with an acknowledged transfer that loses
+its custody response.
+
 The [C and Rust custody guide](docs/rust-custody.md) explains the two accepted
 CCS encodings, recovery of a lost acceptance and the mixed five-node replay.
 

@@ -130,8 +130,24 @@ static void verify(void)
 static void recovery(const char *path)
 {
     store();
+    /* Simulate losing the process while the first transmission is queued.
+     * A new connection must see custody and no abandoned reservation. */
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE bundle_id=123")==0);
+    sql("UPDATE bundle_data SET action_timestamp=9000 WHERE bundle_id=123");
+    BPLib_Bundle_t queued = {0};
+    queued.blocks.PrimaryBlock.BundleId = 123;
+    assert(pthread_mutex_lock(&instance.BundleStorage.lock)==0);
+    assert(BPLib_STOR_ReserveEgress(&instance,&queued)==BPLIB_SUCCESS && queued.EgressTicket>0);
+    assert(pthread_mutex_unlock(&instance.BundleStorage.lock)==0);
+    assert(scalar("SELECT count(*) FROM temp.pending_egress")==1);
     assert(sqlite3_close(instance.BundleStorage.db)==SQLITE_OK);
     assert(BPLib_SQL_Init(&instance,path)==BPLIB_SUCCESS);
+    assert(scalar("SELECT count(*) FROM temp.pending_egress")==0);
+    assert(pthread_mutex_lock(&instance.BundleStorage.lock)==0);
+    assert(BPLib_STOR_ReserveEgress(&instance,&queued)==BPLIB_SUCCESS && queued.EgressTicket>0);
+    assert(pthread_mutex_unlock(&instance.BundleStorage.lock)==0);
+    assert(BPLib_STOR_CompleteEgress(&instance,queued.EgressTicket,true)==BPLIB_SUCCESS);
+    assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE bundle_id=123")==1456);
     verify();
     for (fail_after=0;fail_after<3;)
     {

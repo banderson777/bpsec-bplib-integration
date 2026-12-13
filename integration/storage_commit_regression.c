@@ -80,6 +80,7 @@ static BPLib_Bundle_t *make_bundle(unsigned id)
     bundle->Meta.TotalBytes = sizeof(BPLib_BBlocks_t) + 4;
     bundle->Meta.IsCustodial = true;
     bundle->Meta.EgressID = 0;
+    bundle->Meta.RetransmitTime = 3000;
     return bundle;
 }
 /** Exercise one two-bundle transaction and check its custody and forwarding outcome. */
@@ -96,7 +97,12 @@ static void batch(bool success)
     if (success)
     {
         assert(rows() == 2 && accepted == 2 && refused == 0 && pushed == 2);
-        for (unsigned i = 0; i < pushed; ++i) BPLib_MEM_BundleFree(&instance.pool, outgoing[i]);
+        for (unsigned i = 0; i < pushed; ++i)
+        {
+            assert(outgoing[i]->EgressTicket > 0);
+            assert(BPLib_STOR_CompleteEgress(&instance, outgoing[i]->EgressTicket, true) == BPLIB_SUCCESS);
+            BPLib_MEM_BundleFree(&instance.pool, outgoing[i]);
+        }
         assert(freed == 2);
     }
     else
@@ -130,6 +136,8 @@ static void capacity_rejection(void)
     expected_rows=1;
     assert(BPLib_STOR_FlushPending(&instance)==BPLIB_SUCCESS);
     assert(rows()==1 && accepted==1 && pushed==1 && !instance.BundleStorage.InsertBatchSize);
+    assert(outgoing[0]->EgressTicket > 0);
+    assert(BPLib_STOR_CompleteEgress(&instance, outgoing[0]->EgressTicket, false) == BPLIB_SUCCESS);
     BPLib_MEM_BundleFree(&instance.pool,outgoing[0]);assert(freed==2);
     assert(sqlite3_exec(instance.BundleStorage.db,"DELETE FROM bundle_data",NULL,NULL,NULL)==SQLITE_OK);
     expected_rows=2;

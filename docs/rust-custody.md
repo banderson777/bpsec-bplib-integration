@@ -57,3 +57,6 @@ In local Ubuntu WSL2 testing, all four mixed 128-file trials delivered
 128 files plus the EOF record, and all four C controls drained too.
 The Rust default CCS format worked with the updated decoder. Older installed
 C binaries still need `RUST_BPNODE_CCS_FORMAT=legacy` at the Rust peer.
+
+For send-result handling, sustained 512-file measurements and the protected
+mid-transfer disconnect test, see [custody send timing](custody-send-timing.md).

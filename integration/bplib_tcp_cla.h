@@ -144,7 +144,8 @@ BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *Cla, void *Bundle,
                                        size_t BufferSize, size_t *Size, uint32_t TimeoutMs);
 
 /** Dequeue and send one bundle for ContactId. Allocates/frees a MaxBundleSize
- * buffer. Queue wait and send each get TimeoutMs; no automatic retry/requeue.
+ * buffer. Queue wait and send each get TimeoutMs. Stored custodial traffic
+ * reports the transport result to BPLib. This call makes one attempt.
  * Propagates queue/send status; NO_STOR_ERR indicates buffer allocation failure.
  */
 BPLib_Status_t BPLib_TCPCLA_Egress(BPLib_TCPCLA_t *Cla, BPLib_Instance_t *Inst,

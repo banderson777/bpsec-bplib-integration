@@ -420,7 +420,11 @@ python3 demo/test_five_node.py --build-dir "$BPSEC_BUILD" --run-dir "$BPSEC_RUN-
 - **Mid-transfer disconnect.** A loopback proxy on hop 4–5 forwards half a real
   protected segment and closes the session. Check for no partial acknowledgment
   or delivery, retained custody at node 4, then verified delivery and custody
-  release on a fresh duplex connection.
+  release on a fresh duplex connection. EOF remains gated until the same
+  primary block returns on the replacement session. Cut-to-retry must be
+  shorter than the configured response interval. The result records both
+  cut-to-retry and handshake-to-retry in milliseconds. See the
+  [custody timing report](custody-send-timing.md).
 - **Combined restart checkpoint.** When both destination fault flags are set,
   the harness waits for a durable receipt and the dropped-signal event in the first
   process before restarting node 5. It verifies incomplete state at the checkpoint

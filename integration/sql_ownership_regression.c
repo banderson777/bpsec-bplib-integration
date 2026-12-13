@@ -60,10 +60,11 @@ static void reset(unsigned kind)
 {
     for(unsigned n=0;n<2;++n)
     {
-        execute(n,"DROP TRIGGER IF EXISTS fail_second;DELETE FROM bundle_data;DELETE FROM sqlite_sequence WHERE name='bundle_data';"
+        execute(n,"DROP TRIGGER IF EXISTS fail_second;DELETE FROM bundle_data;DELETE FROM main.sqlite_sequence WHERE name='bundle_data';"
           "INSERT INTO bundle_data(bundle_id,action_timestamp,dest_node,dest_service,is_custodial,egress_attempted,retransmit_trigger,retransmit_timestamp,bundle_bytes) VALUES"
           "(1,2000,10,1,0,0,7,8,3),(2,2000,11,1,1,0,7,8,5),(3,2000,99,99,0,0,7,8,11);");
         if(n)execute(n,"UPDATE bundle_data SET dest_node=20,dest_service=bundle_id,bundle_bytes=bundle_bytes+10 WHERE bundle_id<=2;");
+        if(kind==1)execute(n,"UPDATE bundle_data SET is_custodial=0 WHERE bundle_id=2;");
         if(kind==2)execute(n,"UPDATE bundle_data SET action_timestamp=0 WHERE bundle_id<=2;");
         if(kind==3)execute(n,"UPDATE bundle_data SET egress_attempted=1 WHERE bundle_id<=2;");
         instances[n].BundleStorage.BundleCountNotEgressed=kind==3 ? 1 : 3;
@@ -91,7 +92,7 @@ static void *run(void *arg)
 static int deny(void *arg,int action,const char *table,const char *column,const char *database,const char *trigger)
 {
     (void)database;(void)trigger;
-    if(arg)return (action==SQLITE_DELETE || (action==SQLITE_UPDATE && column && strcmp(column,"retransmit_timestamp")==0)) ? SQLITE_DENY : SQLITE_OK;
+    if(arg)return (action==SQLITE_DELETE || (action==SQLITE_UPDATE && column && strcmp(column,"egress_attempted")==0)) ? SQLITE_DENY : SQLITE_OK;
     return table && strcmp(table,"bundle_data")==0 && (action==SQLITE_UPDATE || action==SQLITE_DELETE || action==SQLITE_READ) ? SQLITE_DENY : SQLITE_OK;
 }
 /** Run two instances concurrently and check each one’s results, rollback, and statement
@@ -119,7 +120,14 @@ static void overlap(unsigned kind,unsigned failure)
         assert(sqlite3_get_autocommit(db) && sqlite3_next_stmt(db,NULL)==NULL);
         assert(scalar(n,"SELECT count(*) FROM bundle_data WHERE bundle_id=3 AND egress_attempted=0 AND retransmit_trigger=7 AND retransmit_timestamp=8")==1);
         if(n && failure){assert(scalar(n,"SELECT count(*) FROM bundle_data WHERE retransmit_timestamp!=8")==0);assert(scalar(n,"SELECT count(*) FROM bundle_data WHERE egress_attempted=1")==(kind==3 ? 2 : 0));assert(scalar(n,"SELECT count(*) FROM bundle_data")==3);assert(instances[n].BundleStorage.BytesStorageInUse==39);assert(instances[n].BundleStorage.BundleCountNotEgressed==(kind==3 ? 1 : 3));if(kind==2 || kind==3)assert(t->count==0);continue;}
-        if(kind<2){assert(instances[n].BundleStorage.BundleCountNotEgressed==(kind==0 ? 1 : 2));assert(scalar(n,kind==0 ? "SELECT count(*) FROM bundle_data WHERE egress_attempted=1" : "SELECT count(*) FROM bundle_data WHERE retransmit_timestamp=1007")== (kind==0 ? 2 : 1));}
+        if(kind<2)
+        {
+            /* Both rows need real mark writes to exercise second-row rollback.
+             * Timers are exclusively owned by transport completion. */
+            assert(instances[n].BundleStorage.BundleCountNotEgressed == 1);
+            assert(scalar(n,"SELECT count(*) FROM bundle_data WHERE egress_attempted=1")==2);
+            assert(scalar(n,"SELECT count(*) FROM bundle_data WHERE retransmit_timestamp=8")==3);
+        }
         else if(kind<4){assert(t->count==2 && scalar(n,"SELECT count(*) FROM bundle_data")==1);assert(instances[n].BundleStorage.BytesStorageInUse==11);}
         else if(kind<6){assert(t->batch.Size==2 && t->batch.BundleRowIDs[0]==1 && t->batch.BundleRowIDs[1]==2);}
         else if(kind==6)assert(t->total==3);

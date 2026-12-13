@@ -1,0 +1,190 @@
+[
+  {
+    "case": "baseline",
+    "files": 512,
+    "upstream_encoding": "ccsds",
+    "ingress_target": 256,
+    "ingress_limit_ms": 30000,
+    "active_ingress_contacts": [
+      {
+        "reason": "burst",
+        "accepted": 256,
+        "elapsed_us": 23732035
+      },
+      {
+        "reason": "burst",
+        "accepted": 256,
+        "elapsed_us": 18541385
+      },
+      {
+        "reason": "deadline",
+        "accepted": 1,
+        "elapsed_us": 5210048
+      }
+    ],
+    "c3_max_accept_to_signal_s": 30.67,
+    "c3_waits_over_25s": {
+      "256": 30.67
+    },
+    "c3_data_replies_after_eof": 1,
+    "c5_eof_transfer_sequence": 511,
+    "c5_data_signals_queued_after_eof": 0,
+    "failed_ccs_waits": 1,
+    "repeat_offer_gaps_us": [
+      30004510
+    ],
+    "dropped_signals": 0
+  },
+  {
+    "case": "updated",
+    "files": 512,
+    "upstream_encoding": "ccsds",
+    "ingress_target": 256,
+    "ingress_limit_ms": 30000,
+    "active_ingress_contacts": [
+      {
+        "reason": "deadline",
+        "accepted": 141,
+        "elapsed_us": 30001092
+      },
+      {
+        "reason": "deadline",
+        "accepted": 170,
+        "elapsed_us": 30002938
+      },
+      {
+        "reason": "deadline",
+        "accepted": 173,
+        "elapsed_us": 30002330
+      },
+      {
+        "reason": "eof",
+        "accepted": 29,
+        "elapsed_us": 8989924
+      }
+    ],
+    "c3_max_accept_to_signal_s": 0.8028,
+    "c3_waits_over_25s": {},
+    "c3_data_replies_after_eof": 0,
+    "c5_eof_transfer_sequence": 512,
+    "c5_data_signals_queued_after_eof": 0,
+    "failed_ccs_waits": 0,
+    "repeat_offer_gaps_us": [],
+    "dropped_signals": 0
+  },
+  {
+    "case": "tuned",
+    "files": 512,
+    "upstream_encoding": "ccsds",
+    "ingress_target": 256,
+    "ingress_limit_ms": 30000,
+    "active_ingress_contacts": [
+      {
+        "reason": "burst",
+        "accepted": 261,
+        "elapsed_us": 24613240
+      },
+      {
+        "reason": "deadline",
+        "accepted": 252,
+        "elapsed_us": 20685342
+      }
+    ],
+    "c3_max_accept_to_signal_s": 1.1843,
+    "c3_waits_over_25s": {},
+    "c3_data_replies_after_eof": 0,
+    "c5_eof_transfer_sequence": 512,
+    "c5_data_signals_queued_after_eof": 0,
+    "failed_ccs_waits": 1,
+    "repeat_offer_gaps_us": [
+      30052092
+    ],
+    "dropped_signals": 0
+  },
+  {
+    "case": "legacy",
+    "files": 512,
+    "upstream_encoding": "legacy",
+    "ingress_target": 256,
+    "ingress_limit_ms": 30000,
+    "active_ingress_contacts": [
+      {
+        "reason": "burst",
+        "accepted": 256,
+        "elapsed_us": 20166376
+      },
+      {
+        "reason": "burst",
+        "accepted": 256,
+        "elapsed_us": 15579544
+      },
+      {
+        "reason": "deadline",
+        "accepted": 1,
+        "elapsed_us": 5581313
+      }
+    ],
+    "c3_max_accept_to_signal_s": 1.1687,
+    "c3_waits_over_25s": {},
+    "c3_data_replies_after_eof": 0,
+    "c5_eof_transfer_sequence": 512,
+    "c5_data_signals_queued_after_eof": 0,
+    "failed_ccs_waits": 0,
+    "repeat_offer_gaps_us": [],
+    "dropped_signals": 0
+  },
+  {
+    "case": "final-ccsds",
+    "files": 512,
+    "upstream_encoding": "ccsds",
+    "ingress_target": 256,
+    "ingress_limit_ms": 30000,
+    "active_ingress_contacts": [
+      {
+        "reason": "burst",
+        "accepted": 256,
+        "elapsed_us": 19368132
+      },
+      {
+        "reason": "burst",
+        "accepted": 257,
+        "elapsed_us": 21005396
+      }
+    ],
+    "c3_max_accept_to_signal_s": 0.9515,
+    "c3_waits_over_25s": {},
+    "c3_data_replies_after_eof": 0,
+    "c5_eof_transfer_sequence": 512,
+    "c5_data_signals_queued_after_eof": 0,
+    "failed_ccs_waits": 0,
+    "repeat_offer_gaps_us": [],
+    "dropped_signals": 0
+  },
+  {
+    "case": "final-legacy",
+    "files": 512,
+    "upstream_encoding": "legacy",
+    "ingress_target": 256,
+    "ingress_limit_ms": 30000,
+    "active_ingress_contacts": [
+      {
+        "reason": "burst",
+        "accepted": 259,
+        "elapsed_us": 22820609
+      },
+      {
+        "reason": "deadline",
+        "accepted": 254,
+        "elapsed_us": 20925054
+      }
+    ],
+    "c3_max_accept_to_signal_s": 0.9722,
+    "c3_waits_over_25s": {},
+    "c3_data_replies_after_eof": 0,
+    "c5_eof_transfer_sequence": 512,
+    "c5_data_signals_queued_after_eof": 0,
+    "failed_ccs_waits": 0,
+    "repeat_offer_gaps_us": [],
+    "dropped_signals": 0
+  }
+]

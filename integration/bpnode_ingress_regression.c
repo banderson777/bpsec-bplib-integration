@@ -1,4 +1,5 @@
 #include "bpnode_app.h"
+#include "bpnode_cla_in.h"
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
@@ -10,7 +11,7 @@ static unsigned response_count;
 static unsigned delays;
 static int32 delay_status;
 
-/** Verify that burst follow-ups yield once for one millisecond outside transport code. */
+/** Verify that burst follow-ups yield one millisecond per recheck outside transport code. */
 int32 OS_TaskDelay(uint32 milliseconds)
 {
     assert(milliseconds == 1);
@@ -119,13 +120,18 @@ int main(void)
     {
         check_polls(&cases[i], 1, 0);
     }
-    const BPLib_Status_t burst[] = {BPLIB_SUCCESS, BPLIB_CLA_TIMEOUT, BPLIB_SUCCESS,
-                                    BPLIB_CLA_TIMEOUT, BPLIB_CLA_TIMEOUT};
+    /* Accept the next transfer on the last permitted recheck, and verify
+     * the budget resets exactly once for each nonempty admission. */
+    BPLib_Status_t burst[2 * BPNODE_TCPCLA_BURST_RECHECKS + 3];
+    const unsigned count = sizeof(burst) / sizeof(burst[0]);
+    for (unsigned i = 0; i < count; ++i) burst[i] = BPLIB_CLA_TIMEOUT;
+    burst[0] = BPLIB_SUCCESS;
+    if (BPNODE_TCPCLA_BURST_RECHECKS) burst[BPNODE_TCPCLA_BURST_RECHECKS + 1] = BPLIB_SUCCESS;
     const BPLib_Status_t disconnect[] = {BPLIB_SUCCESS, BPLIB_OS_ERROR};
-    check_polls(burst, 5, 2);
+    check_polls(burst, BPNODE_TCPCLA_BURST_RECHECKS ? count : 2, 2 * BPNODE_TCPCLA_BURST_RECHECKS);
     check_polls(disconnect, 2, 0);
     delay_status = OS_ERROR;
-    check_polls(burst, 2, 1);
+    check_polls(burst, 2, BPNODE_TCPCLA_BURST_RECHECKS ? 1 : 0);
     delay_status = OS_SUCCESS;
     BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 8;
     check_polls(burst, 1, 0);

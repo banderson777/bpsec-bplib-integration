@@ -327,13 +327,17 @@ The payload and durable custody audits run separately.
 TCPCLv4 egress on this contact waits for the final ACK before starting the next
 bundle. The receiving worker could ACK one bundle, find the socket empty and
 return to its 10 Hz scheduler just before the sender issued the next transfer.
-The new BPNode behavior gives an active TCPCLv4 burst one additional receive
-opportunity. After a successful nonempty ingress and an empty poll, the worker
-yields for 1 ms outside the session lock and rechecks once. A successful next
+The original BPNode change gave an active TCPCLv4 burst one additional receive
+opportunity. After a successful nonempty ingress and an empty poll, that build
+yielded for 1 ms outside the session lock and rechecked once. A successful next
 bundle can earn another recheck within the configured ingress bit budget.
 An initially idle contact, a second empty poll, a failed yield, a transport
 error or budget exhaustion ends the cycle. A delayed peer can still wait for
 the next periodic wake.
+
+Current builds use [bounded active rechecks](custody-send-timing.md) so
+a peer can record its transport ACK before sending the next transfer.
+The measurements below describe the earlier one-recheck configuration.
 
 In a controlled 30-second WSL2 comparison, only the ground station BPNode
 module changed. Both runs used the same ten-node mission and 16 files/s/source.

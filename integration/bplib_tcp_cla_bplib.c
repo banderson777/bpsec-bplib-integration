@@ -3,7 +3,7 @@
 #include <stdlib.h>
 
 /** Dequeue one encoded bundle for this contact, send it, and free temporary storage. A failed
- * send does not requeue the bundle. */
+ * send leaves durable custody eligible after a short local backoff. */
 BPLib_Status_t BPLib_TCPCLA_Egress(BPLib_TCPCLA_t *cla, BPLib_Instance_t *inst,
                                    uint32_t timeout_ms)
 {
@@ -11,9 +11,15 @@ BPLib_Status_t BPLib_TCPCLA_Egress(BPLib_TCPCLA_t *cla, BPLib_Instance_t *inst,
     uint8_t *buffer = malloc(cla->MaxBundleSize);
     if (buffer == NULL) return BPLIB_NO_STOR_ERR;
     size_t size = 0;
-    BPLib_Status_t status = BPLib_CLA_Egress(inst, cla->ContactId, buffer, &size,
-                                             cla->MaxBundleSize, timeout_ms);
-    if (status == BPLIB_SUCCESS) status = BPLib_TCPCLA_Send(cla, buffer, size, timeout_ms);
+    int64_t ticket = 0;
+    BPLib_Status_t status = BPLib_CLA_EgressBegin(inst, cla->ContactId, buffer, &size,
+                                                 cla->MaxBundleSize, timeout_ms, &ticket);
+    if (status == BPLIB_SUCCESS)
+    {
+        status = BPLib_TCPCLA_Send(cla, buffer, size, timeout_ms);
+        BPLib_Status_t completion = BPLib_CLA_EgressComplete(inst, ticket, status == BPLIB_SUCCESS);
+        if (status == BPLIB_SUCCESS) status = completion;
+    }
     free(buffer);
     return status;
 }
