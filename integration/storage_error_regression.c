@@ -317,6 +317,11 @@ static void load(void)
     snprintf(update_bytes,sizeof(update_bytes),"UPDATE bundle_data SET bundle_bytes=%zu,is_custodial=1,retransmit_trigger=123 WHERE id=2147483648;",sizeof(BPLib_BBlocks_t)+4);
     sql(update_bytes);
     load_fixture(4);
+    /* Acknowledged after the batch selected this ID, before reload. */
+    sql("UPDATE bundle_data SET egress_attempted=1 WHERE id=2147483648;");
+    assert(BPLib_SQL_LoadBundle(&instance,2147483648LL,&bundle)==BPLIB_STOR_NO_BUNDLE_FOUND_ERR);
+    assert(!bundle && !load_blocks);
+    sql("UPDATE bundle_data SET egress_attempted=0 WHERE id=2147483648;");
     assert(BPLib_SQL_LoadBundle(&instance,2147483648LL,&bundle)==BPLIB_SUCCESS);
     assert(bundle && bundle->blob && bundle->blob->used_len==4 && load_blocks==2);
     assert(bundle->Meta.TotalBytes==sizeof(BPLib_BBlocks_t)+4);
@@ -368,6 +373,15 @@ static void load(void)
     assert(BPLib_SQL_LoadBundle(&instance,2147483648LL,&bundle)==BPLIB_STOR_SQL_LOAD_ERR && bundle==NULL); idle();
 }
 static BPLib_CT_DbEntry_t queue_entry;
+static BPLib_CT_DbEntry_t releases[BPLIB_STOR_CT_BATCH_SIZE+1];
+static bool use_releases;
+static unsigned commits;
+static int count_commit(void *unused)
+{
+    (void)unused;
+    ++commits;
+    return 0;
+}
 static unsigned queue_lookup_calls;
 static bool queue_lookup_missing;
 /** Instrument sequence lookups so rejected CCS ranges can be checked for side effects. */
@@ -376,7 +390,12 @@ BPLib_Status_t BPLib_CT_GetEntryFromCtdbWithSeq(BPLib_CT_Context_t *context,
 {
     (void)context; (void)id; (void)number;
     ++queue_lookup_calls;
-    *entry=queue_lookup_missing ? NULL : &queue_entry;
+    if (use_releases)
+    {
+        assert(number>=1 && number<=BPLIB_STOR_CT_BATCH_SIZE+1);
+        *entry=&releases[number-1];
+    }
+    else *entry=queue_lookup_missing ? NULL : &queue_entry;
     return BPLIB_SUCCESS;
 }
 /** Enqueue one producer’s deterministic custody updates in the contention case. */
@@ -479,6 +498,38 @@ static void ccs_ranges(void)
     queue_lookup_calls=0;
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS);
     assert(queue_lookup_calls==BPLIB_CT_MAX_CCS_SEQUENCE_SPAN);
+
+    /* Roll back an entire accepted range on a mid-batch failure. Then
+     * verify one commit per bounded chunk, including the trailing row. */
+    const unsigned total=BPLIB_STOR_CT_BATCH_SIZE+1;
+    sql("DELETE FROM bundle_data;");
+    for (unsigned i=0; i<total; ++i)
+    {
+        char insert[256];
+        snprintf(insert,sizeof(insert),"INSERT INTO bundle_data(id,bundle_id,action_timestamp,retransmit_timestamp,retransmit_trigger,is_custodial,bundle_bytes) VALUES(%u,%u,999999,100,3000,1,1);",i+1,i+1);
+        sql(insert);
+        releases[i].BundleId=i+1;
+        releases[i].State=BPLib_CT_InCustody;
+    }
+    use_releases=true;
+    instance.BundleStorage.BundleCountStored=instance.BundleStorage.BundleCountNotEgressed=total;
+    instance.Ct.BundleCountInCustody=total;
+    collection.FirstSeqNum=1;
+    collection.SeqRange[0]=total;
+    sql("CREATE TRIGGER fail_second BEFORE UPDATE ON bundle_data WHEN old.id=2 BEGIN SELECT RAISE(FAIL,'rollback'); END;");
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)!=BPLIB_SUCCESS);
+    assert(scalar("SELECT SUM(egress_attempted) FROM bundle_data")==0);
+    assert(instance.Ct.BundleCountInCustody==total && instance.BundleStorage.BundleCountNotEgressed==total);
+    for (unsigned i=0; i<total; ++i) assert(releases[i].State==BPLib_CT_InCustody);
+    sql("DROP TRIGGER fail_second;");
+    sqlite3_commit_hook(instance.BundleStorage.db,count_commit,NULL);
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS);
+    assert(commits==2 && instance.Ct.BundleCountInCustody==0 && instance.BundleStorage.BundleCountNotEgressed==0);
+    assert(scalar("SELECT SUM(egress_attempted) FROM bundle_data")==total);
+    for (unsigned i=0; i<total; ++i) assert(releases[i].State==BPLib_CT_Transferred);
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS && commits==2);
+    sqlite3_commit_hook(instance.BundleStorage.db,NULL,NULL);
+    use_releases=false;
     pthread_mutex_destroy(&instance.Ct.Lock); idle();
 }
 /** Exercise duplicate refusals on a live contact against the real egress selector.
@@ -539,6 +590,23 @@ static void refusal_retry(void)
 /** Released ownership is collected during active traffic; unrelated custody survives. */
 static void active_release(void)
 {
+    /* The short pass must skip expiration even if the full pass would scan.
+     * A failed deletion must remain retryable without changing accounting. */
+    fixture(false, true);
+    request_custody_gc = true;
+    assert(BPLib_STOR_ReclaimReleased(NULL)==BPLIB_NULL_PTR_ERROR);
+    assert(BPLib_STOR_ReclaimReleased(&instance)==BPLIB_SUCCESS);
+    assert(BPLib_STOR_AddToCustodialUpdateBatch(&instance,1,BPLIB_CT_MARK_DELETE)==BPLIB_SUCCESS);
+    sqlite3_set_authorizer(instance.BundleStorage.db,deny_delete,NULL);
+    assert(BPLib_STOR_ReclaimReleased(&instance)!=BPLIB_SUCCESS);
+    assert(instance.BundleStorage.BundleCountStored==2 && custody_deleted==0);
+    sqlite3_set_authorizer(instance.BundleStorage.db,NULL,NULL);
+    assert(BPLib_STOR_ReclaimReleased(&instance)==BPLIB_SUCCESS);
+    assert(scalar("SELECT count(*) FROM bundle_data WHERE bundle_id=2")==1);
+    assert(custody_deleted==1 && premature_delete==0);
+    assert(instance.BundleStorage.BundleCountStored==1 && instance.BundleStorage.BytesStorageInUse==20);
+    idle();
+
     fixture(false, true);
     request_custody_gc = false;
     BPLib_STOR_SetLastActiveTime(&instance);

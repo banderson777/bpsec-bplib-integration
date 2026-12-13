@@ -92,6 +92,7 @@ databases are outside this inventory.
 | `client-test/test_security.py` | Authentication/storage/CLI regression suite |
 | `client-test/requirements.txt` | Python package requirements |
 | `demo/five_node.py` | Native mission build, runtime preparation, input queue, process launch, live playback, and output verification |
+| `demo/native_startup.cmake` | Linux five-node simulator startup configuration |
 | `demo/bundle_residence.py` | Correlates native node logs to measure bundle residence time |
 | `demo/measure_five_node.py` | Runs the five-node performance workload and records its measurements |
 | `demo/node_profile.c` | Collects native BPNode processing timings |
@@ -434,3 +435,10 @@ See [quick start](quickstart.md) and [publishing](publishing.md).
 - `demo/bsl_reference_peer.py` constructs and verifies the fixed test profiles with Python cryptographic primitives and CBOR. See the [endpoint tests](../demo/test_security.py).
 - `integration/bsl_boundary_test.c` exercises native metadata ownership, partial failures, shutdown and key rotation using test-only link wrappers.
 - `scripts/verify-rhel9-bsl.sh` qualifies a native build under the operator's RHEL 9 FIPS and SELinux deployment policy.
+
+### AlmaLinux lab and transport benchmarks
+
+See [confined DTN reproduction and measurements](alma10-confined.md).
+- `scripts/verify-alma10-confined.sh` prepares a private cFS runtime with the policy in `scripts/selinux/bpnode_lab.te`.
+- `scripts/stcp_chain.c` exercises the C STCP adapter across four loopback links.
+- `scripts/compare_stcp.py` alternates the C and Rust benchmark executables and writes raw rates.

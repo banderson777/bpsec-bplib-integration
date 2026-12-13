@@ -85,9 +85,13 @@ static void check_schedule(bool four, unsigned contact, unsigned period)
 int main(void)
 {
     unsetenv("BPNODE_DEMO_DISABLE_CONTACT");
+    lunar = true;
     check_schedule(true, 0, 100);
     check_schedule(false, 0, 200);
     check_schedule(true, 1, 200);
+    check_schedule(false, 1, 200);
+    lunar = false;
+    check_schedule(false, 0, 100);
     check_schedule(false, 1, 200);
     return 0;
 }

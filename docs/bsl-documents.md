@@ -135,3 +135,5 @@ context and the labels of the lab keys and database. Retain
 `qualification.log` and `native/result.json`. Exit 77 records an
 ineligible platform. The local Ubuntu preflight returned 77. A qualifying
 RHEL 9 execution remains outstanding.
+
+See the [AlmaLinux 10 confined lab](alma10-confined.md) for the separate BPNode policy, reproduction steps and measured results.

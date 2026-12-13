@@ -72,6 +72,14 @@ else()
 endif()
 add_test(NAME bplib_tcp_cla_smoke COMMAND bplib_tcp_cla_smoke)
 
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(stcp_chain_c EXCLUDE_FROM_ALL ../scripts/stcp_chain.c bplib_tcp_cla.c)
+  target_include_directories(stcp_chain_c PRIVATE "${CMAKE_CURRENT_LIST_DIR}"
+    $<TARGET_PROPERTY:bplib_tcp_cla_smoke,INCLUDE_DIRECTORIES>)
+  target_compile_options(stcp_chain_c PRIVATE -O3 -Wall -Wextra)
+  target_link_libraries(stcp_chain_c PRIVATE pthread)
+endif()
+
 add_executable(tcpclv4_chain_smoke tcpclv4_chain_smoke.c bplib_tcp_cla.c)
 target_include_directories(tcpclv4_chain_smoke PRIVATE
   "${BPLIB_ROOT}/inc" "${BPLIB_ROOT}/cla/inc"

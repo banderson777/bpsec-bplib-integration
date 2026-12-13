@@ -30,6 +30,29 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_VIDEO = ROOT / 'moon-30s.mp4'
 
 
+def native_recovery_options(mission, enabled):
+    """Tune only the five-node simulator. Preserve all cFE readiness deadlines."""
+    import re
+    config = mission / 'cfe_es_internal_cfg_values.h'
+    if not enabled:
+        if config.exists() and config.read_text().startswith('/* Five-node lab'):
+            config.unlink()
+        return ''
+    # Override the ES platform configuration hook, retaining every other
+    # value from the pinned cFE defaults. Poll startup readiness at 5 ms.
+    header = ROOT / 'cfs-bundle/cfe/modules/es/fsw/inc/cfe_es_internal_cfg.h'
+    names = sorted(set(re.findall(r'CFE_PLATFORM_ES_CFGVAL\(([A-Z0-9_]+)\)', header.read_text())))
+    if 'STARTUP_SYNC_POLL_MSEC' not in names:
+        raise RuntimeError('Review cFE startup configuration for this revision')
+    lines = ['/* Five-node lab startup configuration */', '#pragma once',
+             '#define CFE_PLATFORM_ES_CFGVAL(x) LAB_ES_##x']
+    for name in names:
+        value = '5' if name == 'STARTUP_SYNC_POLL_MSEC' else 'DEFAULT_CFE_PLATFORM_ES_' + name
+        lines.append(f'#define LAB_ES_{name} {value}')
+    config.write_text('\n'.join(lines) + '\n')
+    return f'include("{(ROOT / "demo/native_startup.cmake").as_posix()}")'
+
+
 def build(directory, *, lunar_four=False, four_mocs=False, orbit_trace=False):
     """Build the endpoint bridge and a dedicated native cFS mission."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -50,10 +73,12 @@ set(MISSION_GLOBAL_APPLIST bpnode bplib sch_lab)
         contact_option = 'add_compile_definitions(BPLIB_MAX_NUM_CONTACTS=6)'
     if orbit_trace:
         contact_option += '\nadd_compile_definitions(BPLIB_LUNAR_TRACE=1)'
+    startup = native_recovery_options(mission, not (lunar_four or four_mocs))
     original = (ROOT / 'cfs-buildconfig/global_build_options.cmake').read_text()
     security = directory / 'integration/libbplib_bsl_security.so'
     (mission / 'global_build_options.cmake').write_text(original + f'''
 {contact_option}
+{startup}
 set(BPNODE_ENABLE_FIVE_NODE_DEMO ON)
 set(BPNODE_DEMO_SECURITY_LIBRARY "{security.as_posix()}")
 add_compile_definitions(BPLIB_STOR_INSERTBATCHSIZE=1)
@@ -99,6 +124,38 @@ CFE_TBL_FILEDEF(Schedule, SCH_LAB.Schedule, Five node schedule, sch_lab_table.tb
     shutil.copy2(mission / 'cfe_es_startup.scr', directory / 'install/cpu1/cf/cfe_es_startup.scr')
 
 
+def prepare_psp_keys(directory):
+    """Avoid Linux ftok collisions with old simulator segments and sibling nodes.
+
+    Only called for a new runtime. Restarts must reuse the same three files.
+    """
+    import ctypes
+    table = Path('/proc/sysvipc/shm')
+    if not table.is_file():
+        return
+    used = {int(line.split()[0]) for line in table.read_text().splitlines()[1:] if line.strip()}
+    ftok = ctypes.CDLL(None, use_errno=True).ftok
+    ftok.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    ftok.restype = ctypes.c_int
+    for number in range(1, 6):
+        node = directory / f'node{number}'
+        for name in ('.cdskeyfile', '.resetkeyfile', '.reservedkeyfile'):
+            # Keep rejected inodes allocated until a distinct key is found.
+            with tempfile.TemporaryDirectory(dir=node) as scratch:
+                for attempt in range(256):
+                    candidate = Path(scratch) / str(attempt)
+                    candidate.touch(mode=0o600, exist_ok=False)
+                    value = ftok(os.fsencode(candidate), ord('R'))
+                    if value == -1:
+                        raise OSError(ctypes.get_errno(), 'PSP ftok failed')
+                    if value not in used:
+                        used.add(value)
+                        candidate.replace(node / name)
+                        break
+                else:
+                    raise RuntimeError('No unused Linux PSP shared-memory key found')
+
+
 def initialize_run(directory, build_dir):
     """Create isolated node runtimes and a shared session/key for a new run."""
     if directory.exists(): raise ValueError('run directory already exists; use a new path or resume with node')
@@ -112,6 +169,7 @@ def initialize_run(directory, build_dir):
         (node_dir / 'session').write_bytes(session)
         if number in (1, 5):
             with open(os.open(node_dir / 'video.key', os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as stream: stream.write(key)
+    prepare_psp_keys(directory)
     inputs = directory / 'node1/input'; inputs.mkdir()
     # Optional BPNODE_DEMO_FEED_GATE fault tests remove this marker before
     # launch and recreate it to release the source at a chosen checkpoint.

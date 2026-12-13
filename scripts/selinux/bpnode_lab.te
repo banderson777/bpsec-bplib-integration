@@ -1,0 +1,57 @@
+policy_module(bpnode_lab, 1.2)
+gen_require(`
+    type unconfined_t, user_home_t, tmpfs_t, sysctl_fs_t;
+    role unconfined_r;
+')
+type bpnode_t;
+type bpnode_exec_t;
+application_domain(bpnode_t, bpnode_exec_t)
+role unconfined_r types bpnode_t;
+domtrans_pattern(unconfined_t, bpnode_exec_t, bpnode_t)
+
+type bpnode_lab_data_t;
+files_type(bpnode_lab_data_t)
+type bpnode_lab_lib_t;
+files_type(bpnode_lab_lib_t)
+type bpnode_lab_key_t;
+files_type(bpnode_lab_key_t)
+userdom_search_user_home_dirs(bpnode_t)
+allow bpnode_t user_home_t:dir search;
+manage_dirs_pattern(bpnode_t, bpnode_lab_data_t, bpnode_lab_data_t)
+manage_files_pattern(bpnode_t, bpnode_lab_data_t, bpnode_lab_data_t)
+allow bpnode_t bpnode_lab_data_t:file map;
+allow bpnode_t bpnode_lab_key_t:file read_file_perms;
+allow bpnode_t bpnode_lab_lib_t:file { read_file_perms execute map };
+allow bpnode_t self:process { fork signal sigchld getsched setsched getcap getrlimit setrlimit };
+allow bpnode_t self:fifo_file rw_fifo_file_perms;
+allow bpnode_t self:unix_stream_socket create_stream_socket_perms;
+allow bpnode_t self:tcp_socket create_stream_socket_perms;
+allow bpnode_t self:udp_socket create_socket_perms;
+corenet_tcp_bind_generic_node(bpnode_t)
+corenet_udp_bind_generic_node(bpnode_t)
+corenet_tcp_bind_all_unreserved_ports(bpnode_t)
+corenet_tcp_connect_all_unreserved_ports(bpnode_t)
+corenet_udp_bind_all_unreserved_ports(bpnode_t)
+libs_use_ld_so(bpnode_t)
+libs_use_shared_libs(bpnode_t)
+dev_read_urand(bpnode_t)
+dev_rw_null(bpnode_t)
+miscfiles_read_localization(bpnode_t)
+miscfiles_read_generic_certs(bpnode_t)
+files_read_etc_files(bpnode_t)
+kernel_read_system_state(bpnode_t)
+kernel_read_kernel_sysctls(bpnode_t)
+fs_getattr_all_fs(bpnode_t)
+
+# POSIX mq_open creates file objects under the tmpfs_t mqueue root.
+# Only manage objects that transition to our own IPC type.
+type bpnode_lab_ipc_t;
+files_type(bpnode_lab_ipc_t)
+allow bpnode_lab_ipc_t tmpfs_t:filesystem associate;
+allow bpnode_t tmpfs_t:dir { getattr search write add_name remove_name };
+type_transition bpnode_t tmpfs_t:file bpnode_lab_ipc_t;
+allow bpnode_t bpnode_lab_ipc_t:file manage_file_perms;
+
+# OSAL reads /proc/sys/fs/mqueue/msg_max before sizing its POSIX queues.
+allow bpnode_t sysctl_fs_t:dir search;
+allow bpnode_t sysctl_fs_t:file { getattr open read };

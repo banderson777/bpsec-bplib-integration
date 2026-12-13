@@ -41,6 +41,17 @@ class Lab:
         with os.fdopen(
                 os.open(self.key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as key:
             key.write(os.urandom(64))
+        self.confined = os.environ.get('BPNODE_ALMA_CONFINED') == '1'
+        if self.confined:
+            if os.environ.get('BPNODE_TEST_SELINUX_DOMAIN') != 'bpnode_t':
+                raise ValueError('confined runs require bpnode_t')
+            subprocess.run(['chcon', '-R', '-t', 'bpnode_lab_data_t', run], check=True)
+            for path in [self.key, *self.runtime.glob('node*/video.key')]:
+                subprocess.run(['chcon', '-t', 'bpnode_lab_key_t', path], check=True)
+            for path in self.runtime.glob('node*/cf/*.so'):
+                subprocess.run(['chcon', '-t', 'bpnode_lab_lib_t', path], check=True)
+            for path in self.runtime.glob('node*/core-cpu1'):
+                subprocess.run(['chcon', '-t', 'bpnode_exec_t', path], check=True)
         self.nodes = {}
         self.evidence = {}
 
@@ -54,7 +65,12 @@ class Lab:
             env['BPNODE_DEMO_FEED_GATE'] = '1'
         with (self.run / f'node{node}.log').open('ab') as log:
             offset = log.tell()
-            proc = subprocess.Popen(['stdbuf', '-oL', '-eL', *cmd], env=env,
+            if self.confined:
+                # The private core links libstdbuf directly across the SELinux transition.
+                env.update(_STDBUF_O='L', _STDBUF_E='L')
+            else:
+                cmd = ['stdbuf', '-oL', '-eL', *cmd]
+            proc = subprocess.Popen(cmd, env=env,
                                     cwd=self.runtime / f'node{node}', stdout=log, stderr=subprocess.STDOUT)
         proc.log_offset = offset
         self.nodes[node] = proc
