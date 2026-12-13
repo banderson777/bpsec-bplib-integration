@@ -250,3 +250,5 @@ targets the newer public Rust base a71067d and uses its required
 report-to field type. The published build passed the confined ACK replay
 test and all 23 connection and host custody tests separately. The table
 reports the original lab measurements.
+
+See [signed post-quantum key delivery](alma10-pq.md) for the optional BPK1 profile and measurements.

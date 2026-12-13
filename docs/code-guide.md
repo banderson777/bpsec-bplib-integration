@@ -441,6 +441,9 @@ See [quick start](quickstart.md) and [publishing](publishing.md).
 See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/verify-alma10-confined.sh` prepares a private cFS runtime with the policy in `scripts/selinux/bpnode_lab.te`.
 - `scripts/stcp_chain.c` exercises the C STCP adapter across four loopback links.
+- `scripts/compare_pq.py` runs a confined five-node signed transfer with fresh keys.
+- `scripts/check_pq_interop.py` checks C and Rust package agreement and 22 rejection cases.
+- `scripts/pqcheck.c` provides the C sender and receiver for the standalone package test.
 - `scripts/compare_stcp.py` alternates the C and Rust benchmark executables and writes raw rates.
 
 ### Upstream interoperability

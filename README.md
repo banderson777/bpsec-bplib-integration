@@ -1,5 +1,7 @@
 # NASA BPSec (BSL) + BPLib integration
 
+See the [signed post-quantum transfer qualification](docs/alma10-pq.md) for the five-node C and Rust results, reproduction steps and limits.
+
 This workspace combines NASA AMMOS BSL, NASA BPLib, and the cFS BPNode app
 with a host TCP convergence-layer adapter and Python video simulations.
 The optional five-node lab adds BSL payload security to BPNode at its endpoints,
