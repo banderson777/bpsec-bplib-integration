@@ -91,6 +91,9 @@ int main(void)
     check_schedule(true, 1, 200);
     check_schedule(false, 1, 200);
     lunar = false;
+    check_schedule(false, 0, 25);
+    check_schedule(false, 1, 200);
+    feed_delay_ms = 50;
     check_schedule(false, 0, 100);
     check_schedule(false, 1, 200);
     return 0;

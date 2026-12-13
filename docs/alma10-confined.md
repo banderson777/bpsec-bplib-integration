@@ -195,3 +195,58 @@ C recovered sooner after restart but took longer to deliver the full
 interrupted transfer. Its live median fell 11% from 634.57 KiB/s in the
 previous run. With three samples and several changed dependencies, this
 comparison cannot isolate the cause.
+
+### Bulk forwarding and lost acknowledgments
+
+The five-node C lab now wakes workers every 25 ms on nodes with no feed
+delay. Nodes with a positive feed delay and the four-MOC lab keep their
+100 ms interval. The other lunar profile keeps 200 ms. Only contact zero
+schedules work. Contact checks still use 200 ms of delay per cycle.
+The shorter interval increases idle wake frequency. This is a simulator
+trade-off and does not change the production custody timeout.
+
+A timed probe of the 100 ms build recorded 257 send completions per
+forwarding node. The calls to record the outcome took 251–392 ms in
+aggregate per node. These totals overlap across nodes. Gaps between
+one completion and the next send reached 124 ms. Reducing the worker
+interval to 50 ms and then 25 ms gave live medians of 627 and 677 KiB/s
+across three instrumented runs each. This isolates scheduling sensitivity.
+It does not attribute the entire historical 11% drop to SQLite.
+The fix preserves the send-time deadline, FULL synchronization and durable
+custody. The final measurements below exclude instrumentation.
+
+The Rust example sink previously propagated an ACK write error out of its
+accept loop. Node 4 could disconnect after segment publication and before
+the ACK reached it. The sink now drops that connection and keeps listening.
+The sender retains the frame until its ID is acknowledged. The sink checks
+the stored digest and existing files again on replay. In the Rust checkout,
+build and exercise a forced disconnect with the following Linux commands.
+
+```sh
+cargo build --locked --release --example full_endpoint
+python3 examples/check_endpoint_ack.py target/release/examples/full_endpoint
+```
+
+On the confined lab, use a private copy labeled `bpnode_exec_t` and add
+`--confined` to the Python command. The test uses loopback ports 30981
+and 30982. It requires a matching replay ACK, one stored record and an
+unchanged output inode and payload.
+
+The [12 trials](alma10-throughput-ack.csv) used the same one-second
+benchmark settings and outage procedure as the reconciled build. All
+completed without reruns. Each payload matched its source and all 60
+databases passed integrity and custody checks. The forced ACK test is
+separate from these trials. It failed against the original sink and passed
+five times against the revised sink.
+
+| Stack | Live KiB/s | Live delivery (s) | Live drain (s) | Interrupted delivery (s) | Recovery (s) | Interrupted drain (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| C | 668.09 | 1.533 | 1.901 | 11.831 | 1.474 | 12.177 |
+| Rust | 420.06 | 2.438 | 2.439 | 12.368 | 2.144 | 12.369 |
+
+The timed Rust runs used the AlmaLinux lab checkout. The
+[published endpoint](https://github.com/banderson777/bpsec-bplib-rust/commit/ff561aa34b11d86d5b2382ff699184092baf7a60)
+targets the newer public Rust base a71067d and uses its required
+report-to field type. The published build passed the confined ACK replay
+test and all 23 connection and host custody tests separately. The table
+reports the original lab measurements.
