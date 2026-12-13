@@ -1,6 +1,99 @@
 # Signed post-quantum key delivery in the five-node lab
 
-## Scope and results
+## Rust forwarding update on AlmaLinux 10.3, 2026-12-13
+
+[All 12 new runs](alma10-pq-rust-forwarding.csv) passed with the signed
+ML-KEM-768 and ML-DSA-65 package, encrypted payloads, persistent custody,
+one-second retries, kernel FIPS mode and enforcing SELinux. The C mission
+was unchanged. Each cell is the median of three trials. The recovery clock
+starts at the request to restart node 4 after a ten-second outage.
+
+| Stack | Live KiB/s | Live delivery s | Live drain s | Interrupted delivery s | Recovery s | Interrupted drain s |
+|---|---:|---:|---:|---:|---:|---:|
+| C | 658.63 | 1.555 | 1.925 | 12.015 | 1.675 | 12.421 |
+| Rust | 625.33 | 1.638 | 1.639 | 11.617 | 1.555 | 11.618 |
+
+Against the [restart-validation baseline](alma10-pq-final.csv), Rust live
+throughput rose from 412.84 to 625.33 KiB/s
+(+51.5%). Median recovery fell from
+2.346 to 1.555 s
+(-33.7%).
+The Rust live range was 618.69–650.50 KiB/s and the C range
+was 576.03–676.76 KiB/s. Recovery took 1.474–2.163 s
+in Rust and 1.658–1.757 s in C. With only three trials
+and variable retry phase, small differences between stacks are uncertain.
+
+### What slowed Rust down
+
+The source and three plain relays slept for up to 100 ms each after an
+empty queue read. File timestamps in the baseline live runs put first
+output 0.17–0.51 s after release. Waking on admission alone reduced that
+delay to about 0.08 s in one exploratory run, but output then stalled for
+up to 0.41 s between segments. Each ingress commit and local ACK release
+competed for SQLite's single writer. Repeated FULL commits also cost time
+during backlog drain. The following single-run probes guided the changes.
+They are separate from the comparison medians.
+
+| Rust probe | Live KiB/s | Recovery s |
+|---|---:|---:|
+| Unchanged control rerun | 372.29 | 2.223 |
+| Wake idle workers on admission | 309.24 | 2.846 |
+| Also group releases of already queued frames | 316.62 | 2.184 |
+| Also coordinate local SQLite writers | 492.33 | 1.472 |
+| Also group source inserts and include new arrivals while draining | 642.70 | 1.492 |
+
+The paired connections serialize admission and release locally without
+holding a lock across network I/O. The source commits up to 16 ready
+records together and flushes before waiting for held input. The signed
+package commits separately. The sender validates one ACK per connection
+in FIFO order and retires at most 16 confirmed IDs and digests together.
+On failure it releases only the confirmed prefix. A crash before release
+can cause replay, which the receiver checks against the retained digest.
+Relay acceptance still commits before ACK. WAL synchronous mode remains
+FULL. Notifications interrupt idle waits only. The one-second error delay
+and the PAUSE-enabled relay scheduler are unchanged.
+
+### Verification and reproduction
+
+Use [Rust bc55baa](https://github.com/banderson777/bpsec-bplib-rust/commit/bc55baae5f6fa025bb673c61bcf830d20c593c0b)
+for **both** Rust executables. Build the minimal STCP relay and PQ endpoint
+using the commands below. Follow the same C controls, rounds, input and
+interruption schedule, starting the port counter at 30200. The baseline
+used a retained older relay. The update rebuilds it from the same checkout
+as the endpoint. The probes are diagnostic and cannot separate every
+build difference or quantify SQL wait time directly.
+
+| Staged Rust executable | SHA-256 |
+|---|---|
+| full_endpoint | `931209a3735f29c7d4e1d20594ba5d86a1fae65b2e56ae5f826f12ed63b7b14c` |
+| custody_node | `fa7a742ae4228741e1b5cee861fad3cbe790a5a59f7a1d60c9307a5ab03d819b` |
+
+The audit checked 12 distinct sessions and packages, 72 confined process
+starts, endpoint key labels, per-contact C timer logs, all reconstructed
+payloads, receipt counts, empty pending custody and 60 SQLite stores.
+Node 3 retained 7–14 records in Rust and
+34–38 in C through restart. The counts include
+records awaiting local retirement. They do not measure lost traffic.
+
+The optimized live runs published their first segment after 56–62 ms
+by file timestamps. From the second to last segment took 1.49–1.57 s,
+down from 1.94–1.98 s. Timestamps are approximate. The table uses the
+runner's monotonic clock. The slowest Rust interrupted trial took 2.163 s
+to recover, of which about 2.08 s elapsed between the second and last
+output segments. Backlog processing still affects tail latency.
+
+Both minimal STCP and default-plus-PQ configurations passed 4 connection
+and 21 host custody tests each, including conflicting input rollback,
+incorrect and lost ACKs, reopen and replay. The default endpoint compiled.
+The confined PSK lost-ACK check passed with one publication. See the
+[Rust test register](https://github.com/banderson777/bpsec-bplib-rust/blob/bc55baae5f6fa025bb673c61bcf830d20c593c0b/TEST-CASES.md)
+for commands. All four 1 MiB Rust fault cases below passed again with
+the updated binaries. Gate-to-delivery times were 5.691 s for setup-loss,
+9.027 s for rotate, 5.699 s for early-data and 2.031 s for restart-pins.
+All eight invalid starts were rejected. These induced delays are separate
+from the 12 timing trials.
+
+## Previous comparisons and shared workload
 
 On AlmaLinux 10.3 with kernel FIPS enabled and SELinux enforcing, each
 endpoint pair established fresh traffic keys from one signed control ADU.
@@ -10,7 +103,7 @@ receiver private keys remained at their respective endpoints. All nodes
 and restarted processes ran as bpnode_t. This experiment does not establish
 FIPS certification or implement a standardized BPSec key distribution context.
 
-Both performance series used 256 deterministic 4096-byte segments,
+All three performance series used 256 deterministic 4096-byte segments,
 one EOF record and a separate package. The clock starts at source release
 after provisioning trust anchors and includes encapsulation, signing,
 forwarding, verification and decapsulation. Medians below use three trials
@@ -20,7 +113,7 @@ pending records. Recovery starts when node 4 restart was requested. Drain
 is the first empty sample that stayed empty for six seconds. In each series all 60
 SQLite stores passed quick_check and all payload hashes matched.
 
-### Final restart-validation build, 2026-12-13
+### Restart-validation baseline, 2026-12-13
 
 [All 12 final trials](alma10-pq-final.csv) passed on the binaries from the
 restart and key-rotation qualification. C delivered 1.62 times the median
@@ -229,7 +322,7 @@ package rejection checks.
 The integration gitlink selects [BPNode 1e5b8e2](https://github.com/banderson777/bp/commit/1e5b8e228dc74a6990200a6c5cb318c350fe70c1).
 Use [Rust cfdfb94](https://github.com/banderson777/bpsec-bplib-rust/commit/cfdfb94e4d56d128efaa43bd5c8f7aa27c2b17b0)
 in a sibling checkout named `bpsec-bplib-rust`. The original twelve timing runs
-preceded the source restart validation fix. The eight fault runs and final twelve timing runs include
+preceded the source restart validation fix. The eight fault runs and both later timing series include
 that fix. Previously a source could reuse stored keys without confirming
 that the signed package still matched its configured identities. Both
 sources now check the session, both key fingerprints and signature before
