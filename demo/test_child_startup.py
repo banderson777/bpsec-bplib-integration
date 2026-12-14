@@ -65,7 +65,13 @@ def run_round(directory, build, probe, port, first, delayed_node):
             for node in range(5, 0, -1):
                 command, env = node_command(runtime, node, port)
                 if node == delayed_node:
-                    env['LD_PRELOAD'] = str(probe) + (':' + env['LD_PRELOAD'] if env.get('LD_PRELOAD') else '')
+                    # Ubuntu 26.04 uutils stdbuf replaces LD_PRELOAD. Prepend
+                    # the probe after stdbuf has installed its own library.
+                    # Keep paths out of shell source and exec the real host
+                    # so stop() still signals and reaps the correct process.
+                    command = ['sh', '-c',
+                               'export LD_PRELOAD="$1${LD_PRELOAD:+:$LD_PRELOAD}"; shift; exec "$@"',
+                               'bpnode-probe', str(probe), *command]
                 log = resources.enter_context((directory / f'node{node}.log').open('wb'))
                 processes[node] = subprocess.Popen(['stdbuf', '-oL', '-eL', *command], env=env,
                                                    cwd=runtime / f'node{node}', stdout=log,

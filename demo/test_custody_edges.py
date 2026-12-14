@@ -311,6 +311,23 @@ def forward_retry(lab, sender, receiver):
     raise TimeoutError('replacement TCPCL session did not complete delivery')
 
 
+def connect_destination(lab, port):
+    """Wait for the real listener to reopen without consuming a probe contact.
+
+    The upstream socket may reconnect before the sink has finished closing
+    the previous contact. Retry only connection refusal under the existing
+    checkpoint deadline. The custody timer still starts at the original cut.
+    """
+    def connect():
+        """Return the actual proxy socket, or defer while the listener is absent."""
+        try:
+            return socket.create_connection(('127.0.0.1', port), timeout=lab.timeout)
+        except ConnectionRefusedError:
+            return None
+
+    return lab.wait(connect, 'destination listener unavailable')
+
+
 def tcpcl_disconnect(lab):
     """Cut a genuine protected segment in flight, then allow the native relay to retry over a fresh session."""
     # Give only node 5 a separate listener. The proxy controls the last hop in both directions.
@@ -321,7 +338,7 @@ def tcpcl_disconnect(lab):
         for n in (3, 2, 1, 4):
             lab.start(n)
         sender, _ = listener.accept()
-        with sender, socket.create_connection(('127.0.0.1', destination), timeout=lab.timeout) as receiver:
+        with sender, connect_destination(lab, destination) as receiver:
             sender.settimeout(lab.timeout)
             relay_handshake(sender, receiver)
             # Expose only the data record; EOF will be new traffic on the replacement session.
@@ -354,7 +371,7 @@ def tcpcl_disconnect(lab):
             retry_ms, = db.execute('SELECT retransmit_trigger FROM bundle_data WHERE bundle_id=?',
                                    (next(iter(retained)),)).fetchone()
         sender, _ = listener.accept()
-        with sender, socket.create_connection(('127.0.0.1', destination), timeout=lab.timeout) as receiver:
+        with sender, connect_destination(lab, destination) as receiver:
             sender.settimeout(lab.timeout)
             relay_handshake(sender, receiver)
             ready_at = time.monotonic()

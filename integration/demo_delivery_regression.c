@@ -188,7 +188,10 @@ int main(void)
     first[40] ^= 1; assert(deliver(first, sizeof(first)) != 0); first[40] ^= 1;
     unchanged("output/ground-000000.ts", published);
     /* Existing content, truncation, and extra suffix must fail without replacement. */
-    const char *bad[] = {"XBCDEFGH", "ABC", "ABCDEFGHI"};
+    /* Keep these damaged outputs inline. At -O2 GCC can pool an array
+     * of string pointers with the BPNode worker addresses in .data.rel.ro.local.
+     * Retaining that section pulls the cFS task runtime into this isolated test. */
+    static const char bad[][10] = {"XBCDEFGH", "ABC", "ABCDEFGHI"};
     for (size_t i = 0; i < 3; ++i)
     {
         assert(write_file("output/ground-000000.ts", bad[i], strlen(bad[i]), "output") == 0);

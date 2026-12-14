@@ -23,6 +23,8 @@ extension blocks. It includes the build commands and custody-drain criteria.
 
 For a component-by-component summary and complete diffs, see [Changes to NASA code](THIRD_PARTY.md#changes-to-nasa-code).
 
+See the [December 14 review and regression results](docs/review-2026-12-14.md) for event logging and endpoint formatting fixes, Ubuntu 26.04 test setup, component coverage, verification results and remaining limitations.
+
 ## Download and run
 
 See the [beginner quick start](docs/quickstart.md) for Ubuntu 24.04 / Windows WSL2.

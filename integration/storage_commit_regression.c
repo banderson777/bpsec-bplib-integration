@@ -99,7 +99,7 @@ static void batch(bool success)
         assert(rows() == 2 && accepted == 2 && refused == 0 && pushed == 2);
         for (unsigned i = 0; i < pushed; ++i)
         {
-            assert(outgoing[i]->EgressTicket > 0);
+            assert(outgoing[i] != NULL && outgoing[i]->EgressTicket > 0);
             assert(BPLib_STOR_CompleteEgress(&instance, outgoing[i]->EgressTicket, true) == BPLIB_SUCCESS);
             BPLib_MEM_BundleFree(&instance.pool, outgoing[i]);
         }
@@ -136,7 +136,7 @@ static void capacity_rejection(void)
     expected_rows=1;
     assert(BPLib_STOR_FlushPending(&instance)==BPLIB_SUCCESS);
     assert(rows()==1 && accepted==1 && pushed==1 && !instance.BundleStorage.InsertBatchSize);
-    assert(outgoing[0]->EgressTicket > 0);
+    assert(outgoing[0] != NULL && outgoing[0]->EgressTicket > 0);
     assert(BPLib_STOR_CompleteEgress(&instance, outgoing[0]->EgressTicket, false) == BPLIB_SUCCESS);
     BPLib_MEM_BundleFree(&instance.pool,outgoing[0]);assert(freed==2);
     assert(sqlite3_exec(instance.BundleStorage.db,"DELETE FROM bundle_data",NULL,NULL,NULL)==SQLITE_OK);

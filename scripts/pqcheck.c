@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/** Test one provisioned session. With "send" write a binary packet to stdout,
+ * otherwise consume exactly one from stdin. Emit only a comparison digest on
+ * stderr. Return 0 on success, 1 on rejection or 2 on setup/output failure. */
 int main(int argc, char **argv)
 {
     unsigned char packet[PQ_SIZE], keys[96], session[16], digest[SHA256_DIGEST_LENGTH];

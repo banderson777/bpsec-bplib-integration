@@ -377,6 +377,7 @@ static BPLib_CT_DbEntry_t queue_entry;
 static BPLib_CT_DbEntry_t releases[BPLIB_STOR_CT_BATCH_SIZE+1];
 static bool use_releases;
 static unsigned commits;
+/** Count attempted SQLite commits. Returning zero allows the transaction to continue. */
 static int count_commit(void *unused)
 {
     (void)unused;

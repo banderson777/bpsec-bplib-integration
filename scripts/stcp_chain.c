@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -13,6 +14,7 @@ static size_t bytes;
 static uint64_t count;
 static struct timespec finish;
 
+/** Terminate this standalone benchmark on any failed transport or worker invariant. */
 static void require(int ok, const char *op)
 {
     if (!ok) {
@@ -21,6 +23,7 @@ static void require(int ok, const char *op)
     }
 }
 
+/** Create one loopback connection, handing socket ownership to its two adapters. */
 static void link_pair(int i)
 {
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
@@ -38,20 +41,27 @@ static void link_pair(int i)
             BPLib_TCPCLA_Attach(&rx[i], peer) == BPLIB_SUCCESS, "attach");
 }
 
+/** Send exactly one configured frame with a 30-second timeout on link i. */
 static void send_frame(int i, void *frame)
 {
     require(BPLib_TCPCLA_Send(&tx[i], frame, bytes, 30000) == BPLIB_SUCCESS, "send");
 }
 
+/** Receive in sequence on the assigned link. The last worker records completion
+ * on the monotonic clock. The parent keeps the index alive through pthread_join. */
 static void *forward(void *arg)
 {
     int i = *(int *)arg;
-    uint64_t *frame = malloc(bytes);
+    /* Frame sizes need not be multiples of eight. Decode only the prefix. */
+    unsigned char *frame = malloc(bytes);
     require(frame != NULL, "allocate");
     for (uint64_t id = 0; id < count; ++id) {
         size_t len = 0;
         require(BPLib_TCPCLA_Receive(&rx[i], frame, bytes, &len, 30000) == BPLIB_SUCCESS &&
-                len == bytes && be64toh(*frame) == id, "receive or sequence");
+                len == bytes, "receive");
+        uint64_t sequence;
+        memcpy(&sequence, frame, sizeof(sequence));
+        require(be64toh(sequence) == id, "sequence");
         if (i < 3) send_frame(i + 1, frame);
     }
     if (i == 3) clock_gettime(CLOCK_MONOTONIC, &finish);
@@ -59,6 +69,8 @@ static void *forward(void *arg)
     return NULL;
 }
 
+/** Measure four STCP hops for a positive frame count and 8-byte to 16-MiB frames.
+ * Arguments are trusted benchmark inputs. The first eight bytes carry the sequence. */
 int main(int argc, char **argv)
 {
     if (argc != 3) return 2;
@@ -74,10 +86,11 @@ int main(int argc, char **argv)
         if (i < 3) link_pair(i + 1);
         require(!pthread_create(&threads[i], NULL, forward, &index[i]), "worker");
     }
-    uint64_t *frame = calloc(1, bytes);
+    unsigned char *frame = calloc(1, bytes);
     require(frame != NULL, "allocate");
     for (uint64_t id = 0; id < count; ++id) {
-        *frame = htobe64(id);
+        uint64_t sequence = htobe64(id);
+        memcpy(frame, &sequence, sizeof(sequence));
         send_frame(0, frame);
     }
     free(frame);

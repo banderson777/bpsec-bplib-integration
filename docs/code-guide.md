@@ -101,7 +101,7 @@ databases are outside this inventory.
 | `demo/test_report_archive.py` | Tests report archive persistence and validation |
 | `demo/test_five_node.py` | Baseline transfer, custody drain, and optional security, storage, and endpoint restart scenarios |
 | `demo/test_five_node_faults.py` | Link outage, relay restart, and retained duplicate replay scenarios |
-| `demo/test_custody_edges.py` | Native storage recovery, expiration during a link outage, and mid-transfer TCPCL disconnect regressions |
+| `demo/test_custody_edges.py` | Native storage recovery, outage expiration, mixed-security rejection and mid-transfer disconnect with bounded listener recovery |
 | `demo/test_lunar_four.py` | Four protected lunar sources, shared or dedicated MOCs, per-hop routing, outage and payload verification |
 | `demo/test_lunar_load.py` | Timed ten-node mixed-size traffic, per-node sampling, MOC verification and custody drain |
 | `demo/lunar_load_metrics.py` | Correlates native monotonic-clock events with offered records and computes throughput, latency and queue measurements |
@@ -113,7 +113,7 @@ databases are outside this inventory.
 | `demo/test_orbit_contact_trace.py` | Verifies listener attribution, missing peer ports, observation boundaries and wait units |
 | `demo/test_lunar_resources.py` | Checks resource units, timing boundaries, relay deduplication and contact attribution |
 | `demo/test_five_node_stream.py` | Streaming record encoding, growing playlist, and archive verification tests |
-| `demo/test_child_startup.py` | Repeated cold native starts, with per-node child identity and readiness checks |
+| `demo/test_child_startup.py` | Repeated cold native starts, with child identity, readiness and delayed publication checks after host line buffering |
 | `demo/delay_task_publication.c` | Linux test preload that holds the CLA Out 1 creator before OSAL publishes its task ID |
 | `demo/test_node_health.py` | Host process and BPNode application readiness tests |
 | `demo/test_endpoint_restart.py` | Launch an isolated native mission and verify same-process BPNode restart and key rotation |
