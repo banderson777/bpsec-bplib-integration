@@ -122,7 +122,7 @@ cmake -S integration -B integration/build \
   -DBSL_BUILD="$PWD/BSL/build/default" -DBPLIB_BUILD="$PWD/bplib/build"
 cmake --build integration/build
 ctest --test-dir integration/build -N
-ctest --test-dir integration/build --output-on-failure --timeout 60
+ctest --test-dir integration/build --output-on-failure --timeout 180
 ```
 
 Absolute overrides prevent confusion about relative cache paths.

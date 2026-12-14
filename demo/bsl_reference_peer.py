@@ -1,4 +1,4 @@
-"""Independent RFC 9173 wire peer for the two supported C endpoint profiles.
+"""Independent RFC 9173 wire peer for strict BIB, BCB and historical lab fixtures.
 
 Only test keys belong here. The caller supplies a separate 96-bit IV per
 BCB. The peer implements scope 7 for the checksummed primary and CRC-free encrypted payload.
@@ -110,3 +110,34 @@ def accept(blocks, key, integrity):
         if not hmac.compare_digest(bib[4], asb(1, 1, [[1, 7], [3, 7]], digest)):
             raise ValueError('invalid BIB')
     return [primary, payload]
+
+
+def standard_vectors():
+    """Derive fixed known answers without production encoders or cryptography.
+
+    Test keys only. A unique IV is mandatory on live traffic. The fixed
+    plaintext, key and IV below define one repeatable test, never a sender.
+    Export hexadecimal bytes so Rust can test the same independent oracle.
+    """
+    def frame(blocks):
+        """Encode RFC 9171 §4.2.1 outer framing with definite inner arrays."""
+        return (bytes([0x9f]) + sequence(*blocks) + bytes([0xff])).hex()
+
+    primary = primary_crc([7, 4, 0, [2, [50, 1]], [2, [10, 1]], [2, [10, 0]],
+                           [1000, 1], 3600000])
+    target = [1, 1, 0, 0, b'CCSDS interoperability']
+    bib = [11, 2, 0, 0, b'']
+    ippt = scope(primary, target, bib) + cbor2.dumps(target[4])
+    digest = hmac.digest(bytes(range(64, 128)), ippt, 'sha512')
+    bib[4] = asb(1, 1, [[1, 7], [3, 7]], digest)
+    encrypted = protect(primary, target, bytes(range(32)), None, [bytes(range(12))])
+    return dict(plain=frame([primary, target]), bib=frame([primary, bib, target]),
+                bcb=frame(encrypted), accept=cbor2.dumps([13, {1: [[7, 5, [1]]]}]).hex(),
+                refuse=cbor2.dumps([13, {-1: [[[2, [50, 1]], 5, [1]]]}]).hex(),
+                sparse=cbor2.dumps([13, {1: [[7, 5, [1, 2, 1]]], -1: [[7, 6, 2]]}]).hex())
+
+
+if __name__ == '__main__':
+    # Byte-stable exchange file, with only public test parameters.
+    for name, value in standard_vectors().items():
+        print(name, value)

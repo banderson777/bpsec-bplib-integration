@@ -167,12 +167,12 @@ static void failures(void)
     const enum fault setup[] = {KEY, REGISTER}, source[] = {COPY, CREATE, ENCODE};
     for (size_t i = 0; i < 2; ++i) {
         inject(setup[i], 2);
-        assert(BPLib_BSL_SecurityInitWithIntegrity(key, bib_key) != 0);
+        assert(BPLib_BSL_SecurityInitExperimental(key, bib_key) != 0);
         rejected(true, plain, sizeof(plain));
-        assert(!BPLib_BSL_SecurityInitWithIntegrity(key, bib_key));
+        assert(!BPLib_BSL_SecurityInitExperimental(key, bib_key));
         BPLib_BSL_SecurityClose();
     }
-    assert(!BPLib_BSL_SecurityInitWithIntegrity(key, bib_key));
+    assert(!BPLib_BSL_SecurityInitExperimental(key, bib_key));
     for (size_t i = 0; i < 3; ++i) {
         inject(source[i], source[i] == CREATE ? 2 : 1);
         rejected(true, plain, sizeof(plain));

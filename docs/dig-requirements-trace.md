@@ -1,5 +1,7 @@
 # NASA DIG requirements traceability
 
+See the [custody and security profile matrix](standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
+
 [Requirement matrix](dig-requirements-trace.csv) for the four supplied Preliminary Release 3 DIG documents. Each row identifies a requirement and its physical PDF page. L3–L5 are dated December 12, 2025 and L6 January 28, 2026.
 
 The matrix indexes 964 distinct recommendations. Source text was extracted by identifier and may omit text continuing across page breaks. Consult the original clause for conditions, exceptions, rationale and allocation. The two file columns use paths relative to their respective repository roots. The C baseline is fba13de with its pinned bplib, BPNode and BSL revisions. The Rust baseline is 8812b3b.

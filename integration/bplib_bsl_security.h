@@ -17,32 +17,43 @@
  */
 int BPLib_BSL_SecurityInit(const uint8_t key[32]);
 
-/** Enable full-scope payload BIB and two single-target BCBs. An optional
- * dedicated 64-byte HMAC-SHA-512 key enables the combined endpoint policy.
- * A NULL integrity key selects the legacy single-BCB policy. */
+/** Select exactly one key in strict mode. A 32-byte AES key enables
+ * BCB-AES-256-GCM, a 64-byte HMAC key enables BIB-HMAC-SHA-512.
+ * Both use scope 7. Both keys together require experimental_combined=true
+ * for the historical lab only (RFC 9172 §3.9). Returns -1 on mismatch. */
+int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity_key[64],
+                                   uint32_t allocator, bool experimental_combined);
+
+/** Historical lab opt-in. AES is mandatory, a non-null HMAC key selects
+ * the experimental two-BCB arrangement. Never select by trial decoding. */
+int BPLib_BSL_SecurityInitExperimental(const uint8_t key[32], const uint8_t integrity_key[64]);
+
+/** Strict AES-only entry point. Reject a non-null additional integrity key
+ * instead of silently changing the requested security service. */
 int BPLib_BSL_SecurityInitWithIntegrity(const uint8_t key[32], const uint8_t integrity_key[64]);
 
-/** Initialize the lab keys and bind protected application data to ipn:allocator.50.1.
+/** Initialize strict AES only (integrity_key must be NULL) and bind protected application data to ipn:allocator.50.1.
  * Source and security-source identities remain in allocator zero. */
 int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t integrity_key[64], uint32_t allocator);
 
-/** Configure the four-source native lab with required BIB and BCB group keys.
+/** Experimental combined profile only. Configure the four-source native lab with required BIB and BCB group keys.
  * Pass a source node (10–13), or zero for the shared receiver. */
 int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_key[64], unsigned source);
 
-/** Bind the protected payload to LUN(pair) and MOC(pair), for pair 1 through 4. */
+/** Experimental combined profile only. Bind the protected payload to LUN(pair) and MOC(pair), for pair 1 through 4. */
 int BPLib_BSL_SecurityInitLunarPair(const uint8_t key[32], const uint8_t integrity_key[64], unsigned pair);
 
 /** Release the library and its key store. Safe to call when uninitialized. */
 void BPLib_BSL_SecurityClose(void);
 
-/** Encrypt (protect=true) or authenticate and decrypt (protect=false) payload
+/** Protect (protect=true) or verify and open (protect=false) payload
  * block 1 of a nonfragmented BPv7 bundle between the configured endpoints.
- * Both profiles require a valid primary CRC under RFC 9171 section 4.3.1.
+ * All profiles require a valid primary CRC under RFC 9171 section 4.3.1.
  * Acceptance terminates security at the destination and returns plaintext for
  * local delivery. An intermediate acceptor forwarding that plaintext would
  * also need to restore target CRCs under RFC 9173 section 4.8.2.
- * The default policy requires one payload AES-256-GCM BCB. Combined policy
+ * The default policy requires one payload AES-256-GCM BCB. Integrity-only
+ * requires one full-scope plaintext BIB. Experimental combined policy
  * requires an encrypted payload and encrypted full-scope HMAC-SHA-512 BIB.
  * The default security source is ipn:10.0. In the lunar profile, source nodes
  * 10 through 13 use their own service-zero EID as security source, and the

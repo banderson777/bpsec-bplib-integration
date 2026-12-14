@@ -163,6 +163,7 @@ def launch_node(args, processes, node, *, measure_load=False):
     if measure_load:
         env['BPNODE_DEMO_MEASURE_LOAD'] = '1'
     if node <= 4 or node >= 7:
+        env["BPNODE_DEMO_SECURITY_PROFILE"] = "experimental-combined"
         env['BPNODE_DEMO_BIB_KEY_FILE'] = str(run / f'node{node}/integrity.key')
     if node <= 4:
         if getattr(args, 'source_custody_window', None) is not None:

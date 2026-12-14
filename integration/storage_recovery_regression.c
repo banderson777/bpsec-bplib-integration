@@ -302,6 +302,8 @@ BPLib_Status_t BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t *inst, BPLib_CT_O
     for (size_t i=0;i<count;++i)
     {
         BPLib_CT_BundleSeqCollection_t *original=&body.BundleSeqCollections[i];
+        assert(parsed[i].Legacy == original->Legacy);
+        if (!original->SeqId) assert(BPLib_EID_IsMatch(&parsed[i].Destination,&original->Destination));
         assert(parsed[i].SeqId==original->SeqId && parsed[i].FirstSeqNum==original->FirstSeqNum);
         assert(parsed[i].DispositionCode==original->DispositionCode && parsed[i].SeqRangeLen==original->SeqRangeLen);
         assert(memcmp(parsed[i].SeqRange,original->SeqRange,sizeof(parsed[i].SeqRange))==0);
@@ -314,7 +316,7 @@ BPLib_Status_t BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t *inst, BPLib_CT_O
 }
 /** Return the fixed remote endpoint for outgoing CCS fixtures. */
 static BPLib_EID_t sender_peer(void)
-{ BPLib_EID_t peer=BPLIB_EID_INSTANCE; peer.Node=2; return peer; }
+{ BPLib_EID_t peer=BPLIB_EID_INSTANCE; peer.Node=2; peer.Service=0; return peer; }
 /** Insert one sequence and disposition into the active outgoing CCS slot. */
 static size_t sender_add(uint64_t number,uint64_t id,BPLib_CT_DispositionCode_t code)
 {
@@ -322,7 +324,7 @@ static size_t sender_add(uint64_t number,uint64_t id,BPLib_CT_DispositionCode_t 
     cteb.BlockSrcAdminEID=sender_peer();
     size_t slot=BPLib_CT_GetOpenCcsIdx(&instance,&cteb.BlockSrcAdminEID,id);
     assert(slot<BPLIB_CT_MAX_OPEN_CCS);
-    assert(BPLib_CT_AddToOpenCcs(&instance,slot,0,&cteb,code)==BPLIB_SUCCESS);
+    assert(BPLib_CT_AddToOpenCcs(&instance,slot,0,&cteb,NULL,code)==BPLIB_SUCCESS);
     return slot;
 }
 /** Reset open CCS state, capture history, and the size trigger for one case. */
@@ -407,10 +409,10 @@ static void ccs_sender(void)
     assert(single.FirstSeqNum==BPLIB_CT_MAX_CCS_SEQUENCE_SPAN+100ULL && single.SeqRangeLen==1 && size==BPLIB_MINIMUM_ENCODED_CCS_LEN+1);
     assert(BPLib_CT_InsertOldSeqNumToOpenCcs(NULL,0,&size)==BPLIB_NULL_PTR_ERROR);
     BPLib_CustodyBlockData_t data={0};
-    assert(BPLib_CT_AddToOpenCcs(NULL,0,0,&data,1)==BPLIB_NULL_PTR_ERROR);
-    assert(BPLib_CT_AddToOpenCcs(&instance,BPLIB_CT_MAX_OPEN_CCS,0,&data,1)!=BPLIB_SUCCESS);
-    assert(BPLib_CT_AddToOpenCcs(&instance,0,BPLIB_MAX_NUM_CONTACTS,&data,1)==BPLIB_INVALID_CONT_ID_ERR);
-    assert(BPLib_CT_AddToOpenCcs(&instance,0,0,&data,2)==BPLIB_INVALID_CONFIG_ERR);
+    assert(BPLib_CT_AddToOpenCcs(NULL,0,0,&data,NULL,1)==BPLIB_NULL_PTR_ERROR);
+    assert(BPLib_CT_AddToOpenCcs(&instance,BPLIB_CT_MAX_OPEN_CCS,0,&data,NULL,1)!=BPLIB_SUCCESS);
+    assert(BPLib_CT_AddToOpenCcs(&instance,0,BPLIB_MAX_NUM_CONTACTS,&data,NULL,1)==BPLIB_INVALID_CONT_ID_ERR);
+    assert(BPLib_CT_AddToOpenCcs(&instance,0,0,&data,NULL,2)==BPLIB_INVALID_CONFIG_ERR);
     assert(BPLib_CT_GetOpenCcsIdx(NULL,&peer,7)==BPLIB_CT_MAX_OPEN_CCS);
     idle();
 }
@@ -478,10 +480,12 @@ static void ccs_collections(void)
     CHECK_CCS(3, 0xa1,1,0x83,0x83,1,7,1,0x83,2,8,1,0x83,3,9,1);
     CHECK_CCS(2, 0xa2,1,0x81,0x83,1,7,0x83,1,1,1,0x20,0x81,0x83,1,8,1);
     /* The existing storage fixtures exercise an empty map as a no-op. */
-    CHECK_CCS(0, 0xa1,1,0x80);
+    CHECK_CCS(0, 0xa2,1,0x80,1,0x81,0x83,1,7,1);
+    CHECK_CCS(0, 0xa2,1,0x80,0x20,0x83,1,7,1);
+    CHECK_CCS(1, 0xa2,0x20,0x80,1,0x81,0x83,1,7,1);
     CHECK_CCS(0, 0xa1,1,0x81,0x84,1,7,1,0);
     CHECK_CCS(0, 0xa1,1,0x81,0x83,0,7,1);
-    CHECK_CCS(0, 0xa1,1,0x81,0x83,0x82,2,0x82,10,0,7,1);
+    CHECK_CCS(0, 0xa1,1,0x81,0x83,0x82,2,0x82,0,0,7,1);
     CHECK_CCS(0, 0xa1,1,0x81,0x83,1,7,0x81,0);
     CHECK_CCS(0, 0xa1,1,0x81,0x83,1,7,0x82,1,1);
     CHECK_CCS(0, 0xa1,1,0x81,0x83,1,0x1b,255,255,255,255,255,255,255,255,2);
@@ -494,11 +498,72 @@ static void ccs_collections(void)
 #undef CHECK_CCS
 }
 
+/** CCSDS 734.6-O-1 §3.2. Two destinations may use identical sequence
+ * numbers. Changing only the service must split the reply, including when
+ * the first queued disposition is a refusal. A legacy peer cannot use zero. */
+static void scoped_replies(void)
+{
+    sender_reset();
+    BPLib_CustodyBlockData_t offer = {.BundleSeqNum=7, .BlockSrcAdminEID=sender_peer()};
+    BPLib_EID_t dest = BPLIB_EID_INSTANCE;
+    dest.Node=50;
+    for (int i=0; i<2; ++i)
+    {
+        size_t slot = BPLib_CT_GetOpenCcsIdx(&instance, &offer.BlockSrcAdminEID, 0);
+        dest.Service = i+1;
+        assert(BPLib_CT_AddToOpenCcs(&instance,slot,0,&offer,&dest,i ? 1 : -1)==BPLIB_SUCCESS);
+    }
+    sender_flush();
+    assert(sent_count==2 && sent_ccs[0].BundleSeqCollections[1].Destination.Service==1 &&
+           sent_ccs[1].BundleSeqCollections[0].Destination.Service==2);
+    sender_reset();
+    instance.Ct.LegacyCcsPeer=offer.BlockSrcAdminEID.Node;
+    assert(BPLib_CT_AddToOpenCcs(&instance,0,0,&offer,&dest,1)==BPLIB_INVALID_CONFIG_ERR);
+    sender_add(7,3,1);
+    sender_flush();
+    assert(sent_count==1 && sent_ccs[0].BundleSeqCollections[0].Legacy);
+    instance.Ct.LegacyCcsPeer=0;
+}
+
+/** Independent map bodies from demo/bsl_reference_peer.py. The type-13
+ * envelope is covered separately by the BPLib canonical payload tests. */
+static void ccs_known_answers(void)
+{
+    static const uint8_t accept[] = {0xa1,1,0x81,0x83,7,5,0x81,1};
+    static const uint8_t refuse[] = {0xa1,0x20,0x81,0x83,0x82,2,0x82,0x18,50,1,5,0x81,1};
+    static const uint8_t sparse[] = {0xa2,1,0x81,0x83,7,5,0x83,1,2,1,0x20,0x81,0x83,7,6,2};
+    static const uint8_t empty[] = {0xa1,1,0x80};
+    const UsefulBufC maps[] = {{accept,sizeof accept},{refuse,sizeof refuse},
+                               {sparse,sizeof sparse},{empty,sizeof empty}};
+    const size_t counts[] = {1,1,2,0};
+    for (size_t i=0;i<4;++i)
+    {
+        BPLib_CT_DeserializedCcs_t body={0};
+        QCBORDecodeContext dec;
+        QCBORDecode_Init(&dec,maps[i],QCBOR_DECODE_MODE_NORMAL);
+        assert(BPLib_QCBOR_BundleSeqCollectionParserImpl(&dec, body.BundleSeqCollections,
+            &body.NumBundleSeqCollections)==BPLIB_SUCCESS);
+        assert(QCBORDecode_Finish(&dec)==QCBOR_SUCCESS && body.NumBundleSeqCollections==counts[i]);
+        if (i<2)
+        {
+            uint8_t data[64];
+            QCBOREncodeContext enc;
+            UsefulBufC result;
+            QCBOREncode_Init(&enc,(UsefulBuf){data,sizeof data});
+            assert(BPLib_CBOR_EncodeCcs(&enc,&body)==BPLIB_SUCCESS);
+            assert(QCBOREncode_Finish(&enc,&result)==QCBOR_SUCCESS);
+            assert(result.len==maps[i].len && !memcmp(result.ptr,maps[i].ptr,result.len));
+        }
+    }
+}
+
 /** Decode administrative custody collections and reject unsupported disposition or range
  * encodings. */
 static void ccs_parse(void)
 {
     ccs_collections();
+    scoped_replies();
+    ccs_known_answers();
     BPLib_CT_BundleSeqCollection_t parsed[BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS];
     const int64_t codes[]={1,-1,2,0,INT64_C(4294967297),-INT64_C(4294967295),INT64_MAX,INT64_MIN};
     for (size_t i=0;i<sizeof(codes)/sizeof(codes[0])+1;++i)
@@ -515,7 +580,7 @@ static void ccs_parse(void)
         QCBORDecodeContext dec; QCBORDecode_Init(&dec,bytes,QCBOR_DECODE_MODE_NORMAL);
         size_t count=99;
         BPLib_Status_t status=BPLib_QCBOR_BundleSeqCollectionParserImpl(&dec,parsed,&count);
-        if (i<3) { assert(status==BPLIB_SUCCESS && count==1 && (int64_t)parsed[0].DispositionCode==codes[i]); }
+        if (i<2) { assert(status==BPLIB_SUCCESS && count==1 && (int64_t)parsed[0].DispositionCode==codes[i]); }
         else assert(status==BPLIB_CBOR_DEC_INV_DISP_CODE_ERR && count==0);
     }
     size_t count=99;

@@ -65,6 +65,7 @@ lab.output.mkdir(exist_ok=True)
 expected = [p.read_bytes() for p in sorted(lab.inputs.glob("*.adu"))]
 assert len(expected) == count + 1
 source, sink = lab.runtime / "node1", lab.runtime / "node5"
+os.environ["BPNODE_DEMO_SECURITY_PROFILE"] = "experimental-combined"
 os.environ["BPNODE_DEMO_PQ"] = "1"
 for path in [source / "video.key", sink / "video.key", lab.key]:
     path.unlink()

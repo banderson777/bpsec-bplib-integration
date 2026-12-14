@@ -60,6 +60,7 @@ class Lab:
         cmd, env = node_command(self.runtime, node, self.port if port is None else port)
         env.update(settings)
         if node in (1, 5):
+            env["BPNODE_DEMO_SECURITY_PROFILE"] = "experimental-combined"
             env['BPNODE_DEMO_BIB_KEY_FILE'] = str(self.key)
         if node == 1:
             env['BPNODE_DEMO_FEED_GATE'] = '1'

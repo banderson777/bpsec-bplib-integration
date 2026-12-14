@@ -56,9 +56,9 @@ size_t BPLib_CT_GetOpenCcsIdx(BPLib_Instance_t *inst,BPLib_EID_t *peer,uint64_t 
 { (void)inst;(void)peer;(void)sequence;return 0; }
 /** Count accepted and refused dispositions without sending a real signal. */
 BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *inst,size_t slot,uint32_t contact,
-                                  BPLib_CustodyBlockData_t *cteb,BPLib_CT_DispositionCode_t code)
+                                  BPLib_CustodyBlockData_t *cteb,BPLib_EID_t *destination,BPLib_CT_DispositionCode_t code)
 {
-    (void)inst;(void)slot;(void)contact;(void)cteb;
+    (void)destination;(void)inst;(void)slot;(void)contact;(void)cteb;
     if (fail_signal) return BPLIB_BUF_LEN_ERROR;
     signals++; if(code==BPLib_CT_CustodyAccepted)accepted++;else refused++;
     return BPLIB_SUCCESS;

@@ -2,6 +2,13 @@
 
 This optional native test feeds real BPv7 bundles from the compiled BPLib–BSL C bridge into NASA's `hdtn-one-process` UDP ingress and inspects the UDP outduct toward mission operations. It also tests HDTN as the security source and as a transparent relay. The harness supplies traffic and observes delivery in place of a full lunar network. It uses allocator-zero two-component IPN endpoints, AES-256-GCM, 96-bit IVs, scope 7, and optionally HMAC-SHA-512 on the payload with the BIB itself encrypted.
 
+The [current profile matrix](standards-profiles.md) supersedes historical
+same-source combined security guidance. The custody harness waits for the
+pinned UDP listener, next hop 50 and ingress forwarding path before sending
+the first datagram. Its readiness timeout is 30 seconds. No data probe is
+replayed to make the test pass. Run the full CTest group with a timeout
+of at least 180 seconds per test to include two custody retry intervals.
+
 ## Reproduce
 
 Start in the recursive C integration checkout with its [native build dependencies](quickstart.md). On Ubuntu, build both implementations:
@@ -109,7 +116,7 @@ and [C endpoint checks](../integration/bplib_bsl_security.c).
 * **Primary integrity.** Neither C profile targets the primary block with a BIB. RFC 9171 therefore requires a primary CRC, even when BPSec authenticates the primary as associated data. The bridge rejects a missing CRC on input to either transformation. The decoder verifies a supplied CRC. The native restart probe and interoperability fixtures now supply CRC-32C, including after changing a timestamp or endpoint. The endpoint regression checks CRC-16 and CRC-32C, omitted and corrupted values, and a cryptographically valid BCB over a CRC-free primary. [RFC 9171 §4.3.1](https://www.rfc-editor.org/rfc/rfc9171.html#section-4.3.1)
 * **Encrypted payload.** Both endpoint profiles remove the payload CRC before encryption and require a CRC-free encrypted target on reception. A negative test adds a mathematically valid CRC to the ciphertext and requires rejection with no output. This catches a wire-format error that the GCM tag alone does not detect. [RFC 9173 §4.8.1](https://www.rfc-editor.org/rfc/rfc9173.html#section-4.8.1)
 * **Plaintext forwarded after decryption.** Our C acceptor delivers locally. HDTN in the acceptor case forwards onward, which requires a restored target CRC when security protection ends. With a valid primary CRC, the pinned HDTN still emitted payload CRC type zero. The test records that known failure separately from successful plaintext recovery and checks the checksum value if HDTN supplies one. [RFC 9173 §4.8.2](https://www.rfc-editor.org/rfc/rfc9173.html#section-4.8.2)
-* **BCB grouping and IV uniqueness.** The combined C profile follows the separate-BCB construction in §3.9 and uses distinct IVs for the payload and BIB. A literal reading of the shared-target rule in §3.8 conflicts with that construction. Treat this profile as a documented interoperability choice. Copying the pinned HDTN multi-target encryption loop would reuse a key and IV for separate encryptions, in violation of RFC 9173. [RFC 9172 §3.8](https://www.rfc-editor.org/rfc/rfc9172.html#section-3.8) · [§3.9](https://www.rfc-editor.org/rfc/rfc9172.html#section-3.9) · [RFC 9173 §4.6](https://www.rfc-editor.org/rfc/rfc9173.html#section-4.6) · [HDTN encryption loop](https://github.com/nasa/HDTN/blob/f92cec5cad507cb69a3a05188334ba29ffdbbf5e/common/bpsec/src/BpSecBundleProcessor.cpp#L1013)
+* **BCB grouping and IV uniqueness.** Separate IVs prevent reuse across these two encryption operations. [RFC 9172 §3.9](https://www.rfc-editor.org/rfc/rfc9172.html#section-3.9) distinguishes encrypting an existing BIB from originating both services at one security source. The historical same-source arrangement is [experimental](standards-profiles.md). Rejection of that layout alone does not establish a violation by HDTN.
 * **Security-source identity.** Both service-zero and service-one IPN EIDs can identify the source node. The C endpoint pins a specific EID as a local authorization decision. The profile mismatch alone gives no reason to broaden that trust. [RFC 9172 §3.6](https://www.rfc-editor.org/rfc/rfc9172.html#section-3.6) · [RFC 9758 §5.3](https://www.rfc-editor.org/rfc/rfc9758.html#section-5.3)
 
 ### Validation record

@@ -323,7 +323,7 @@ Use the ordinary one-second STCP relay, for example build custody_node
 with `cargo build --release --locked --no-default-features --features stcp --bin custody_node`.
 Stage full_endpoint and custody_node together as bpnode_exec_t.
 
-The [runner](../scripts/compare_pq.py) sets BPNODE_DEMO_PQ=1, generates
+The [runner](../scripts/compare_pq.py) sets `BPNODE_DEMO_PQ=1` and `BPNODE_DEMO_SECURITY_PROFILE=experimental-combined`, generates
 new keys before timing and labels PEMs bpnode_lab_key_t. The initial timed
 harness used private files inheriting bpnode_lab_data_t. Both stacks also
 passed an eight-segment run with the dedicated key labels. Pass the

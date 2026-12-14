@@ -113,7 +113,7 @@ def exercise(root, work, lib, combined, outgoing, transit=False, rust_cli=None):
     work.mkdir(mode=0o700)
     aes, hmac = os.urandom(32), os.urandom(64)
     configure(root, work, combined, outgoing, aes, hmac)
-    if lib.BPLib_BSL_SecurityInitWithIntegrity(aes, hmac if combined else None):
+    if lib.BPLib_BSL_SecurityInitExperimental(aes, hmac if combined else None):
         raise RuntimeError('BSL initialization failed')
     stamp = time.time_ns() // 1000000 - 946684800000
     primary = primary_crc([7, 4, 0, [2, [50, 1]], [2, [10, 1]], [2, [10, 0]], [stamp, 1], 600000])
@@ -250,7 +250,7 @@ def main():
         run = Path(tempfile.mkdtemp(prefix='hdtn-interop-'))
     print(f'HDTN evidence: {run}', flush=True)
     lib = ctypes.CDLL(str(args.library.resolve()))
-    lib.BPLib_BSL_SecurityInitWithIntegrity.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    lib.BPLib_BSL_SecurityInitExperimental.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     lib.BPLib_BSL_SecurityTransform.argtypes = [ctypes.c_bool, ctypes.c_void_p, ctypes.c_size_t,
                                                 ctypes.c_void_p, ctypes.c_size_t,
                                                 ctypes.POINTER(ctypes.c_size_t)]

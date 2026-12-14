@@ -1,5 +1,7 @@
 # NASA BPSec (BSL) + BPLib integration
 
+See the [custody and security profile matrix](docs/standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
+
 See the [signed post-quantum transfer qualification](docs/alma10-pq.md) for the five-node C and Rust results, reproduction steps and limits.
 
 This workspace combines NASA AMMOS BSL, NASA BPLib, and the cFS BPNode app

@@ -18,6 +18,7 @@
 static BSL_LibCtx_t library;
 static bool initialized;
 static bool integrity_enabled;
+static bool integrity_only;
 static uint32_t destination_allocator, destination_node;
 /* The ordinary endpoint profile pins node 10. The lunar lab provisions a
  * source interval at startup and pins each ASB to the current primary source
@@ -75,33 +76,43 @@ int BPLib_BSL_SecurityInit(const uint8_t key[32])
     return BPLib_BSL_SecurityInitWithIntegrity(key, NULL);
 }
 
-/** Select the allocator-zero profile. A separate 64-byte BIB key enables payload
- * authentication and integrity (DIG DTN.3.00090 and DTN.3.00180). */
+/** RFC 9172 §3.9: a single source may not manufacture a plaintext
+ * integrity result by silently stacking BIB and BCB. Require explicit
+ * experimental selection for old lab captures and interoperability tests. */
 int BPLib_BSL_SecurityInitWithIntegrity(const uint8_t key[32], const uint8_t integrity_key[64])
 {
     return BPLib_BSL_SecurityInitForAllocator(key, integrity_key, 0);
 }
 
-/** Initialize the process-wide endpoint before starting workers. Register RFC 9173 contexts
- * for the supplied keys and restrict the destination to the configured allocator. Return zero
- * on success and -1 on setup failure or repeat initialization. */
+/** Strict initializer. A second key is a policy error, never permission
+ * to drop a requested service. Use the dedicated BIB API for integrity only. */
 int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t integrity_key[64], uint32_t allocator)
 {
-    if (!key || initialized) return -1;
+    if (!key || integrity_key) return -1;
+    return BPLib_BSL_SecurityInitProfile(key, NULL, allocator, false);
+}
+
+/** Register just the requested operations. Key ownership stays with the
+ * caller. No profile is inferred from incoming security blocks. */
+int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity_key[64],
+                                   uint32_t allocator, bool experimental_combined)
+{
+    if (initialized || (!key && !integrity_key) ||
+        experimental_combined != (key != NULL && integrity_key != NULL)) return -1;
     BSL_HostDescriptors_t descriptors = MockBPA_Agent_Descriptors(NULL);
     descriptors.get_sec_src_eid_fn = security_source;
     descriptors.block_create_fn = create_security_block;
     descriptors.block_remove_fn = MockBPA_RemoveBlock;
     if (BSL_HostDescriptors_Set(descriptors)) return -1;
     MockBPA_KeyStore_Init();
-    int result = load_key(key, 32, key_name);
+    int result = key ? load_key(key, 32, key_name) : 0;
     if (!result && integrity_key) result = load_key(integrity_key, 64, integrity_name);
     if (!result) result = BSL_API_InitLib(&library);
     if (!result)
     {
         BSL_SecCtxDesc_t bcb = {.execute = BSLX_BCB_Execute, .validate = BSLX_BCB_Validate};
         BSL_SecCtxDesc_t bib = {.execute = BSLX_BIB_Execute, .validate = BSLX_BIB_Validate};
-        result = BSL_API_RegisterSecurityContext(&library, RFC9173_CONTEXTID_BCB_AES_GCM, bcb);
+        if (key) result = BSL_API_RegisterSecurityContext(&library, RFC9173_CONTEXTID_BCB_AES_GCM, bcb);
         if (!result && integrity_key)
             result = BSL_API_RegisterSecurityContext(&library, RFC9173_CONTEXTID_BIB_HMAC_SHA2, bib);
         if (result) { int cleanup = BSL_API_DeinitLib(&library); (void)cleanup; }
@@ -111,8 +122,16 @@ int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t inte
     destination_allocator = allocator;
     destination_node = 50;
     integrity_enabled = integrity_key != NULL;
+    integrity_only = !key;
     initialized = true;
     return 0;
+}
+
+/** Explicit compatibility entry point for the pinned historical lab.
+ * With no MAC key, use the normal authenticated-encryption profile. */
+int BPLib_BSL_SecurityInitExperimental(const uint8_t key[32], const uint8_t integrity_key[64])
+{
+    return key ? BPLib_BSL_SecurityInitProfile(key, integrity_key, 0, integrity_key != NULL) : -1;
 }
 
 /** Initialize the opt-in lunar lab group keys before workers start. Source
@@ -120,7 +139,7 @@ int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t inte
 int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_key[64], unsigned source)
 {
     if (!integrity_key || (source != 0 && (source < 10 || source > 13))) return -1;
-    if (BPLib_BSL_SecurityInitForAllocator(key, integrity_key, 0)) return -1;
+    if (BPLib_BSL_SecurityInitExperimental(key, integrity_key)) return -1;
     first_source = source ? source : 10;
     last_source = source ? source : 13;
     return 0;
@@ -149,6 +168,7 @@ void BPLib_BSL_SecurityClose(void)
     MockBPA_KeyStore_Deinit();
     BSL_HostDescriptors_Clear();
     integrity_enabled = false;
+    integrity_only = false;
     initialized = false;
     pthread_mutex_unlock(&mutex);
 }
@@ -370,7 +390,7 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
         }
         if (block->blk_type == 12)
         {
-            if (protect || bcbs == 2 || !accept_bcb(block, &bcb_targets[bcbs], nonces[bcbs])) goto done;
+            if (protect || integrity_only || bcbs == 2 || !accept_bcb(block, &bcb_targets[bcbs], nonces[bcbs])) goto done;
             /* Direct policy execution requires BSL to cache the received BCB first. */
             BSL_CanonicalBlock_t metadata;
             if (MockBPA_GetBlockMetadata(&container.bundle_ref, block->blk_num, &metadata) ||
@@ -387,7 +407,12 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
     {
         /* RFC 9173 requires removing the target CRC before either security operation. */
         payload->crc_type = 0;
-        if (integrity_enabled)
+        if (integrity_only)
+        {
+            /* RFC 9173 §3.8.1 authenticates the CRC-free target. */
+            if (!apply_security(&container, true, true, 1, next_number)) goto done;
+        }
+        else if (integrity_enabled)
         {
             if (next_number > UINT64_MAX - 2) goto done;
             bib_number = next_number++;
@@ -400,6 +425,17 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
                 !memcmp(nonces[0], nonces[1], sizeof(nonces[0]))) goto done;
         }
         else if (!apply_security(&container, true, false, 1, next_number)) goto done;
+    }
+    else if (integrity_only)
+    {
+        /* Check target, source, HMAC variant and scope before BSL verification. */
+        /* A plaintext BIB, unlike one recovered by a BCB operation, has
+         * not been indexed in the BSL bundle state yet. */
+        BSL_CanonicalBlock_t metadata;
+        if (!bib_number || bcbs || !accept_bib(find_block(bundle, bib_number)) ||
+            MockBPA_GetBlockMetadata(&container.bundle_ref, bib_number, &metadata) ||
+            BSL_BundleRefState_CacheASB(container.bundle_ref.bsl_data, &container.bundle_ref, &metadata) ||
+            !apply_security(&container, false, true, 1, bib_number)) goto done;
     }
     else if (integrity_enabled)
     {
@@ -419,9 +455,9 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
         !apply_security(&container, false, false, 1, bcb_numbers[0])) goto done;
 
     mock_bpa_ctr_sort_blocks(&container);
-    if (protect && integrity_enabled && !order_combined_blocks(bundle, bib_number)) goto done;
+    if (protect && integrity_enabled && !integrity_only && !order_combined_blocks(bundle, bib_number)) goto done;
     if (!mock_bpa_ctr_encode(&container) && container.encoded.len <= capacity &&
-        container.encoded.len <= BPLIB_MAX_BUNDLE_LEN && (!protect || !audit_source_iv(bundle)))
+        container.encoded.len <= BPLIB_MAX_BUNDLE_LEN && (!protect || integrity_only || !audit_source_iv(bundle)))
     {
         memcpy(output, container.encoded.ptr, container.encoded.len);
         *output_size = container.encoded.len;

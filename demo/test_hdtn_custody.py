@@ -16,10 +16,31 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 
 import cbor2
 from test_custody_edges import Lab, read_exact, relay_handshake, storage_recovery
 from test_hdtn_ground import block_crc, configure_route, wire
+
+
+def wait_station(process, path, timeout=30):
+    """Gate the first single-shot UDP offer on both the socket and route.
+
+    These log markers belong to the pinned HDTN build. Do not retry test
+    datagrams or let startup mask a lost transfer after readiness.
+    """
+    deadline = time.monotonic() + timeout
+    required = ('UdpBundleSink bound successfully on UDP port 4556',
+                'New Outduct Next Hop is 50',
+                'Ingress sending bundles to egress for outductArrayIndex=0')
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f'HDTN stopped during startup, inspect {path}')
+        log = path.read_text(errors='replace')
+        if all(marker in log for marker in required):
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f'HDTN ingress or route unavailable, inspect {path}')
 
 
 def station_transit(udp, frame):
@@ -135,6 +156,7 @@ def run(hdtn, build, work, port):
             cwd=station_dir, env=dict(os.environ, HDTN_SOURCE_ROOT=str(hdtn)),
             stdout=log, stderr=subprocess.STDOUT)
         stack.callback(stop_station, station)
+        wait_station(station, station_dir / "console.log")
         stop = threading.Event()
         with ThreadPoolExecutor(max_workers=1) as pool:
             lab.adapter = pool.submit(bridge, listener, udp, port + 23, stop)

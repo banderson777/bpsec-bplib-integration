@@ -32,7 +32,10 @@ class EndpointSecurity(unittest.TestCase):
         cls.lib.BPLib_BSL_SecurityInitLunarPair.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
         cls.lib.BPLib_BSL_SecurityInitLunar.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
         cls.lib.BPLib_BSL_SecurityInit.argtypes = [ctypes.c_void_p]
+        cls.lib.BPLib_BSL_SecurityInitProfile.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_bool]
         cls.lib.BPLib_BSL_SecurityInitWithIntegrity.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        cls.lib.BPLib_BSL_SecurityInitExperimental.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         cls.lib.BPLib_BSL_SecurityTransform.argtypes = [ctypes.c_bool, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
 
     def setUp(self):
@@ -53,6 +56,41 @@ class EndpointSecurity(unittest.TestCase):
         self.assertNotEqual(result, 0)
         self.assertEqual(length.value, 0)
         self.assertEqual(output.raw[:capacity], b'x' * capacity)
+
+    def test_strict_profiles(self):
+        """RFC 9172 §3.9. Never infer permission to stack BIB and BCB from two keys."""
+        aes, mac = bytes(range(32)), bytes(range(64, 128))
+        init = self.lib.BPLib_BSL_SecurityInitProfile
+        close = self.lib.BPLib_BSL_SecurityClose
+        close()
+        self.assertNotEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(aes, mac), 0)
+        for a, h, experimental in ((aes, mac, False), (None, None, False),
+                                   (None, mac, True), (aes, None, True)):
+            self.assertNotEqual(init(a, h, 0, experimental), 0)
+        vectors = peer.standard_vectors()
+        plain, signed, encrypted = (bytes.fromhex(vectors[n]) for n in ('plain', 'bib', 'bcb'))
+        self.assertEqual(init(aes, mac, 0, True), 0)
+        combined = self.transform(True, plain)
+        close()
+        for a, h, correct, wrong in ((None, mac, signed, encrypted), (aes, None, encrypted, signed)):
+            self.assertEqual(init(a, h, 0, False), 0)
+            self.assertEqual(cbor2.loads(self.transform(False, correct)), cbor2.loads(plain))
+            produced = self.transform(True, plain)
+            if h:
+                self.assertEqual(produced, signed)
+            else:
+                self.assertEqual(peer.accept(cbor2.loads(produced), aes, None), cbor2.loads(plain))
+            for invalid in (wrong, combined, plain, correct[:-1]):
+                self.transform(False, invalid, False)
+            for index in (0, 1, 2):
+                blocks = cbor2.loads(correct)
+                if index == 0:
+                    blocks[0][7] += 1
+                    blocks[0] = peer.primary_crc(blocks[0])
+                else:
+                    blocks[index][4] = blocks[index][4][:-1] + bytes([blocks[index][4][-1] ^ 1])
+                self.transform(False, wire(blocks), False)
+            close()
 
     def test_roundtrip_and_fresh_ivs(self):
         """Require distinct ciphertext on repeat protection and recover the original bundle."""
@@ -80,7 +118,7 @@ class EndpointSecurity(unittest.TestCase):
         for integrity in (None, bytes(range(64))):
             self.lib.BPLib_BSL_SecurityClose()
             key = bytes(range(32))
-            self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(key, integrity), 0)
+            self.assertEqual(self.lib.BPLib_BSL_SecurityInitExperimental(key, integrity), 0)
             produced = cbor2.loads(self.transform(True, self.plain))
             self.assertEqual(peer.accept(produced, key, integrity), plain)
             nonces = [bytes([ordinal + (2 if integrity else 0)]) * 12 for ordinal in (1, 2)]
@@ -140,7 +178,7 @@ class EndpointSecurity(unittest.TestCase):
             substituted[0] = peer.primary_crc(substituted[0])
             self.transform(False, wire(substituted), success=False)
         self.lib.BPLib_BSL_SecurityClose()
-        self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, integrity_key), 0)
+        self.assertEqual(self.lib.BPLib_BSL_SecurityInitExperimental(self.key, integrity_key), 0)
         self.transform(False, encrypted[1][1], success=False)
 
     def test_dedicated_moc_routes(self):
@@ -176,7 +214,7 @@ class EndpointSecurity(unittest.TestCase):
         aes_only = self.transform(True, self.plain)
         integrity_key = os.urandom(64)
         self.lib.BPLib_BSL_SecurityClose()
-        self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, integrity_key), 0)
+        self.assertEqual(self.lib.BPLib_BSL_SecurityInitExperimental(self.key, integrity_key), 0)
         self.transform(False, aes_only, False)
 
         protected = self.transform(True, self.plain)
@@ -191,7 +229,7 @@ class EndpointSecurity(unittest.TestCase):
             self.transform(False, wire(changed), False)
 
         self.lib.BPLib_BSL_SecurityClose()
-        self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, os.urandom(64)), 0)
+        self.assertEqual(self.lib.BPLib_BSL_SecurityInitExperimental(self.key, os.urandom(64)), 0)
         self.transform(False, protected, False)
         self.lib.BPLib_BSL_SecurityClose()
         self.assertEqual(self.lib.BPLib_BSL_SecurityInit(self.key), 0)
@@ -202,7 +240,7 @@ class EndpointSecurity(unittest.TestCase):
         primary = cbor2.loads(self.plain)[0]
         for key in (None, os.urandom(64)):
             self.lib.BPLib_BSL_SecurityClose()
-            self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, key), 0)
+            self.assertEqual(self.lib.BPLib_BSL_SecurityInitExperimental(self.key, key), 0)
             payload = [1, 1, 0, 1, b'payload', bytes(2)]
             crc = 0xffff
             for byte in cbor2.dumps(payload):
@@ -247,7 +285,7 @@ class EndpointSecurity(unittest.TestCase):
         """Both endpoint profiles require a valid primary CRC and a CRC-free ciphertext."""
         for integrity in (None, os.urandom(64)):
             self.lib.BPLib_BSL_SecurityClose()
-            self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, integrity), 0)
+            self.assertEqual(self.lib.BPLib_BSL_SecurityInitExperimental(self.key, integrity), 0)
             # An otherwise authentic GCM tag cannot replace the primary CRC.
             header, payload = cbor2.loads(self.plain)
             header.pop()
@@ -285,7 +323,7 @@ class EndpointSecurity(unittest.TestCase):
         """Require the complete detached authentication result for each security target."""
         for key in (None, os.urandom(64)):
             self.lib.BPLib_BSL_SecurityClose()
-            self.assertEqual(self.lib.BPLib_BSL_SecurityInitWithIntegrity(self.key, key), 0)
+            self.assertEqual(self.lib.BPLib_BSL_SecurityInitExperimental(self.key, key), 0)
             encrypted = self.transform(True, self.plain)
             for index, block in enumerate(cbor2.loads(encrypted)[1:], 1):
                 if block[0] != 12:

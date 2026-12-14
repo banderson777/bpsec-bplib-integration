@@ -2,15 +2,13 @@
 
 ## Wire compatibility
 
-Rebuild and install BPLib with BPNode. Before this change the decoder read a
-numeric sequence ID immediately below the disposition. Rust's default CCS
-puts a collection of triples there, producing C administrative record error
-−149 even after correct delivery. Both of the following forms now work for
-the nonzero numeric streams assigned by C. Each acknowledges sequence 7 in
-stream 1.
+Rebuild BPLib, BPNode and the integration bridge together. Both senders now
+default to CCSDS 734.6-O-1 collections. The C codec recognizes both shapes
+internally. The native receive path enforces the configured peer format before
+custody processing. For sequence 7 in stream 1 the encodings are
 
-* Direct C map `{1: [1, 7, [1]]}`
-* Rust CCSDS map `{1: [[1, 7, [1]]]}`
+* Standard map `{1: [[1, 7, [1]]]}`
+* Explicit compatibility map `{1: [1, 7, [1]]}`
 
 The parser accepts a single contiguous length or alternating included/gap
 lengths. It validates the whole map before exposing any entries. The total
@@ -18,13 +16,11 @@ across keys is bounded by `BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS` (5). Ranges
 must have odd length, at most 11 elements, positive counts, a bounded total
 span and no sequence overflow. Duplicate keys and overlapping included
 sequences are rejected. Old empty maps decoded from storage remain no-ops.
-Destination-scoped zero BSIDs are outside the C stream index. An EID cannot
-be safely mapped onto an unrelated numeric stream.
-
-C still emits direct triples. If a disposition changes while the earlier
-signal is open, the sender flushes it before staging the new response.
-The acceptance and refusal cannot appear together for the same sequence.
-No timer, retention limit or endpoint security policy changed.
+Zero BSID offers receive a destination-scoped CCS. The C sender uses
+nonzero streams for its own offers, so EID identifiers cannot release a
+numeric stream. When a disposition conflicts with a pending one, C flushes
+the first before staging the second. See the
+[standards matrix and migration steps](standards-profiles.md).
 
 ## Verify a rebuilt installation
 
@@ -56,7 +52,8 @@ SELECT count(*) FROM bundle_data WHERE is_custodial = 1;
 In local Ubuntu WSL2 testing, all four mixed 128-file trials delivered
 128 files plus the EOF record, and all four C controls drained too.
 The Rust default CCS format worked with the updated decoder. Older installed
-C binaries still need `RUST_BPNODE_CCS_FORMAT=legacy` at the Rust peer.
+C binaries require `RUST_BPNODE_CCS_FORMAT=legacy` and an explicit
+`RUST_BPNODE_LEGACY_CCS_PEER=ipn:30.0` when the old peer is node 30.
 
 For send-result handling, sustained 512-file measurements and the protected
 mid-transfer disconnect test, see [custody send timing](custody-send-timing.md).

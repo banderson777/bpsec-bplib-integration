@@ -12,8 +12,8 @@ requires the host BPA's OSAL startup wiring.
 The metadata adapter supplies BSL with views of BPLib primary and payload
 metadata. The five-node endpoint uses a separate wire bridge,
 `bplib_bsl_security.c`, to protect and accept encoded bundles through Mock BPA
-host callbacks. It supports an AES-256-GCM payload BCB and an optional combined
-BIB/BCB profile. The bridge constructs its own action set and checks the result
+host callbacks. It supports a scope-7 AES-256-GCM BCB or HMAC-SHA-512 BIB.
+The historical combination requires [experimental selection](../docs/standards-profiles.md). The bridge constructs its own action set and checks the result
 of each operation. General policy-provider dispatch across all four BPA
 interaction points would require additional BPNode wiring. See the
 [requirements and interface baseline](../docs/bsl-documents.md).
