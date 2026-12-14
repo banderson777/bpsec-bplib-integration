@@ -1,5 +1,103 @@
 # Signed post-quantum key delivery in the five-node lab
 
+## 4 MiB transfers with six trials per case
+
+[All 24 runs](alma10-pq-4mib.csv) passed. Each cell shows the median of
+six runs, calculated separately from unrounded values. Throughput divides
+4,096 KiB by delivery time, including the outage in interrupted runs.
+
+| Stack | Contact | KiB/s | Delivery s | Recovery s | Drain s |
+|---|---|---:|---:|---:|---:|
+| C | Live | 734.68 | 5.575 | — | 5.983 |
+| C | Interrupted | 270.12 | 15.164 | 4.808 | 15.573 |
+| Rust | Live | 678.24 | 6.039 | — | 6.040 |
+| Rust | Interrupted | 263.33 | 15.554 | 5.471 | 15.555 |
+
+C led all six live pairs, with 8.3% higher median throughput.
+C also recovered sooner in four of six interrupted pairs. Its median
+recovery was 0.663 s shorter, while Rust had a narrower recovery range.
+Median interrupted custody drain differed by only 0.018 s.
+
+Each row below groups three observations by which implementation ran
+first within the scenario. The pattern varied by round. C recovered
+in 5.730, 5.749 and 4.736 s when first. These data cannot establish whether
+running first caused a delay.
+
+| Stack | Position | Median live KiB/s | Median recovery s |
+|---|---|---:|---:|
+| C | First | 720.54 | 5.730 |
+| C | Second | 736.07 | 4.736 |
+| Rust | First | 681.19 | 5.462 |
+| Rust | Second | 666.41 | 5.523 |
+
+
+Live throughput ranged from 672.15–736.35 KiB/s for C and
+612.86–691.75 KiB/s for Rust. Recovery ranged from
+4.682–5.749 s for C and 5.378–5.544 s for Rust.
+Relative to the [1 MiB forwarding measurements](alma10-pq-rust-forwarding.csv),
+median live throughput changed by +11.5% for C
+and +8.5% for Rust. The same binaries
+ran both series. Workload size, sample count and run order differed.
+
+Delivery runs from source release through verified EOF. It includes key
+establishment and excludes provisioning. In gap mode the runner stops node 4
+after segment zero, releases the remaining input, and restarts node 3 with
+outstanding custody. Node 4 stays down for ten seconds. Recovery measures
+from the restart request for node 4 to verified EOF, including time to
+forward the backlog. It is longer than the retry interval. Drain measures
+from source release to the first empty pending sample followed by six
+seconds of continuous emptiness.
+
+All 24 sessions and signed packages were distinct. The audit rehashed
+24,576 delivered segments (96 MiB), checked receipt counts, verified
+all 144 process starts in `bpnode_t` and confirmed the endpoint key labels.
+Every C contact logged 1000 ms. Node 3 retained 33–45
+records in C and 8–13 in Rust across restart.
+All 120 stores passed SQLite quick_check with no pending custody.
+The Rust archival sink retained 1,026 records per transfer.
+
+### Workload and reproduction
+
+Each run used a fresh signed BPK1 package, 1,024 deterministic 4,096-byte
+segments and one EOF record. The payload is four times the size of the
+prior 1 MiB series. The record size stayed fixed. Both stacks used
+ML-KEM-768, ML-DSA-65, AES-256-GCM, HMAC-SHA-512 and persistent SQLite
+custody on the same five-node AlmaLinux 10.3 VM with kernel FIPS enabled
+and SELinux enforcing.
+
+The staged binaries matched the SHA-256 values in the Rust forwarding
+section and the C restart-validation table below. Use BPNode
+[1e5b8e2](https://github.com/banderson777/bp/commit/1e5b8e228dc74a6990200a6c5cb318c350fe70c1)
+with the benchmark controls below and Rust
+[bc55baa](https://github.com/banderson777/bpsec-bplib-rust/commit/bc55baae5f6fa025bb673c61bcf830d20c593c0b)
+for both the PQ endpoint and minimal STCP relay. Both stacks kept their
+one-second retry settings. C starts a custody timer after a successful send
+and paces local failures at 250 ms. Rust waits one second after a forward
+error. See the confined build and staging instructions under Reproduction.
+
+Run the [comparison runner](../scripts/compare_pq.py) serially from the
+integration checkout. Odd rounds run C first and even rounds run Rust first.
+Use a new private log directory. The logs point to run directories that
+contain secret keys. Only the sanitized measurements belong in Git.
+
+```sh
+set -eu
+umask 077
+logs=$(mktemp -d)
+echo "$logs"
+port=29600
+for trial in 1 2 3 4 5 6; do
+    order="c rust"
+    if [ "$((trial % 2))" = 0 ]; then order="rust c"; fi
+    for mode in live gap; do
+        for stack in $order; do
+            port=$((port + 10))
+            python3 -u scripts/compare_pq.py "$stack" "$mode" --segments 1024                 --port "$port" --mission "$MISSION" --rust-bin "$RUST_BIN"                 >"$logs/$trial-$mode-$stack.log" 2>&1
+        done
+    done
+done
+```
+
 ## Rust forwarding update on AlmaLinux 10.3, 2026-12-13
 
 [All 12 new runs](alma10-pq-rust-forwarding.csv) passed with the signed
@@ -103,7 +201,7 @@ receiver private keys remained at their respective endpoints. All nodes
 and restarted processes ran as bpnode_t. This experiment does not establish
 FIPS certification or implement a standardized BPSec key distribution context.
 
-All three performance series used 256 deterministic 4096-byte segments,
+The three 1 MiB performance series used 256 deterministic 4096-byte segments,
 one EOF record and a separate package. The clock starts at source release
 after provisioning trust anchors and includes encapsulation, signing,
 forwarding, verification and decapsulation. Medians below use three trials
@@ -322,7 +420,7 @@ package rejection checks.
 The integration gitlink selects [BPNode 1e5b8e2](https://github.com/banderson777/bp/commit/1e5b8e228dc74a6990200a6c5cb318c350fe70c1).
 Use [Rust cfdfb94](https://github.com/banderson777/bpsec-bplib-rust/commit/cfdfb94e4d56d128efaa43bd5c8f7aa27c2b17b0)
 in a sibling checkout named `bpsec-bplib-rust`. The original twelve timing runs
-preceded the source restart validation fix. The eight fault runs and both later timing series include
+preceded the source restart validation fix. The eight fault runs and all later timing series include
 that fix. Previously a source could reuse stored keys without confirming
 that the signed package still matched its configured identities. Both
 sources now check the session, both key fingerprints and signature before
