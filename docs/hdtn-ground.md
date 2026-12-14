@@ -135,3 +135,15 @@ Build the Rust peer with `cargo build --locked --example lab_bpsec` in the Rust 
 ```
 
 Each case also exchanges protected bundles directly between Rust and C in both directions. The driver validates any local plaintext CRC before comparing content. The Rust run reproduced the six C outcomes in the table above, including the missing forwarded payload CRC. C and Rust both kept their security-source policy enabled.
+
+### December 14 live regression on Ubuntu 26.04.1
+
+The local WSL2 run used C integration `b5a886d`, BPLib `92274e8`, BPNode `d935f03`, BSL `556f588`, cFS `64df8fe`, Rust `e3ffc5e` with extra test-only database checks, and the unmodified HDTN revision above. GCC 15.2 built HDTN with C++17, OpenSSL 3.5.5, Boost 1.83 and ZeroMQ 4.3.5. The two live CTests and 45 other CTests passed. The six-case Rust matrix reproduced the C results, including the three endpoint limitations above. Both protected transit profiles delivered intact. The type-13 negative control still failed at the HDTN decoder as expected.
+
+| Five-node route with the HDTN adapter | Delivery | Custody after drain |
+|---|---|---|
+| C BPNode at all five nodes | One 1,024-byte segment and EOF. Node 3 refused two writes before recovery without a contact restart. | 0 at each node |
+| Rust cFS relay at node 4, session limit 1 | Same bytes and one completion after a C source crash and Rust storage refusal | 0 at each node |
+| Rust cFS relay at node 4, session limit 8 | Same bytes and one completion under the same faults | 0 at each node |
+
+An independent read-only check after shutdown verified the three files against their sources and the SHA-256 above. SQLite quick checks passed for each participating store. Rust retained the replay identities without live frames, retries, protected copies, authorized offers, handoffs or pending acceptances. HDTN forwarded four datagrams in the C run including retries, and two in each mixed run. Its logs recorded zero ingress bundles sent to storage. HDTN never took CCSDS custody. The successful route depends on the test adapter and endpoint security termination at the destination.
