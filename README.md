@@ -19,7 +19,11 @@ its custody response.
 The [C and Rust custody guide](docs/rust-custody.md) explains the two accepted
 CCS encodings, recovery of a lost acceptance and the mixed five-node replay.
 
-The [HDTN interoperability runbook](docs/hdtn-ground.md) covers endpoint policy
+For direct TCPCLv4 custody with HDTN at node 3 and C or Rust neighbors,
+use the [extended HDTN build and tests](docs/hdtn-native.md). This includes
+standalone BIB and BCB security source and acceptor tests.
+
+The [archived HDTN interoperability runbook](docs/hdtn-ground.md) covers endpoint policy
 compatibility and the five-node regression for protected custody bundles with six
 extension blocks. It includes the build commands and custody-drain criteria.
 

@@ -17,7 +17,7 @@ GUIDES = (
     "README.md", "docs/code-guide.md", "docs/build-and-test.md", "docs/quickstart.md", "docs/publishing.md", "THIRD_PARTY.md",
     "docs/windows-build.md", "docs/security-fixes-validation.md",
     "docs/five-node-video-test.md", "docs/dig-requirements-trace.md", "docs/bsl-documents.md", "docs/alma10-confined.md", "docs/alma10-pq.md", "docs/node-performance.md",
-    "docs/review-2026-12-14.md", "docs/standards-profiles.md", "docs/rust-custody.md", "docs/hdtn-ground.md",
+    "docs/review-2026-12-14.md", "docs/standards-profiles.md", "docs/rust-custody.md", "docs/hdtn-ground.md", "docs/hdtn-native.md",
     "docs/review-2026-10-06.md", "docs/review-2026-10-29.md",
     "docs/deployment-validation-2026-10-29.md", "docs/storage-review-2026-10-29.md",
     "docs/storage-completion-2026-10-29.md", "docs/crc-review-2026-10-29.md", "docs/ccs-review-2026-10-30.md", "docs/ccs-sender-review-2026-10-30.md", "docs/publication-durability-review-2026-10-30.md", "docs/completion-validation-review-2026-10-30.md", "docs/file-read-error-review-2026-10-30.md", "docs/custody-index-review-2026-10-30.md", "docs/custody-admission-review-2026-10-30.md", "docs/storage-parallel-review-2026-10-30.md", "docs/sqlite-bindings-review-2026-10-31.md", "docs/storage-completeness-review-2026-10-31.md", "docs/custody-transactions-review-2026-10-31.md", "docs/sql-ownership-review-2026-10-31.md", "docs/db-size-review-2026-11-01.md", "docs/selection-review-2026-11-01.md", "docs/egress-retry-review-2026-11-01.md", "docs/accounting-review-2026-11-01.md", "docs/scalar-accounting-review-2026-11-01.md",
@@ -100,7 +100,7 @@ def check_dig_index(errors):
                 errors.append(f"invalid source page for {code}")
             if not row["Extracted obligation (verify against PDF)"].strip():
                 errors.append(f"missing obligation for {code}")
-    for ref in {"CCS1", "CCS2", "CCS3", "SEC1", "SEC2", "REC1"} - linked:
+    for ref in {"CCS1", "CCS2", "CCS3", "SEC1", "SEC2", "REC1", "HSEC1", "HCT1", "HCT2"} - linked:
         errors.append(f"unlinked standards evidence: {ref}")
     if len(seen) != 964:
         errors.append(f"expected 964 unique Release 3 identifiers, found {len(seen)}")

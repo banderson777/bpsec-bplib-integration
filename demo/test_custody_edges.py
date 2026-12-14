@@ -23,9 +23,12 @@ from test_report_archive import read_exact
 class Lab:
     """Own the cFS children and evidence for one isolated, gated file transfer."""
 
-    def __init__(self, run, build, port, timeout):
+    def __init__(self, run, build, port, timeout, *, security="experimental-combined"):
         """Prepare one control segment and EOF; hold source input until released."""
         run.mkdir(parents=True, exist_ok=False)
+        if security not in ('bib', 'bcb', 'experimental-combined'):
+            raise ValueError('unsupported test security profile')
+        self.security = security
         self.run, self.port, self.timeout = run, port, timeout
         source = run / 'segments'
         source.mkdir()
@@ -60,8 +63,11 @@ class Lab:
         cmd, env = node_command(self.runtime, node, self.port if port is None else port)
         env.update(settings)
         if node in (1, 5):
-            env["BPNODE_DEMO_SECURITY_PROFILE"] = "experimental-combined"
-            env['BPNODE_DEMO_BIB_KEY_FILE'] = str(self.key)
+            env["BPNODE_DEMO_SECURITY_PROFILE"] = self.security
+            if self.security == "bcb":
+                env.pop('BPNODE_DEMO_BIB_KEY_FILE', None)
+            else:
+                env['BPNODE_DEMO_BIB_KEY_FILE'] = str(self.key)
         if node == 1:
             env['BPNODE_DEMO_FEED_GATE'] = '1'
         with (self.run / f'node{node}.log').open('ab') as log:

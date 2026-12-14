@@ -84,6 +84,8 @@ static void lab_close_event(BPLib_TCPCLA_t *cla, const char *reason, int detail,
 #define SEGMENT 1u
 #define ACK 2u
 #define KEEPALIVE 4u
+#define SESS_TERM 5u
+#define TERM_REPLY 1u
 #define INIT 7u
 #define END_FLAG 0x01u
 #define START_FLAG 0x02u
@@ -388,6 +390,24 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
     BPLib_Status_t status = transfer(cla, &type, 1, false, timeout_ms);
     if (status != BPLIB_SUCCESS) return status;
     if (type == KEEPALIVE) return BPLIB_SUCCESS;
+    if (type == SESS_TERM)
+    {
+        /* RFC 9174 §6.1. Consume both fields before closing so an idle
+         * peer (including HDTN) receives a reply instead of a TCP reset.
+         * Echo only the reason, ignoring reserved flags. An interrupted
+         * send remains unsuccessful and eligible for custody retry. */
+        uint8_t term[3] = {SESS_TERM, 0, 0};
+        status = transfer(cla, term + 1, 2, false, timeout_ms);
+        if (status != BPLIB_SUCCESS) return status;
+        if (!(term[1] & TERM_REPLY))
+        {
+            term[1] = TERM_REPLY;
+            status = transfer(cla, term, sizeof(term), true, timeout_ms);
+            if (status != BPLIB_SUCCESS) return status;
+        }
+        /* finish_io closes this contact. Never report a bundle or XFER_ACK. */
+        return LAB_FAILURE(BPLIB_APP_STATE_ERR, "peer_session_end", term[2]);
+    }
     if (type == ACK)
     {
         uint8_t rest[17];

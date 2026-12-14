@@ -1,0 +1,1002 @@
+diff --git a/common/bpcodec/src/codec/Bpv7CanonicalBlock.cpp b/common/bpcodec/src/codec/Bpv7CanonicalBlock.cpp
+index ad308cd7e57c278b12a23be0eea800f1417e351d..e70c1b51c734314fc0cf5f67fe57d8c8e10e6c25 100644
+--- a/common/bpcodec/src/codec/Bpv7CanonicalBlock.cpp
++++ b/common/bpcodec/src/codec/Bpv7CanonicalBlock.cpp
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "codec/bpv7.h"
++#include <cstdlib>
+ #include "codec/Bpv7Crc.h"
+ #include "CborUint.h"
+ #include <boost/format.hpp>
+@@ -364,7 +365,13 @@ bool Bpv7CanonicalBlock::DeserializeBpv7(std::unique_ptr<Bpv7CanonicalBlock> & c
+                 canonicalPtr = boost::make_unique<Bpv7BlockConfidentialityBlock>();
+                 break;
+             case BPV7_BLOCK_TYPE_CODE::PRIORITY:
+-                canonicalPtr = boost::make_unique<Bpv7PriorityCanonicalBlock>();
++                // Type 13 has two incompatible meanings. A CCSDS process
++                // preserves the exact CTEB bytes for ingress and retries.
++                // Never infer priority from the first byte of a CTEB.
++                if (std::getenv("HDTN_CCS_DB") || std::getenv("HDTN_CCS_TRANSIT"))
++                    canonicalPtr = boost::make_unique<Bpv7CanonicalBlock>();
++                else
++                    canonicalPtr = boost::make_unique<Bpv7PriorityCanonicalBlock>();
+                 break;
+             case BPV7_BLOCK_TYPE_CODE::PAYLOAD:
+             default:
+diff --git a/common/bpsec/src/BpSecBundleProcessor.cpp b/common/bpsec/src/BpSecBundleProcessor.cpp
+index 541ae161cb1d6d670d72f9ecec827fd81d44a3d4..6e00a524935d4369818db7d97d5bd0e768245504 100644
+--- a/common/bpsec/src/BpSecBundleProcessor.cpp
++++ b/common/bpsec/src/BpSecBundleProcessor.cpp
+@@ -924,6 +924,9 @@ bool BpSecBundleProcessor::TryEncryptBundle(EvpCipherCtxWrapper& ctxWrapper,
+     const uint64_t* insertBcbBeforeThisBlockNumberIfNotNull,
+     const bool renderInPlaceWhenFinished)
+ {
++    // RFC 9173 §4.3.1: this implementation carries exactly one IV per BCB.
++    // Never use that IV for two GCM operations, even via the low-level API.
++    if (numTargetBlockNumbers != 1 || !targetBlockNumbers) return false;
+     std::unique_ptr<Bpv7CanonicalBlock> blockPtr = boost::make_unique<Bpv7BlockConfidentialityBlock>();
+     Bpv7BlockConfidentialityBlock& bcb = *(reinterpret_cast<Bpv7BlockConfidentialityBlock*>(blockPtr.get()));
+ 
+diff --git a/common/bpsec/src/BpSecPolicyManager.cpp b/common/bpsec/src/BpSecPolicyManager.cpp
+index 1ac3978a2b7f517861c636361a8232be19fb465d..490980a4e54547568b9b05f26402ef1d8f919a0a 100644
+--- a/common/bpsec/src/BpSecPolicyManager.cpp
++++ b/common/bpsec/src/BpSecPolicyManager.cpp
+@@ -23,6 +23,7 @@
+  */
+ 
+ #include "BpSecPolicyManager.h"
++#include <openssl/rand.h>
+ #include <boost/make_unique.hpp>
+ #include <boost/algorithm/string/trim.hpp>
+ #include "Uri.h"
+@@ -919,6 +920,13 @@ bool BpSecPolicyManager::ProcessOutgoingBundle(BundleViewV7& bv,
+     const BpSecPolicy& policy,
+     const cbhe_eid_t& thisSecuritySourceEid)
+ {
++    // RFC 9172 §3.9: the default contexts cannot originate both services
++    // for one payload. Reject overlap before mutating any canonical block.
++    if (policy.m_doConfidentiality) {
++        if (ctx.m_bcbTargetBlockNumbers.size() != 1) return false;
++        for (auto number : ctx.m_bibTargetBlockNumbers)
++            if (number == ctx.m_bcbTargetBlockNumbers.front()) return false;
++    }
+     if (policy.m_doIntegrity) {
+         if (!BpSecBundleProcessor::TryAddBundleIntegrity(ctx.m_hmacCtxWrapper,
+             ctx.m_ctxWrapperKeyWrapOps,
+@@ -944,7 +952,11 @@ bool BpSecPolicyManager::ProcessOutgoingBundle(BundleViewV7& bv,
+         }
+     }
+     if (policy.m_doConfidentiality) {
+-        ctx.m_ivStruct.SerializeAndIncrement(policy.m_use12ByteIv);
++        // Random construction across worker/process restarts. Limit the
++        // total encryptions per key across all senders (SP 800-38D §8.3).
++        auto& iv = ctx.m_ivStruct.m_initializationVector;
++        iv.resize(policy.m_use12ByteIv ? 12 : 16);
++        if (RAND_bytes(iv.data(), static_cast<int>(iv.size())) != 1) return false;
+         if (!BpSecBundleProcessor::TryEncryptBundle(ctx.m_evpCtxWrapper,
+             ctx.m_ctxWrapperKeyWrapOps,
+             bv,
+diff --git a/common/bpsec/test/TestBpSecPolicyManager.cpp b/common/bpsec/test/TestBpSecPolicyManager.cpp
+index 61c2790df4b577ebbbbef4754f741957b5a0af15..2117a91defbd09d37a2146cd6b6dcfb57becac83 100644
+--- a/common/bpsec/test/TestBpSecPolicyManager.cpp
++++ b/common/bpsec/test/TestBpSecPolicyManager.cpp
+@@ -29,6 +29,7 @@
+ #include <boost/make_unique.hpp>
+ #include <boost/regex.hpp>
+ #include "Environment.h"
++#include "BinaryConversions.h"
+ 
+ 
+ BOOST_AUTO_TEST_CASE(BpSecPolicyManagerTestCase)
+@@ -713,11 +714,20 @@ R"({
+         BundleViewV7 bvTx;
+         BOOST_REQUIRE(bvTx.CopyAndLoadBundle(bundleSerializedOriginal.data(), bundleSerializedOriginal.size()));
+         BOOST_REQUIRE_EQUAL(bvTx.GetNumCanonicalBlocks(), 2);
+-        BOOST_REQUIRE(bpSecPolicyManagerTx.FindPolicyAndProcessOutgoingBundle(bvTx, policyProcessingCtxTx, THIS_EID_SECURITY_SOURCE));
+-        BOOST_REQUIRE(bvTx.RenderInPlace(PaddedMallocatorConstants::PADDING_ELEMENTS_BEFORE));
+-        BOOST_REQUIRE_EQUAL(bvTx.GetNumCanonicalBlocks(), 3);
+-        BOOST_REQUIRE_GT(bvTx.m_renderedBundle.size(), bundleSerializedOriginal.size()); //bundle gets bigger with added security
+-        encryptedBundle.assign((const uint8_t*)bvTx.m_renderedBundle.data(), ((const uint8_t*)bvTx.m_renderedBundle.data()) + bvTx.m_renderedBundle.size());
++        // Production must not reuse one IV for two targets. Preserve
++        // the negative receiver test below with independent fixture bytes:
++        // one valid payload tag using the public test key, and a deliberately
++        // invalid all-zero extension tag. Only one encryption was performed.
++        BOOST_REQUIRE(!bpSecPolicyManagerTx.FindPolicyAndProcessOutgoingBundle(bvTx, policyProcessingCtxTx, THIS_EID_SECURITY_SOURCE));
++        BOOST_REQUIRE_EQUAL(bvTx.GetNumCanonicalBlocks(), 2);
++        BOOST_REQUIRE(BinaryConversions::HexStringToBytes(
++            "9f8807040082028202018202820101820100821903e8011903e8850c03010058498201020201"
++            "8202820a018382014c000102030405060708090a0b820203820407828182015084d42b604774"
++            "586e180f04efe794476181820150000000000000000000000000000000008504021000581a00"
++            "00000000000000000000000000000000000000000000000000850101100058317a4673953329"
++            "076ba8b0c6110f32c042231aa8a0e4113477fc1a43ca444c85333219ebe8f96257682a02b6d0"
++            "0cf25b39dfff"
++            , encryptedBundle));
+     }
+ 
+     //RFC9172 takes precidence over policy
+diff --git a/common/bpsec/test/TestBpsecDefault.cpp b/common/bpsec/test/TestBpsecDefault.cpp
+index e8991a7d4c7698f3f6a5df83b76ad8080b2791a8..8e517443ead36665a2e8868222f062490d361ae5 100644
+--- a/common/bpsec/test/TestBpsecDefault.cpp
++++ b/common/bpsec/test/TestBpsecDefault.cpp
+@@ -863,7 +863,9 @@ BOOST_AUTO_TEST_CASE(DecryptThenEncryptBundleFullScopeTestCase)
+         static const uint64_t targetBlockNumbers[2] = { 3, 1 };
+ 
+         const uint64_t insertBcbBeforeThisBlockNumber = 1;
+-        BOOST_REQUIRE(BpSecBundleProcessor::TryEncryptBundle(ctxWrapper,
++        // RFC 9173 §4.3.1. Decode the published example above, but a
++        // source must never encrypt two targets with one supplied IV.
++        BOOST_REQUIRE(!BpSecBundleProcessor::TryEncryptBundle(ctxWrapper,
+             ctxWrapperKeyWrapOps,
+             bv2,
+             BPSEC_BCB_AES_GCM_AAD_SCOPE_MASKS::ALL_FLAGS_SET,
+@@ -882,7 +884,7 @@ BOOST_AUTO_TEST_CASE(DecryptThenEncryptBundleFullScopeTestCase)
+             std::string actualHex;
+             BinaryConversions::BytesToHexString(bv2.m_renderedBundle, actualHex);
+             boost::to_lower(actualHex);
+-            BOOST_REQUIRE_EQUAL(actualHex, encryptedSerializedBundleString);
++            BOOST_REQUIRE_EQUAL(actualHex, expectedSerializedBundleWithBibString);
+         }
+     }
+ 
+diff --git a/common/induct_manager/src/Induct.cpp b/common/induct_manager/src/Induct.cpp
+index 49cfb8a46596291e342221b0333b32280af12474..f9e00fec829d1ee408d2c6b7a79ef03158699336 100644
+--- a/common/induct_manager/src/Induct.cpp
++++ b/common/induct_manager/src/Induct.cpp
+@@ -94,8 +94,9 @@ bool Induct::ForwardOnOpportunisticLink(const uint64_t remoteNodeId, const uint8
+ bool Induct::ForwardOnOpportunisticLink(const uint64_t remoteNodeId, zmq::message_t * zmqMsgPtr, padded_vector_uint8_t* vec8Ptr, const uint32_t timeoutSeconds) {
+     m_mapNodeIdToOpportunisticBundleQueueMutex.lock();
+     std::map<uint64_t, OpportunisticBundleQueue>::iterator obqIt = m_mapNodeIdToOpportunisticBundleQueue.find(remoteNodeId);
++    const bool found = obqIt != m_mapNodeIdToOpportunisticBundleQueue.end();
+     m_mapNodeIdToOpportunisticBundleQueueMutex.unlock();
+-    if (obqIt == m_mapNodeIdToOpportunisticBundleQueue.end()) {
++    if (!found) {
+         LOG_ERROR(hdtn::Logger::SubProcess::none) << "Induct::ForwardOnOpportunisticLink: opportunistic link with remoteNodeId " << remoteNodeId << " does not exist";
+         return false;
+     }
+diff --git a/common/induct_manager/src/TcpclV4Induct.cpp b/common/induct_manager/src/TcpclV4Induct.cpp
+index 1733c8e8f53ccf292db73740ee1a0583462063f6..564e290fa94cea87dd007234691d676c38b698b9 100644
+--- a/common/induct_manager/src/TcpclV4Induct.cpp
++++ b/common/induct_manager/src/TcpclV4Induct.cpp
+@@ -199,11 +199,15 @@ void TcpclV4Induct::ConnectionReadyToBeDeletedNotificationReceived() {
+ 
+ void TcpclV4Induct::OnContactHeaderCallback_FromIoServiceThread(TcpclV4BundleSink * thisTcpclBundleSinkPtr) {
+     m_mapNodeIdToOpportunisticBundleQueueMutex.lock();
+-    m_mapNodeIdToOpportunisticBundleQueue.erase(thisTcpclBundleSinkPtr->GetRemoteNodeId());
+-    OpportunisticBundleQueue & opportunisticBundleQueue = m_mapNodeIdToOpportunisticBundleQueue[thisTcpclBundleSinkPtr->GetRemoteNodeId()];
+-    //opportunisticBundleQueue.m_bidirectionalLinkPtr = thisTcpclBundleSinkPtr;
+-    opportunisticBundleQueue.m_maxTxBundlesInPipeline = thisTcpclBundleSinkPtr->Virtual_GetMaxTxBundlesInPipeline();
+-    opportunisticBundleQueue.m_remoteNodeId = thisTcpclBundleSinkPtr->GetRemoteNodeId();
++    // Old duplex callbacks and bounded send waits can still hold a
++    // reference during a reconnect. Keep one stable queue per peer for
++    // the lifetime of this induct. Its pipeline limit is induct-local.
++    auto result = m_mapNodeIdToOpportunisticBundleQueue.try_emplace(thisTcpclBundleSinkPtr->GetRemoteNodeId());
++    OpportunisticBundleQueue& opportunisticBundleQueue = result.first->second;
++    if (result.second) {
++        opportunisticBundleQueue.m_maxTxBundlesInPipeline = thisTcpclBundleSinkPtr->Virtual_GetMaxTxBundlesInPipeline();
++        opportunisticBundleQueue.m_remoteNodeId = thisTcpclBundleSinkPtr->GetRemoteNodeId();
++    }
+     m_mapNodeIdToOpportunisticBundleQueueMutex.unlock();
+     thisTcpclBundleSinkPtr->SetTryGetOpportunisticDataFunction(boost::bind(&TcpclV4Induct::BundleSinkTryGetData_FromIoServiceThread, this, boost::ref(opportunisticBundleQueue), boost::placeholders::_1));
+     thisTcpclBundleSinkPtr->SetNotifyOpportunisticDataAckedCallback(boost::bind(&TcpclV4Induct::BundleSinkNotifyOpportunisticDataAcked_FromIoServiceThread, this, boost::ref(opportunisticBundleQueue)));
+diff --git a/module/ingress/CMakeLists.txt b/module/ingress/CMakeLists.txt
+index 0b0d7822eb438a526ea7f800a8b8f2eaf106a21d..0b920d81f21e2debb80248061b95a869157d8366 100755
+--- a/module/ingress/CMakeLists.txt
++++ b/module/ingress/CMakeLists.txt
+@@ -2,6 +2,14 @@ add_library(ingress_async_lib
+ 	src/receive.cpp
+ 	src/IngressAsyncRunner.cpp
+ 	)
++option(HDTN_ENABLE_CCSDS_CUSTODY "Build the CCSDS 734.6 relay store" OFF)
++if(HDTN_ENABLE_CCSDS_CUSTODY)
++    find_package(SQLite3 3.31 REQUIRED)
++    find_package(OpenSSL REQUIRED)
++    target_sources(ingress_async_lib PRIVATE src/CcsCustody.cpp)
++    target_compile_definitions(ingress_async_lib PRIVATE HDTN_ENABLE_CCSDS_CUSTODY)
++    target_link_libraries(ingress_async_lib PRIVATE SQLite::SQLite3 OpenSSL::Crypto)
++endif()
+ GENERATE_EXPORT_HEADER(ingress_async_lib)
+ get_target_property(target_type ingress_async_lib TYPE)
+ if (target_type STREQUAL SHARED_LIBRARY)
+diff --git a/module/ingress/src/CcsCustody.cpp b/module/ingress/src/CcsCustody.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..c08a5fe1813f70c1a76765aad005c9d553202224
+--- /dev/null
++++ b/module/ingress/src/CcsCustody.cpp
+@@ -0,0 +1,435 @@
++// Licensed under Apache-2.0. Local HDTN extension, CCSDS 734.6-O-1 §§3–4.
++#include "CcsCustody.h"
++#include <algorithm>
++#include <chrono>
++#include <cstdlib>
++#include <iostream>
++#include <set>
++#include <stdexcept>
++#include <sstream>
++#include <openssl/sha.h>
++
++namespace {
++using Bytes = CcsCustody::Bytes;
++using U = uint64_t;
++constexpr auto CTEB = static_cast<BPV7_BLOCK_TYPE_CODE>(13);
++/// Reject a complete operation on any parse, storage or configuration failure.
++void require(bool ok) {
++    if (!ok) throw std::runtime_error("invalid custody operation");
++}
++/// Configuration is decimal only. Reject partial reads, signs, zero and overflow.
++U option(const char* name, U fallback = 0) {
++    const char* raw = std::getenv(name);
++    if (!raw) { require(fallback != 0); return fallback; }
++    std::string value(raw);
++    require(value.find_first_not_of("0123456789") == std::string::npos);
++    U n = std::stoull(value);
++    require(n > 0 && n <= INT64_MAX);
++    return n;
++}
++/// Deterministic CBOR reader. Only the short, definite collection forms used
++/// by this profile are supported. Never expand a range into sequence numbers.
++struct Reader {
++    const uint8_t* p;
++    U left;
++    explicit Reader(const Bpv7CanonicalBlock& h) : p(h.m_dataPtr), left(h.m_dataLength) {}
++    uint8_t byte() { require(left != 0); --left; return *p++; }
++    void expect(uint8_t b) { require(byte() == b); }
++    U number(unsigned major = 0) {
++        unsigned b = byte();
++        require((b >> 5) == major);
++        b &= 31;
++        if (b < 24) return b;
++        require(b <= 27);
++        unsigned width = 1u << (b - 24);
++        U n = 0;
++        for (unsigned i = 0; i < width; ++i) n = (n << 8) | byte();
++        require(width == 1 ? n >= 24 : n >= (U(1) << (4 * width)));
++        return n;
++    }
++    void admin(U peer) {
++        expect(0x82); expect(2); expect(0x82);
++        require(number() == peer && number() == 0);
++    }
++};
++/// Append an unsigned CBOR integer in its shortest encoding.
++void put(Bytes& b, U n) {
++    if (n < 24) { b.push_back(uint8_t(n)); return; }
++    unsigned k = n <= 255 ? 0 : n <= 65535 ? 1 : n <= UINT32_MAX ? 2 : 3;
++    b.push_back(uint8_t(24 + k));
++    for (int i = (1 << k) - 1; i >= 0; --i) b.push_back(uint8_t(n >> (8*i)));
++}
++/// Encode the two-component IPN scheme-specific part used by these peers.
++void eid(Bytes& b, U node, U service) {
++    b.insert(b.end(), {0x82, 2, 0x82}); put(b, node); put(b, service);
++}
++/// All fixed SQL commands have checked completion, including COMMIT.
++void sql(sqlite3* d, const char* cmd) {
++    if (sqlite3_exec(d, cmd, nullptr, nullptr, nullptr) != SQLITE_OK)
++        throw std::runtime_error(sqlite3_errmsg(d));
++}
++/// Scoped statement with transient bindings. No in-flight blob borrows an
++/// ingress or SQLite buffer after the enclosing transaction finishes.
++struct Query {
++    sqlite3_stmt* q = nullptr;
++    Query(sqlite3* d, const char* s) { require(sqlite3_prepare_v2(d,s,-1,&q,nullptr) == SQLITE_OK); }
++    ~Query() { sqlite3_finalize(q); }
++    Query(const Query&) = delete;
++    void num(int i, U n) { require(n <= INT64_MAX && sqlite3_bind_int64(q,i,n) == SQLITE_OK); }
++    void text(int i, const std::string& s) {
++        require(sqlite3_bind_text(q,i,s.c_str(),int(s.size()),SQLITE_TRANSIENT) == SQLITE_OK);
++    }
++    void blob(int i, const void* p, U n) {
++        require(sqlite3_bind_blob64(q,i,p,n,SQLITE_TRANSIENT) == SQLITE_OK);
++    }
++    bool row() {
++        int rc = sqlite3_step(q);
++        if (rc != SQLITE_ROW && rc != SQLITE_DONE)
++            throw std::runtime_error(sqlite3_errmsg(sqlite3_db_handle(q)));
++        return rc == SQLITE_ROW;
++    }
++    U value(int i) { return sqlite3_column_int64(q,i); }
++};
++/// Roll back even on allocation failure or a failed disk sync.
++struct Transaction {
++    sqlite3* d;
++    explicit Transaction(sqlite3* db) : d(db) { sql(d,"BEGIN IMMEDIATE"); }
++    void commit() { sql(d,"COMMIT"); d = nullptr; }
++    ~Transaction() { if (d) sqlite3_exec(d,"ROLLBACK",nullptr,nullptr,nullptr); }
++};
++/// Determine remaining lifetime with a trustworthy DTN clock or Bundle Age.
++/// Use the stricter bound when both are available and reject arithmetic wrap.
++U expires(BundleViewV7& bv, U now) {
++    auto& p = bv.m_primaryBlockView.header;
++    U created = p.m_creationTimestamp.millisecondsSinceStartOfYear2000;
++    U ttl = p.m_lifetimeMilliseconds;
++    require(ttl && ttl < INT64_MAX - now && created <= now + 1000);
++    U age = created && now > created ? now - created : 0;
++    bool seen = false;
++    for (auto& block : bv.m_listCanonicalBlockView) {
++        if (auto* a = dynamic_cast<Bpv7BundleAgeCanonicalBlock*>(block.headerPtr.get())) {
++            require(!seen); seen = true;
++            age = std::max<U>(age, a->m_bundleAgeMilliseconds);
++        }
++    }
++    require((created || seen) && age < ttl);
++    return now + ttl - age;
++}
++/// Construct one immediate acceptance/refusal with a wrapped sequence
++/// collection. BSID zero is represented by the original destination EID.
++Bytes signal(U local, U peer, U stream, U seq, const cbhe_eid_t& dest, bool accepted, U serial) {
++    Bytes body{0x82,13,0xa1,uint8_t(accepted ? 1 : 0x20),0x81,0x83};
++    if (stream) put(body,stream); else eid(body,dest.nodeId,dest.serviceId);
++    put(body,seq); body.insert(body.end(),{0x81,1});
++    BundleViewV7 out;
++    auto& p = out.m_primaryBlockView.header;
++    p.m_bundleProcessingControlFlags = BPV7_BUNDLEFLAG::NOFRAGMENT | BPV7_BUNDLEFLAG::ADMINRECORD;
++    p.m_sourceNodeId.Set(local,0); p.m_destinationEid.Set(peer,0); p.m_reportToEid.Set(0,0);
++    p.m_creationTimestamp.SetTimeFromNow(); p.m_creationTimestamp.sequenceNumber = serial;
++    p.m_lifetimeMilliseconds = 60000; p.m_crcType = BPV7_CRC_TYPE::CRC32C;
++    out.m_primaryBlockView.SetManuallyModified();
++    std::unique_ptr<Bpv7CanonicalBlock> payload(new Bpv7CanonicalBlock);
++    payload->SetZero();
++    payload->m_blockTypeCode = BPV7_BLOCK_TYPE_CODE::PAYLOAD;
++    payload->m_blockNumber = 1; payload->m_crcType = BPV7_CRC_TYPE::CRC32C;
++    payload->m_dataPtr = body.data(); payload->m_dataLength = body.size();
++    out.AppendMoveCanonicalBlock(std::move(payload));
++    require(out.Render(512));
++    return std::move(out.m_frontBuffer);
++}
++}
++
++CcsCustody::CcsCustody(U node, U maxBytes, Send fn) :
++    db(nullptr,sqlite3_close), local(node), upstream(option("HDTN_CCS_UPSTREAM")),
++    downstream(option("HDTN_CCS_DOWNSTREAM")), limit(maxBytes),
++    retry(option("HDTN_CCS_RETRY_MS",30000)), capacity(option("HDTN_CCS_MAX_HELD",1024)),
++    send(std::move(fn)) {
++    require(local && local != downstream && upstream != downstream && local != upstream &&
++            retry <= 86400000 && retry >= 100);
++    auto path = std::getenv("HDTN_CCS_DB");
++    require(path && path[0]=='/');
++    sqlite3* handle = nullptr;
++    int rc = sqlite3_open_v2(path,&handle,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE|SQLITE_OPEN_NOFOLLOW,nullptr);
++    db.reset(handle); require(rc == SQLITE_OK);
++    sqlite3_busy_timeout(handle,2000);
++    sql(handle,"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;"
++        "CREATE TABLE IF NOT EXISTS binding(local INTEGER,up INTEGER,down INTEGER,serial INTEGER);"
++        "CREATE TABLE IF NOT EXISTS offers(id INTEGER PRIMARY KEY AUTOINCREMENT,"
++        " subject TEXT UNIQUE, fingerprint BLOB, expires INTEGER, due INTEGER, wire BLOB);"
++        "CREATE INDEX IF NOT EXISTS due_offers ON offers(due) WHERE wire IS NOT NULL;"
++        "CREATE INDEX IF NOT EXISTS lifetime ON offers(expires);");
++    Transaction tx(handle);
++    Query init(handle,"INSERT INTO binding SELECT ?,?,?,0 WHERE NOT EXISTS (SELECT 1 FROM binding)");
++    init.num(1,local); init.num(2,upstream); init.num(3,downstream); init.row();
++    Query check(handle,"SELECT local,up,down FROM binding");
++    require(check.row() && check.value(0)==local && check.value(1)==upstream &&
++            check.value(2)==downstream && !check.row());
++    // Preserve evidence of an actual prior attempt for late acceptances.
++    // A new row that never reached the worker keeps the zero sentinel.
++    sql(handle,"UPDATE offers SET due=1 WHERE wire IS NOT NULL AND due>0");
++    tx.commit();
++}
++CcsCustody::~CcsCustody() { Stop(); }
++void CcsCustody::Start() {
++    std::lock_guard<std::mutex> guard(mutex);
++    if (!stopping) worker = std::thread(&CcsCustody::Run,this);
++}
++void CcsCustody::Stop() {
++    { std::lock_guard<std::mutex> guard(mutex); stopping = true; }
++    wake.notify_all();
++    if (worker.joinable()) worker.join();
++}
++bool CcsCustody::ValidateTransit(const BundleViewV7& bv) {
++    bool seen = false;
++    try {
++        for (const auto& block : bv.m_listCanonicalBlockView) {
++            if (block.headerPtr->m_blockTypeCode != CTEB) continue;
++            require(!seen && !block.isEncrypted);
++            seen = true;
++            Reader r(*block.headerPtr);
++            r.expect(0x83);
++            r.number(); r.number();
++            r.expect(0x82); r.expect(2); r.expect(0x82);
++            require(r.number() != 0);
++            r.number();
++            require(!r.left);
++        }
++        return true;
++    } catch (const std::exception&) { return false; }
++}
++
++CcsCustody::Bytes CcsCustody::Admit(BundleViewV7& bv) {
++    auto& primary = bv.m_primaryBlockView.header;
++    const auto dest = primary.m_destinationEid;
++    require(dest.nodeId && dest.nodeId != local && primary.m_sourceNodeId.nodeId);
++    BundleViewV7::Bpv7CanonicalBlockView* ct = nullptr;
++    std::set<U> numbers;
++    size_t ageGrowth = 0;
++    // CTEB and age must be mutable. Reject offers that would invalidate a
++    // signature or ciphertext by replacing a covered extension block.
++    std::set<U> targets;
++    for (auto& block : bv.m_listCanonicalBlockView) {
++        auto& h = *block.headerPtr;
++        require(h.m_blockNumber && numbers.insert(h.m_blockNumber).second);
++        if (h.m_blockTypeCode == CTEB) { require(!ct && !block.isEncrypted); ct = &block; }
++        // RFC 9171 §4.4.2. A retained age can widen at a CBOR integer
++        // boundary. Reserve through the final live millisecond before
++        // accepting custody. The byte-string prefix stays one octet for
++        // all valid ages (1..9 octets), and the CRC width is unchanged.
++        if (h.m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::BUNDLE_AGE) {
++            require(!block.isEncrypted && primary.m_lifetimeMilliseconds > 0);
++            Bytes peak;
++            put(peak, primary.m_lifetimeMilliseconds - 1);
++            if (peak.size() > h.m_dataLength) ageGrowth = peak.size() - h.m_dataLength;
++        }
++        if (auto* asb = dynamic_cast<Bpv7AbstractSecurityBlock*>(&h))
++            targets.insert(asb->m_securityTargets.begin(),asb->m_securityTargets.end());
++    }
++    require(ct);
++    for (auto& block : bv.m_listCanonicalBlockView) {
++        auto& h = *block.headerPtr;
++        if (h.m_blockTypeCode == CTEB || h.m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::BUNDLE_AGE ||
++            h.m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::PREVIOUS_NODE ||
++            h.m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::HOP_COUNT)
++            require(!targets.count(h.m_blockNumber));
++    }
++    Reader r(*ct->headerPtr);
++    r.expect(0x83);
++    U seq = r.number(), stream = r.number();
++    r.admin(upstream);
++    require(!r.left);
++    U now = TimestampUtil::GetMillisecondsSinceEpochRfc5050();
++    U end = expires(bv,now);
++    std::ostringstream id;
++    id << stream << ':' << seq;
++    if (!stream) id << ':' << dest.nodeId << ':' << dest.serviceId;
++    // A replay may have a different age and Previous Node, but never a
++    // different primary or protected payload. Keep a digest until expiry.
++    Bytes immutable;
++    auto append = [&](const boost::asio::const_buffer& view) {
++        auto p = static_cast<const uint8_t*>(view.data());
++        immutable.insert(immutable.end(),p,p+view.size());
++    };
++    append(bv.m_primaryBlockView.actualSerializedPrimaryBlockPtr);
++    for (auto& block : bv.m_listCanonicalBlockView) {
++        auto type = block.headerPtr->m_blockTypeCode;
++        if (type != CTEB && type != BPV7_BLOCK_TYPE_CODE::BUNDLE_AGE &&
++            type != BPV7_BLOCK_TYPE_CODE::PREVIOUS_NODE && type != BPV7_BLOCK_TYPE_CODE::HOP_COUNT)
++            append(block.actualSerializedBlockPtr);
++    }
++    uint8_t digest[SHA256_DIGEST_LENGTH];
++    require(SHA256(immutable.data(),immutable.size(),digest));
++    auto d = db.get();
++    Transaction tx(d);
++    sql(d,"UPDATE binding SET serial=serial+1 WHERE serial<9223372036854775807");
++    require(sqlite3_changes(d) == 1);
++    Query serial(d,"SELECT serial FROM binding");
++    require(serial.row());
++    U reply = serial.value(0);
++    Query seen(d,"SELECT fingerprint=? AND expires>? FROM offers WHERE subject=?");
++    seen.blob(1,digest,sizeof digest); seen.num(2,now); seen.text(3,id.str());
++    bool accepted = true;
++    if (seen.row()) {
++        require(seen.value(0) == 1);
++    } else {
++        Query count(d,"SELECT count(*) FROM offers WHERE wire IS NOT NULL");
++        require(count.row());
++        accepted = count.value(0) < capacity;
++        if (accepted) {
++            Query add(d,"INSERT INTO offers(subject,fingerprint,expires,due) VALUES(?,?,?,0)");
++            add.text(1,id.str()); add.blob(2,digest,sizeof digest); add.num(3,end); add.row();
++            U next = sqlite3_last_insert_rowid(d);
++            // Reserve stream 1 for this database and never reuse a committed
++            // sequence, even after deleting an expired replay identity.
++            Bytes replacement{0x83};
++            put(replacement,next); put(replacement,1); eid(replacement,local,0);
++            ct->headerPtr->m_dataPtr = replacement.data();
++            ct->headerPtr->m_dataLength = replacement.size();
++            ct->headerPtr->m_crcType = BPV7_CRC_TYPE::CRC32C;
++            ct->SetManuallyModified();
++            require(bv.Render(bv.m_renderedBundle.size()+128) && bv.m_frontBuffer.size() <= limit);
++            if (ageGrowth > limit - bv.m_frontBuffer.size())
++                throw std::runtime_error("insufficient custody headroom for bundle age");
++            Query hold(d,"UPDATE offers SET wire=? WHERE id=?");
++            hold.blob(1,bv.m_frontBuffer.data(),bv.m_frontBuffer.size()); hold.num(2,next); hold.row();
++            require(sqlite3_changes(d)==1);
++        }
++    }
++    tx.commit();
++    return signal(local,upstream,stream,seq,dest,accepted,reply);
++}
++
++void CcsCustody::Release(BundleViewV7& bv) {
++    auto& p = bv.m_primaryBlockView.header;
++    U now = TimestampUtil::GetMillisecondsSinceEpochRfc5050();
++    require(p.m_sourceNodeId.nodeId==downstream && !p.m_sourceNodeId.serviceId &&
++            p.m_destinationEid.nodeId==local && !p.m_destinationEid.serviceId &&
++            !p.m_reportToEid.nodeId && !p.m_reportToEid.serviceId &&
++            (U(p.m_bundleProcessingControlFlags) & ~U(6))==0);
++    expires(bv,now);
++    for (auto& b : bv.m_listCanonicalBlockView) {
++        auto type = b.headerPtr->m_blockTypeCode;
++        require(type == BPV7_BLOCK_TYPE_CODE::BUNDLE_AGE || type == BPV7_BLOCK_TYPE_CODE::PAYLOAD ||
++                type == BPV7_BLOCK_TYPE_CODE::PREVIOUS_NODE);
++    }
++    auto& payload = *bv.m_listCanonicalBlockView.back().headerPtr;
++    require(payload.m_crcType != BPV7_CRC_TYPE::NONE);
++    Reader r(payload);
++    r.expect(0x82); r.expect(13);
++    U keys = r.number(5);
++    require(keys <= 2);
++    std::set<unsigned> dispositions;
++    struct Range { U first, last; bool accept; };
++    std::vector<Range> ranges;
++    for (U k=0;k<keys;++k) {
++        auto code = r.byte();
++        require((code==1 || code==0x20) && dispositions.insert(code).second);
++        U count = r.number(4);
++        require(count <= 256);
++        for (U j=0;j<count;++j) {
++            r.expect(0x83);
++            require(r.number()==1); // the only local outgoing BSID
++            U start = r.number();
++            require(r.left);
++            bool compact = (*r.p >> 5)==0;
++            U lengths = compact ? 1 : r.number(4);
++            require(lengths && lengths <= 255 && (lengths & 1));
++            for (U i=0;i<lengths;++i) {
++                U length = r.number();
++                require(length && length-1 <= UINT64_MAX-start);
++                U last = start+(length-1);
++                if (!(i & 1)) {
++                    require(ranges.size()<512 && last<=INT64_MAX);
++                    ranges.push_back({start,last,code==1});
++                }
++                require(last!=UINT64_MAX || i+1==lengths);
++                start = last+1;
++            }
++        }
++    }
++    require(!r.left);
++    std::sort(ranges.begin(),ranges.end(),[](const Range& a,const Range& b){return a.first<b.first;});
++    auto d = db.get();
++    Transaction tx(d);
++    U previous = 0;
++    for (const auto& range : ranges) {
++        require(range.first > previous);
++        previous = range.last;
++        if (range.accept) {
++            Query release(d,"UPDATE offers SET wire=NULL WHERE id BETWEEN ? AND ? AND due>0 AND wire IS NOT NULL AND expires>?");
++            release.num(1,range.first); release.num(2,range.last); release.num(3,now); release.row();
++        }
++    }
++    tx.commit();
++}
++
++bool CcsCustody::Process(BundleViewV7& bv, bool admin) {
++    try {
++        Bytes reply;
++        {
++            std::lock_guard<std::mutex> guard(mutex);
++            require(!stopping && bv.m_primaryBlockView.header.m_crcType != BPV7_CRC_TYPE::NONE);
++            if (admin) { Release(bv); return true; }
++            reply = Admit(bv);
++        }
++        wake.notify_one();
++        // A lost reply is recoverable from the durable duplicate identity.
++        // No downstream/egress wait is allowed while holding the store lock.
++        send(reply);
++        return true;
++    } catch (const std::exception& e) {
++        std::cerr << "HDTN CCS rejected: " << e.what() << std::endl;
++        return false;
++    }
++}
++
++void CcsCustody::Run() {
++    auto d = db.get();
++    std::unique_lock<std::mutex> lock(mutex);
++    while (!stopping) {
++        try {
++            U now = TimestampUtil::GetMillisecondsSinceEpochRfc5050();
++            Bytes frame;
++            U delay = 1000;
++            {
++                Query purge(d,"DELETE FROM offers WHERE expires<=?");
++                purge.num(1,now); purge.row();
++                Query due(d,"SELECT id,due,wire,expires FROM offers WHERE wire IS NOT NULL ORDER BY due,id LIMIT 1");
++                if (due.row()) {
++                    if (due.value(1) > now) delay = std::min(delay,due.value(1)-now);
++                    else {
++                        const auto* data = static_cast<const uint8_t*>(sqlite3_column_blob(due.q,2));
++                        int n = sqlite3_column_bytes(due.q,2);
++                        require(data && n>0 && U(n)<=limit);
++                        BundleViewV7 view;
++                        require(view.CopyAndLoadBundle(data,n));
++                        // Recompute age from the original expiry on every
++                        // attempt, including elapsed time across a restart.
++                        for (auto& block : view.m_listCanonicalBlockView) {
++                            if (auto* age=dynamic_cast<Bpv7BundleAgeCanonicalBlock*>(block.headerPtr.get())) {
++                                U lifetime = view.m_primaryBlockView.header.m_lifetimeMilliseconds;
++                                if (lifetime >= due.value(3)-now)
++                                    age->m_bundleAgeMilliseconds = lifetime-(due.value(3)-now);
++                                block.SetManuallyModified();
++                            }
++                        }
++                        require(view.Render(n+32) && view.m_frontBuffer.size()<=limit);
++                        frame.swap(view.m_frontBuffer);
++                        Query update(d,"UPDATE offers SET due=? WHERE id=?");
++                        update.num(1,now+retry); update.num(2,due.value(0)); update.row();
++                    }
++                }
++            }
++            if (frame.empty()) wake.wait_for(lock,std::chrono::milliseconds(delay));
++            else {
++                lock.unlock();
++                send(frame);
++                lock.lock();
++            }
++        } catch (const std::exception& e) {
++            if (!lock.owns_lock()) lock.lock();
++            std::cerr << "HDTN CCS retry: " << e.what() << std::endl;
++            wake.wait_for(lock,std::chrono::milliseconds(1000));
++        }
++    }
++}
+diff --git a/module/ingress/src/CcsCustody.h b/module/ingress/src/CcsCustody.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7e986b59a68f503b9780494fd365b51f760b0041
+--- /dev/null
++++ b/module/ingress/src/CcsCustody.h
+@@ -0,0 +1,43 @@
++// Licensed under Apache-2.0. Local HDTN extension, CCSDS 734.6-O-1 §§3–4.
++#pragma once
++#include "codec/BundleViewV7.h"
++#include <condition_variable>
++#include <functional>
++#include <mutex>
++#include <thread>
++#include <sqlite3.h>
++
++/// Single trusted route. Ingress serializes durable decisions. A separate
++/// worker feeds retained bytes back through HDTN routing without re-admission.
++class CcsCustody {
++public:
++    using Bytes = padded_vector_uint8_t;
++    using Send = std::function<void(Bytes&)>;
++    /// Validate the peer binding and recover pending offers before enabling ingress.
++    CcsCustody(uint64_t local, uint64_t maxBytes, Send send);
++    /// Stop retry work before the ingress sockets are destroyed.
++    ~CcsCustody();
++    /// Reject a priority integer, malformed CTEB or duplicate type 13
++    /// before forwarding or changing any hop fields in a CCSDS process.
++    static bool ValidateTransit(const BundleViewV7& bv);
++    /// Start after routing and the ingress ACK reader have been initialized.
++    void Start();
++    /// Drain callbacks without holding the SQLite mutex.
++    void Stop();
++    /// Consume a checked administrative bundle or admit a rendered data bundle.
++    bool Process(BundleViewV7& bv, bool admin);
++private:
++    /// Select due work, charge residence time and retry outside the lock.
++    void Run();
++    /// Apply verified signal ranges atomically. Refusals never release data.
++    void Release(BundleViewV7& bv);
++    /// Commit the replacement CTEB and protected wire before building a CCS.
++    Bytes Admit(BundleViewV7& bv);
++    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db;
++    const uint64_t local, upstream, downstream, limit, retry, capacity;
++    Send send;
++    std::mutex mutex;
++    std::condition_variable wake;
++    bool stopping = false;
++    std::thread worker;
++};
+diff --git a/module/ingress/src/receive.cpp b/module/ingress/src/receive.cpp
+index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7e48c0006 100644
+--- a/module/ingress/src/receive.cpp
++++ b/module/ingress/src/receive.cpp
+@@ -26,6 +26,11 @@
+  * This file contains the implemetation for the ingress module of HDTN.
+  */
+ #include "ingress.h"
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++#include "CcsCustody.h"
++#endif
++#include <set>
++#include <cstdlib>
+ //#include "util/tsc.h"
+ #include "codec/bpv6.h"
+ #include "Logger.h"
+@@ -193,6 +198,13 @@ private:
+     std::size_t m_eventsTooManyInStorageCutThroughQueue;
+     std::size_t m_eventsTooManyInEgressCutThroughQueue;
+     std::size_t m_eventsTooManyInAllCutThroughQueues;
++    // An endpoint profile is dedicated to one role and one payload service.
++    // Empty selects ordinary HDTN policy routing (including keyless transit).
++    std::string m_endpoint;
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++    std::unique_ptr<CcsCustody> m_custody;
++    bool m_udpControls = false;
++#endif
+     std::atomic<bool> m_running;
+     std::atomic_uint64_t m_nextBundleUniqueIdAtomic;
+ 
+@@ -365,6 +377,9 @@ void Ingress::Stop() {
+     m_pimpl->Stop();
+ }
+ void Ingress::Impl::Stop() {
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++    if (m_custody) m_custody->Stop();
++#endif
+     m_inductManager.Clear();
+ 
+ 
+@@ -451,7 +466,67 @@ bool Ingress::Impl::Init(const HdtnConfig& hdtnConfig, const boost::filesystem::
+     //HDTN shall default m_myCustodialServiceId to 0 although it is changeable in the hdtn config json file
+     M_HDTN_EID_CUSTODY.Set(m_hdtnConfig.m_myNodeId, m_hdtnConfig.m_myCustodialServiceId);
+ 
+-    M_HDTN_EID_SECURITY_SOURCE.Set(m_hdtnConfig.m_myNodeId, 1); //todo 1 for service id?
++    if (const char* profile = std::getenv("HDTN_ENDPOINT_PROFILE")) {
++        m_endpoint = profile;
++        if (m_endpoint != "source-bcb" && m_endpoint != "source-bib" &&
++            m_endpoint != "accept-bcb" && m_endpoint != "accept-bib") return false;
++#ifndef BPSEC_SUPPORT_ENABLED
++        return false;
++#endif
++    }
++    // Match the exact administrative EID in the configured source rule.
++    // Preserve the original service for deployments outside this profile.
++    M_HDTN_EID_SECURITY_SOURCE.Set(m_hdtnConfig.m_myNodeId,
++        m_endpoint.empty() ? 1 : m_hdtnConfig.m_myCustodialServiceId);
++
++    if (std::getenv("HDTN_CCS_TRANSIT")) {
++#ifndef HDTN_ENABLE_CCSDS_CUSTODY
++        return false;
++#endif
++        if (m_hdtnConfig.m_enforceBundlePriority || !m_endpoint.empty() ||
++            std::string(std::getenv("HDTN_CCS_TRANSIT")) != "1") return false;
++    }
++    if (std::getenv("HDTN_CCS_DB")) {
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++        // Dedicated keyless transit custodian. Explicitly disallow combining
++        // endpoint processing or fragment generation with this first profile.
++        if (std::getenv("HDTN_CCS_TRANSIT") || !m_endpoint.empty() ||
++            !bpSecConfigFilePath.empty() || m_hdtnConfig.m_myCustodialServiceId ||
++            m_hdtnConfig.m_fragmentBundlesLargerThanBytes) return false;
++        const auto& ins = m_hdtnConfig.m_inductsConfig.m_inductElementConfigVector;
++        const auto& outs = m_hdtnConfig.m_outductsConfig.m_outductElementConfigVector;
++        if (ins.size() != 1 || m_hdtnConfig.m_enforceBundlePriority) return false;
++        // Only the controlled loopback test uses UDP. Deployed relay mode
++        // binds the return path to the sole configured duplex TCPCL outduct.
++        m_udpControls = std::getenv("HDTN_CCS_TRUSTED_UDP_TEST") != nullptr;
++        if (m_udpControls) {
++            if (std::string(std::getenv("HDTN_CCS_TRUSTED_UDP_TEST")) != "1") return false;
++            if (ins.front().convergenceLayer != "udp" || outs.size()!=2) return false;
++            for (const auto& out : outs)
++                if (out.convergenceLayer != "udp" || out.remoteHostname != "127.0.0.1") return false;
++        } else if (ins.front().convergenceLayer != "tcpcl_v4" || outs.size()!=1 ||
++                   outs.front().convergenceLayer != "tcpcl_v4" ||
++                   !outs.front().tcpclAllowOpportunisticReceiveBundles ||
++                   !std::getenv("HDTN_CCS_DOWNSTREAM") ||
++                   std::to_string(outs.front().nextHopNodeId) != std::getenv("HDTN_CCS_DOWNSTREAM")) return false;
++        try {
++            m_custody.reset(new CcsCustody(m_hdtnConfig.m_myNodeId,
++                m_hdtnConfig.m_maxBundleSizeBytes, [this](padded_vector_uint8_t& frame) {
++                    // Re-enter ordinary route selection with an already processed
++                    // bundle. No second hop-count increment or custody admission.
++                    std::unique_ptr<zmq::message_t> unused;
++                    if (!ProcessPaddedData(frame.data(),frame.size(),unused,frame,false,false,true)) {
++                        LOG_WARNING(subprocess) << "HDTN CCS route unavailable, retaining offer";
++                    }
++                }));
++        } catch (const std::exception& e) {
++            LOG_ERROR(subprocess) << "HDTN CCS initialization failed: " << e.what();
++            return false;
++        }
++#else
++        return false;
++#endif
++    }
+ 
+     M_HDTN_EID_ECHO.Set(m_hdtnConfig.m_myNodeId, m_hdtnConfig.m_myBpEchoServiceId);
+ 
+@@ -749,6 +824,10 @@ void Ingress::Impl::ReadZmqAcksThreadFunc() {
+                     }
+ 
+                     egressFullyInitialized = true;
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++                    // Recovered rows must never race initial route publication.
++                    if (m_custody) m_custody->Start();
++#endif
+                     m_inductsFullyLoadedMutex.lock();
+                     m_inductsFullyLoaded = true;
+                     m_inductsFullyLoadedMutex.unlock();
+@@ -1135,6 +1214,8 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+     const uint8_t firstByte = bundleDataBegin[0];
+     const bool isBpVersion6 = (firstByte == 6);
+     const bool isBpVersion7 = (firstByte == ((4U << 5) | 31U));  //CBOR major type 4, additional information 31 (Indefinite-Length Array)
++    if (needsProcessing && !isBpVersion7 && (!m_endpoint.empty() ||
++            std::getenv("HDTN_CCS_DB") || std::getenv("HDTN_CCS_TRANSIT"))) return false;
+     if (isBpVersion6) {
+         static thread_local BundleViewV6 bv;
+         if (!bv.LoadBundle(bundleDataBegin, bundleCurrentSize)) {
+@@ -1211,7 +1292,47 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+ #endif
+         Bpv7CbhePrimaryBlock & primary = bv.m_primaryBlockView.header;
+         finalDestEid = primary.m_destinationEid;
+-        requestsCustody = false; //custody unsupported at this time
++        requestsCustody = false;
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++        if (needsProcessing && (m_custody || std::getenv("HDTN_CCS_TRANSIT")) &&
++            !CcsCustody::ValidateTransit(bv)) return false;
++#endif
++        const bool endpoint = needsProcessing && !m_endpoint.empty();
++        const bool accepting = m_endpoint.compare(0, 6, "accept") == 0;
++        const auto expected = m_endpoint.find("bib") != std::string::npos ?
++            BPV7_BLOCK_TYPE_CODE::INTEGRITY : BPV7_BLOCK_TYPE_CODE::CONFIDENTIALITY;
++        // Match one operation on the payload. Unknown policies, duplicate
++        // targets, unsupported contexts and absent protection must fail closed.
++        auto shape = [&](bool protectedWire) {
++            unsigned count = 0;
++            std::set<uint64_t> numbers;
++            for (auto& block : bv.m_listCanonicalBlockView) {
++                auto& hdr = *block.headerPtr;
++                if (!hdr.m_blockNumber || !numbers.insert(hdr.m_blockNumber).second) return false;
++                if (hdr.m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::INTEGRITY ||
++                    hdr.m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::CONFIDENTIALITY) {
++                    auto* asb = dynamic_cast<Bpv7AbstractSecurityBlock*>(&hdr);
++                    if (!asb || hdr.m_blockTypeCode != expected ||
++                        asb->m_securityTargets.size() != 1 || asb->m_securityTargets[0] != 1) return false;
++                    ++count;
++                }
++            }
++            return count == unsigned(protectedWire);
++        };
++        if (endpoint) {
++            if (primary.m_crcType == BPV7_CRC_TYPE::NONE ||
++                (primary.m_bundleProcessingControlFlags & BPV7_BUNDLEFLAG::ADMINRECORD) != BPV7_BUNDLEFLAG::NO_FLAGS_SET ||
++                !shape(accepting)) return false;
++            auto& payload = bv.m_listCanonicalBlockView.back();
++            if (payload.headerPtr->m_crcType != BPV7_CRC_TYPE::NONE) {
++                if (accepting) return false;
++                // RFC 9173 §§3.8.1, 4.8.1. Render the payload too, since
++                // RenderInPlace only rewrites the prefix before the payload.
++                payload.headerPtr->m_crcType = BPV7_CRC_TYPE::NONE;
++                payload.SetManuallyModified();
++                if (!bv.Render(bundleCurrentSize + 16)) return false;
++            }
++        }
+         if (needsProcessing) {
+             if (finalDestEid == M_HDTN_EID_PING) {
+                 //get payload block
+@@ -1231,6 +1352,13 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+             isBundleForHdtnRouter = (finalDestEid == M_HDTN_EID_TO_ROUTER_BUNDLES);
+             static constexpr BPV7_BUNDLEFLAG requiredPrimaryFlagsForEcho = BPV7_BUNDLEFLAG::NO_FLAGS_SET;
+             const bool isEcho = (((primary.m_bundleProcessingControlFlags & requiredPrimaryFlagsForEcho) == requiredPrimaryFlagsForEcho) && (finalDestEid == M_HDTN_EID_ECHO));
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++            if (m_custody && (primary.m_bundleProcessingControlFlags & BPV7_BUNDLEFLAG::ADMINRECORD)
++                    != BPV7_BUNDLEFLAG::NO_FLAGS_SET)
++                return (usingZmqData || m_udpControls) && isAdminRecordForHdtnStorage &&
++                       m_custody->Process(bv,true);
++            if (m_custody && usingZmqData) return false;
++#endif
+             if (!isAdminRecordForHdtnStorage) {
+ #ifdef BPSEC_SUPPORT_ENABLED
+                 //process acceptor and verifier roles
+@@ -1246,6 +1374,11 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+                         printedMsg = true;
+                     }
+                 }
++                if (endpoint && (!errorList.empty() || (accepting &&
++                    std::none_of(bv.m_listCanonicalBlockView.begin(), bv.m_listCanonicalBlockView.end(),
++                        [expected](const BundleViewV7::Bpv7CanonicalBlockView& block) {
++                            return block.headerPtr->m_blockTypeCode == expected && block.markedForDeletion;
++                        })))) return false;
+                 if(!dontDropBundle) {
+                     return false; //drop bundle
+                 }
+@@ -1330,10 +1463,29 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+                     LOG_ERROR(subprocess) << "Process: bpv7 RenderInPlace failed";
+                     return false;
+                 }
++                if (endpoint && !shape(!accepting)) return false;
++                if (endpoint && accepting) {
++                    // RFC 9173 §§3.8.2, 4.8.2. No security service remains
++                    // on this payload. Recompute CRC-32C over the plaintext.
++                    auto& payload = bv.m_listCanonicalBlockView.back();
++                    payload.headerPtr->m_crcType = BPV7_CRC_TYPE::CRC32C;
++                    payload.SetManuallyModified();
++                    if (!bv.Render(bv.m_renderedBundle.size() + 16)) return false;
++                }
+                 bundleCurrentSize = bv.m_renderedBundle.size();
++                if (bundleCurrentSize > m_hdtnConfig.m_maxBundleSizeBytes) return false;
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++                if (m_custody) return m_custody->Process(bv,false);
++#endif
+             }
+         }
+-        if (usingZmqData) {
++        if (endpoint) {
++            // Render may own the bytes in a thread-local view. Transfer an
++            // independent copy to asynchronous egress before reusing it.
++            zmqMessageToSendUniquePtr = boost::make_unique<zmq::message_t>(
++                bv.m_renderedBundle.data(), bundleCurrentSize);
++        }
++        else if (usingZmqData) {
+             zmq::message_t * rxBufRawPointer = new zmq::message_t(std::move(*zmqPaddedMessageUnderlyingDataUniquePtr));
+             zmqMessageToSendUniquePtr = boost::make_unique<zmq::message_t>((void*)bv.m_renderedBundle.data(), bundleCurrentSize, CustomCleanupZmqMessage, rxBufRawPointer);
+         }
+@@ -1443,7 +1595,11 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+     //back to this point in the code once storage processes custody.
+     m_availableDestOpportunisticNodeIdToTcpclInductMapMutex.lock();
+     std::map<uint64_t, Induct*>::iterator tcpclInductIterator = m_availableDestOpportunisticNodeIdToTcpclInductMap.find(finalDestEid.nodeId);
+-    const bool isOpportunisticLinkUp = (tcpclInductIterator != m_availableDestOpportunisticNodeIdToTcpclInductMap.end());
++    // The map entry can be erased as a peer disconnects. Keep only the
++    // induct (owned until ingress shutdown), never an iterator after unlock.
++    Induct* const replyInduct = tcpclInductIterator == m_availableDestOpportunisticNodeIdToTcpclInductMap.end()
++        ? nullptr : tcpclInductIterator->second;
++    const bool isOpportunisticLinkUp = replyInduct != nullptr;
+     m_availableDestOpportunisticNodeIdToTcpclInductMapMutex.unlock();
+     const bool bundleCameFromStorageModule = (!needsProcessing);
+     bool needsFragmenting = (m_hdtnConfig.m_fragmentBundlesLargerThanBytes &&
+@@ -1454,7 +1610,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+                                       (bundleCameFromStorageModule || !(requestsCustody || isAdminRecordForHdtnStorage || needsFragmenting)) &&
+                                       (!m_hdtnConfig.m_enforceBundlePriority);
+     if (trySendOnOpportunisticLink) {
+-        if (tcpclInductIterator->second->ForwardOnOpportunisticLink(finalDestEid.nodeId, *zmqMessageToSendUniquePtr, 3)) { //thread safe forward with 3 second timeout
++        if (replyInduct->ForwardOnOpportunisticLink(finalDestEid.nodeId, *zmqMessageToSendUniquePtr, 3)) { //thread safe forward with 3 second timeout
+             sentDataOnOpportunisticLink = true;
+         }
+         else {
+@@ -1512,6 +1668,12 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+                 }
+             }
+             
++            // An accepted offer already has a durable owner. Do not grow
++            // a second independent queue during contact loss or saturation.
++            bool allowStorage = true;
++#ifdef HDTN_ENABLE_CCSDS_CUSTODY
++            if (m_custody && isBpVersion7 && !needsProcessing) allowStorage = false;
++#endif
+             bool reservedStorageCutThroughPipelineAvailability = false;
+             if (outductIndex != UINT64_MAX) {
+                 BundlePipelineAckingSet& bundleCutThroughPipelineAckingSetObj = *(m_vectorBundlePipelineAckingSet[outductIndex]);
+@@ -1526,7 +1688,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+                     static const boost::posix_time::time_duration noDuration = boost::posix_time::seconds(0);
+                     const boost::posix_time::time_duration& cutThroughTimeoutRef = (m_hdtnConfig.m_bufferRxToStorageOnLinkUpSaturation)
+                         ? noDuration : M_MAX_INGRESS_BUNDLE_WAIT_ON_EGRESS_TIME_DURATION;
+-                    const bool foundACutThroughPath = bundleCutThroughPipelineAckingSetObj.WaitForPipelineAvailabilityAndReserve(shouldCheckEgress, true,
++                    const bool foundACutThroughPath = bundleCutThroughPipelineAckingSetObj.WaitForPipelineAvailabilityAndReserve(shouldCheckEgress, allowStorage,
+                         cutThroughTimeoutRef, fromIngressUniqueId, zmqMessageToSendUniquePtr->size(),
+                         reservedEgressPipelineAvailability, reservedStorageCutThroughPipelineAvailability);
+                     if (foundACutThroughPath) {
+@@ -1582,6 +1744,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+                 }
+             }
+         
++            if (useStorage && !allowStorage) return false;
+             if (useStorage) { //storage
+                 bool storageModuleAvailable = true;
+                 if (!reservedStorageCutThroughPipelineAvailability) { //cut through path was not available for egress or storage, time to store the bundle
+diff --git a/tests/unit_tests/CMakeLists.txt b/tests/unit_tests/CMakeLists.txt
+index 746b15c0c83c2da12754652686fd375604105794..d538ae43bd1dff436d9a2276f6d4d2880136f110 100644
+--- a/tests/unit_tests/CMakeLists.txt
++++ b/tests/unit_tests/CMakeLists.txt
+@@ -108,3 +108,19 @@ set_property(
+ 		$<$<BOOL:${LOG_TO_SUBPROCESS_FILES}>:LOG_TO_SUBPROCESS_FILES>
+ 		$<$<BOOL:${LOG_TO_ERROR_FILE}>:LOG_TO_ERROR_FILE>
+ )
++
++# Reuse upstream suites without compiling unrelated transport applications.
++# The default test executable still includes every case.
++if(HDTN_ENABLE_CCSDS_CUSTODY AND ENABLE_BPSEC)
++    add_executable(hdtn-interop-tests EXCLUDE_FROM_ALL
++        src/test_main.cpp
++        ../../common/bpcodec/test/TestBundleViewV7.cpp
++        ../../common/bpcodec/test/TestBpsecDefaultSecurityContexts.cpp
++        ../../common/bpcodec/test/TestBpv7Crc.cpp
++        ../../common/bpsec/test/TestBpsecDefault.cpp
++        ../../common/bpsec/test/TestInitializationVectors.cpp
++        ../../common/bpsec/test/TestBpSecPolicyManager.cpp
++        ../../common/config/test/TestBpSecConfig.cpp)
++    target_link_libraries(hdtn-interop-tests PRIVATE ingress_async_lib bpsec_lib
++        bpcodec config_lib log_lib hdtn_util Boost::unit_test_framework Boost::timer)
++endif()

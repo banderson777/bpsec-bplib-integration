@@ -54,7 +54,7 @@ databases are outside this inventory.
 | `integration/bplib_bsl_security.h` | Endpoint wire-security API and ownership contract |
 | `integration/bplib_bsl_security.c` | BCB confidentiality and optional BIB payload authentication with the configured demo endpoint policy |
 | `integration/bplib_tcp_cla.h` | Protocol configuration, context lifetime, public transport API |
-| `integration/bplib_tcp_cla.c` | Socket setup, handshake, STCP framing, TCPCLv4 dispatcher/ACKs |
+| `integration/bplib_tcp_cla.c` | Socket setup, handshake, STCP framing, TCPCLv4 dispatcher, transfer ACKs and peer session termination |
 | `integration/bplib_socket_compat.h` | POSIX/Winsock handle types, errors, polling, socket close |
 | `integration/bplib_tcp_cla_bplib.c` | One-bundle ingress/egress queue bridge with temporary buffers |
 | `integration/main.c` | BSL metadata/codec/data smoke executable |
@@ -450,5 +450,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 
 - `demo/test_upstream_ipn_routing.py` compares destination decoding, SQLite route keys and live UDP egress across two native BPNode installations. See the [IPN routing regression](upstream-ipn-routing.md).
 
+- `demo/test_hdtn_profiles.py` exercises the extended HDTN security roles with both compiled peers.
+- `demo/test_hdtn_native.py` tests native HDTN transit and custody, including refusal and recovery. See the [runbook](hdtn-native.md).
 - `demo/test_hdtn_ground.py` exchanges bundles between the compiled BSL bridge and NASA's HDTN UDP ground station. See the [HDTN interoperability test](hdtn-ground.md).
 - `demo/test_hdtn_custody.py` passes protected data through HDTN between two native C custodians, preserves all six extension blocks at C ingress, and verifies delivery and custody drain after storage recovery. See the [five-node runbook](hdtn-ground.md#five-node-protected-custody-through-hdtn).

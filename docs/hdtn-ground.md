@@ -1,5 +1,9 @@
 # HDTN ground-station interoperability
 
+This page describes unmodified NASA HDTN. Use the [native HDTN runbook](hdtn-native.md)
+for the extended implementation, the C++ patch, profile options and direct
+TCPCLv4 tests. Keep the two builds separate when reproducing the comparison.
+
 This optional native test feeds real BPv7 bundles from the compiled BPLib–BSL C bridge into NASA's `hdtn-one-process` UDP ingress and inspects the UDP outduct toward mission operations. It also tests HDTN as the security source and as a transparent relay. The harness supplies traffic and observes delivery in place of a full lunar network. It uses allocator-zero two-component IPN endpoints, AES-256-GCM, 96-bit IVs, scope 7, and optionally HMAC-SHA-512 on the payload with the BIB itself encrypted.
 
 The [current profile matrix](standards-profiles.md) supersedes historical

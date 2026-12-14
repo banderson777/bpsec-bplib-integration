@@ -280,6 +280,45 @@ static void delayed_ack(void)
     puts("PASS TCPCL ACK may arrive after a later peer task wakeup");
 }
 
+/** Check RFC 9174 §6.1 with a reserved flag, an unsolicited reply, an
+ * incomplete reason and a termination in place of a transfer ACK. */
+static void peer_session_end(void)
+{
+    for (unsigned mode = 0; mode < 4; ++mode)
+    {
+        BPLib_TCPCLA_t a, b;
+        pair(&a, &b, true);
+        const uint8_t term[] = {5, mode == 1 ? 1 : 0x80, 3};
+        const uint8_t reply[] = {5, 1, 3};
+        raw(&b, term, mode == 2 ? 2 : sizeof(term));
+        uint8_t buf[64];
+        size_t size = 0;
+        if (mode == 3)
+        {
+            assert(BPLib_TCPCLA_Send(&a, "x", 1, 500) == BPLIB_APP_STATE_ERR);
+            /* One complete segment including empty extension length and data. */
+            assert(recv(b.SocketFd, buf, 23, MSG_WAITALL) == 23);
+            assert(buf[0] == 1 && buf[22] == 'x');
+        }
+        else
+        {
+            BPLib_Status_t rc = BPLib_TCPCLA_Receive(&a, buf, sizeof(buf), &size, 100);
+            assert(rc == (mode == 2 ? BPLIB_CLA_TIMEOUT : BPLIB_APP_STATE_ERR));
+            assert(size == 0);
+        }
+        assert(a.SocketFd == BPLIB_INVALID_SOCKET && !a.SessionReady);
+        if (mode == 0 || mode == 3)
+        {
+            assert(recv(b.SocketFd, buf, sizeof(reply), MSG_WAITALL) == sizeof(reply));
+            assert(memcmp(buf, reply, sizeof(reply)) == 0);
+        }
+        assert(recv(b.SocketFd, buf, 1, 0) == 0);
+        BPLib_TCPCLA_Destroy(&a);
+        BPLib_TCPCLA_Destroy(&b);
+    }
+    puts("PASS TCPCL peer termination replies and interrupted transfer");
+}
+
 /** Exercise the adapter lifecycle through setup errors and cleanup. */
 static void startup_cleanup(void)
 {
@@ -305,6 +344,6 @@ static void startup_cleanup(void)
 int main(void)
 {
     interrupted_timeouts(); timeouts(); limits_and_disconnect(); concurrent(); duplex_backpressure(CONSUME_DURING_SEND); duplex_backpressure(PEER_DISCONNECT);
-    duplex_backpressure(INGRESS_DEADLINE); delayed_ack(); startup_cleanup();
+    duplex_backpressure(INGRESS_DEADLINE); delayed_ack(); startup_cleanup(); peer_session_end();
     return 0;
 }

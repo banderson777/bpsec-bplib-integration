@@ -131,7 +131,20 @@ def standard_vectors():
     digest = hmac.digest(bytes(range(64, 128)), ippt, 'sha512')
     bib[4] = asb(1, 1, [[1, 7], [3, 7]], digest)
     encrypted = protect(primary, target, bytes(range(32)), None, [bytes(range(12))])
-    return dict(plain=frame([primary, target]), bib=frame([primary, bib, target]),
+    # HDTN originates security after allocating Previous Node #2. The
+    # scope-7 HMAC binds the resulting BIB header with block number 3.
+    hop = [6, 2, 16, 2, cbor2.dumps([2, [10, 0]]), b'']
+    hop[-1] = block_crc(hop, 2)
+    hdtn_bib = [11, 3, 0, 0, b'']
+    mac = hmac.digest(bytes(range(64, 128)), scope(primary, target, hdtn_bib)
+                      + cbor2.dumps(target[4]), 'sha512')
+    hdtn_bib[4] = asb(1, 1, [[1, 7], [3, 7]], mac)
+    # RFC 9171 null report-to, with checksums on the actual representation.
+    admin = primary_crc([7, 6, 0, [2, [20, 0]], [2, [30, 0]], [1, 0], [1000, 1], 60000])
+    signal = [1, 1, 0, 2, cbor2.dumps([13, {1: [[7, 5, [1]]]}]), b'']
+    signal[-1] = block_crc(signal, 2)
+    return dict(hdtn_bib=frame([primary, hdtn_bib, hop, target]), hdtn_ccs=frame([admin, signal]),
+                plain=frame([primary, target]), bib=frame([primary, bib, target]),
                 bcb=frame(encrypted), accept=cbor2.dumps([13, {1: [[7, 5, [1]]]}]).hex(),
                 refuse=cbor2.dumps([13, {-1: [[[2, [50, 1]], 5, [1]]]}]).hex(),
                 sparse=cbor2.dumps([13, {1: [[7, 5, [1, 2, 1]]], -1: [[7, 6, 2]]}]).hex())

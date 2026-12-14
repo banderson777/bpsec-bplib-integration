@@ -2,6 +2,12 @@
 
 See the [custody and security profile matrix](standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
 
+Phase 4 evidence HSEC1 covers standalone BPSec. Phase 5 evidence HCT1
+covers custody wire format. Phase 6 evidence HCT2 covers native retention
+and release. The [test runbook](hdtn-native.md) distinguishes archived
+HDTN results from tests with the local extension. The 13 linked DIG rows
+retain the original obligations and page numbers.
+
 [Requirement matrix](dig-requirements-trace.csv) for the four supplied Preliminary Release 3 DIG documents. Each row identifies a requirement and its physical PDF page. L3–L5 are dated December 12, 2025 and L6 January 28, 2026.
 
 The matrix indexes 964 distinct recommendations. Source text was extracted by identifier and may omit text continuing across page breaks. Consult the original clause for conditions, exceptions, rationale and allocation. The two file columns use paths relative to their respective repository roots. The C baseline is fba13de with its pinned bplib, BPNode and BSL revisions. The Rust baseline is 8812b3b.
