@@ -28,6 +28,21 @@ else()
 endif()
 
 find_package(Python3 COMPONENTS Interpreter)
+
+# The native mission selects the same option in its global build options.
+option(BPNODE_ENABLE_LTP "Build the Linux LTP/UDP CLA and its tests" OFF)
+if(BPNODE_ENABLE_LTP)
+  add_library(bplib_ltp_cla SHARED bplib_ltp_cla.c)
+  target_compile_features(bplib_ltp_cla PRIVATE c_std_11)
+  target_compile_options(bplib_ltp_cla PRIVATE -Wall -Wextra -Wpedantic)
+  add_executable(ltp_test_peer ltp_test_peer.c)
+  target_link_libraries(ltp_test_peer PRIVATE bplib_ltp_cla)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME ltp_regression COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/test_ltp.py" "$<TARGET_FILE:bplib_ltp_cla>")
+    set_tests_properties(ltp_regression PROPERTIES TIMEOUT 20)
+  endif()
+endif()
 if (Python3_Interpreter_FOUND)
   add_test(NAME video_security_regression
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../client-test/test_security.py")

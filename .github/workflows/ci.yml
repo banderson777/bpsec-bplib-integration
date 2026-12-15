@@ -50,8 +50,16 @@ jobs:
           cmake -S cfs-bundle/cfe -B "$RUNNER_TEMP/maint-unit" -DENABLE_UNIT_TESTS=ON \
             -DSIMULATION=native -DMISSIONCONFIG=five_node -DMISSION_DEFS="$PWD/build/native/mission"
           arch="$RUNNER_TEMP/maint-unit/native/default"
-          cmake --build "$arch" --target coverage-bpnode-bpnode_maint-testrunner -j4
-          ctest --test-dir "$arch/apps/bpnode/unit-test" -R '^coverage-bpnode-bpnode_maint$' --no-tests=error --output-on-failure
+          cmake --build "$arch" --target coverage-bpnode-bpnode_maint-testrunner coverage-bpnode-bpnode_cla_in-testrunner coverage-bpnode-bpnode_cla_out-testrunner -j4
+          ctest --test-dir "$arch/apps/bpnode/unit-test" -R '^coverage-bpnode-bpnode_(maint|cla_in|cla_out)$' --no-tests=error --output-on-failure
+      - name: Check optional LTP wire behavior and five-node custody drain
+        run: |
+          cmake -S integration -B "$RUNNER_TEMP/ltp-cla" -DBPNODE_ENABLE_LTP=ON
+          cmake --build "$RUNNER_TEMP/ltp-cla" --target ltp_test_peer -j2
+          ctest --test-dir "$RUNNER_TEMP/ltp-cla" -R '^ltp_regression$' --no-tests=error --output-on-failure
+          GIT_DIR=/dev/null python3 demo/five_node.py build --ltp --build-dir "$RUNNER_TEMP/ltp-native"
+          BPNODE_DEMO_LTP=1 python3 demo/test_five_node.py --build-dir "$RUNNER_TEMP/ltp-native" --run-dir "$RUNNER_TEMP/ltp-run" --port-base 25630 --bundles 12 --timeout 80
+          for node in {1..5}; do grep -F 'DEMO LTP/UDP enabled' "$RUNNER_TEMP/ltp-run/node$node.log"; done
       - name: Require complete ten-node delivery and durable custody drain
         run: |
           python3 demo/test_orbit_contact_trace.py

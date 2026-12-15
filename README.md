@@ -1,11 +1,14 @@
 # NASA BPSec (BSL) + BPLib integration
 
+The [optional LTP/UDP convergence layer](docs/ltp.md) is disabled by default.
+The guide covers the C and Rust builds, supported wire profile and live tests.
+
 See the [custody and security profile matrix](docs/standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
 
 See the [signed post-quantum transfer qualification](docs/alma10-pq.md) for the five-node C and Rust results, reproduction steps and limits.
 
 This workspace combines NASA AMMOS BSL, NASA BPLib, and the cFS BPNode app
-with a host TCP convergence-layer adapter and Python video simulations.
+with TCP and optional LTP/UDP convergence layers and Python video simulations.
 The optional five-node lab adds BSL payload security to BPNode at its endpoints,
 with keyless relays and isolated cFS runtimes. Its automated five-process
 transfer, custody drain, link/relay recovery, endpoint restart, security rejection,
