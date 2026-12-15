@@ -7,7 +7,10 @@
 /** @file
  * Process-local BSL wire bridge for the five-node endpoint policy.
  * Transform calls serialize internally. The caller must initialize before
- * starting workers. Close drains an active transform and subsequent calls fail
+ * starting workers. BPNODE_DEMO_APPEND_AUTHTAG=1 at initialization selects
+ * appended tags for a standalone BCB source. Unset or 0 retains ASB tags.
+ * Invalid values or combining 1 with an integrity key fail initialization.
+ * Close drains an active transform and subsequent calls fail
  * until the next initialization. Serialize initialization with lifecycle changes.
  */
 
@@ -66,4 +69,11 @@ void BPLib_BSL_SecurityClose(void);
  */
 int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_size,
                               void *output, size_t capacity, size_t *output_size);
+/** Protect a standalone AES-256-GCM payload with the RFC 9173 §4.4 tag
+ * placement selected for this call. False stores the tag in the ASB.
+ * True appends it to the ciphertext and emits an empty target result.
+ * Requires a BCB-only profile. Buffer and error rules match SecurityTransform.
+ * Use only after checking peer support. The ordinary transform is unchanged. */
+int BPLib_BSL_ProtectBCB(bool append_tag, const void *input, size_t input_size,
+                         void *output, size_t capacity, size_t *output_size);
 #endif

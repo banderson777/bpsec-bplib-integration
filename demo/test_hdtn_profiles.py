@@ -16,6 +16,53 @@ from test_hdtn_ground import (application_blocks, block_crc, clear_blocks, confi
 from test_hdtn_custody import stop_station, wait_station
 
 
+def tag_matrix(lib, rust, work, plain, exchange):
+    """Test RFC 9173 §4.4 with unchanged bridge output on all three receivers.
+
+    Bracket negative UDP observations with authenticated positive controls.
+    The Rust CLI must never leave stale successful bytes after a rejection.
+    """
+    original = clear_blocks(plain)
+    for index, append in enumerate((False, True, False)):
+        buf = ctypes.create_string_buffer(17000)
+        size = ctypes.c_size_t()
+        if lib.BPLib_BSL_ProtectBCB(append, plain, len(plain), buf, len(buf), ctypes.byref(size)):
+            raise AssertionError('C BCB source failed')
+        frame = buf.raw[:size.value]
+        _, bcb, payload = cbor2.loads(frame)
+        results = fields(bcb[4])[-1]
+        if (results == [[]]) != append or len(payload[4]) != len(original[-1][4]) + 16 * append:
+            raise AssertionError('unexpected wire tag placement')
+        if clear_blocks(transform(lib, False, frame)) != original:
+            raise AssertionError('C opened different bytes')
+        def rust_open(data, suffix, valid):
+            """Each negative CLI call must fail without creating an output file."""
+            source = work / f'tag-{index}-{suffix}.bp'
+            dest = source.with_suffix('.out')
+            source.write_bytes(data)
+            proc = subprocess.run([rust, 'unprotect', 'key', source, dest], cwd=work,
+                                  capture_output=True, timeout=10)
+            if valid:
+                if proc.returncode or clear_blocks(dest.read_bytes()) != original:
+                    raise AssertionError(f'Rust tag mismatch: {proc.stderr!r}')
+            elif proc.returncode != 1 or dest.exists():
+                raise AssertionError('Rust exposed unverified data')
+
+        rust_open(frame, 'valid', True)
+        if clear_blocks(exchange(frame)) != original:
+            raise AssertionError('HDTN opened different bytes')
+        if append:
+            primary = cbor2.loads(frame)[0]
+            for label, bad in [('changed', payload[4][:-1] + bytes([payload[4][-1] ^ 1])),
+                               ('short', payload[4][:15]), ('missing', payload[4][:-16])]:
+                damaged = wire([primary, bcb, payload[:4] + [bad]])
+                rust_open(damaged, label, False)
+                exchange(damaged, True)
+                if transform(lib, False, damaged) is not None:
+                    raise AssertionError('C released unverified data')
+        print('append_authtag', append, 'C Rust HDTN PASS', flush=True)
+
+
 def trial(root, lib, rust, work, service, outgoing, key, ivs):
     """Require authorization, target shape, CRC restoration and payload identity."""
     role = 'source' if outgoing else 'accept'
@@ -76,6 +123,8 @@ def trial(root, lib, rust, work, service, outgoing, key, ivs):
                 payload = [1, 1, 0, 2, os.urandom(40)]
                 payload.append(block_crc([*payload, None], 2))
                 plain = wire([primary, payload])
+                if not bib and not outgoing and peer == 'C' and not seq:
+                    tag_matrix(lib, rust, work, plain, exchange)
                 if outgoing:
                     sealed = exchange(plain)
                     blocks = application_blocks(sealed)
@@ -122,6 +171,7 @@ def main():
                                                   ctypes.c_uint32, ctypes.c_bool]
     lib.BPLib_BSL_SecurityTransform.argtypes = [ctypes.c_bool, ctypes.c_void_p, ctypes.c_size_t,
                                                 ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    lib.BPLib_BSL_ProtectBCB.argtypes = lib.BPLib_BSL_SecurityTransform.argtypes
     ivs = set()
     for service in ('bcb', 'bib'):
         key = os.urandom(32 if service == 'bcb' else 64)

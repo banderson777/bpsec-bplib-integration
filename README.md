@@ -21,7 +21,9 @@ CCS encodings, recovery of a lost acceptance and the mixed five-node replay.
 
 For direct TCPCLv4 custody with HDTN at node 3 and C or Rust neighbors,
 use the [extended HDTN build and tests](docs/hdtn-native.md). This includes
-standalone BIB and BCB security source and acceptor tests.
+standalone BIB and BCB security source and acceptor tests. See the
+[December 15 candidate and tag placement guide](docs/standards-profiles.md)
+before enabling appended authentication tags.
 
 The [archived HDTN interoperability runbook](docs/hdtn-ground.md) covers endpoint policy
 compatibility and the five-node regression for protected custody bundles with six

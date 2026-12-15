@@ -2,7 +2,8 @@
 
 See the [custody and security profile matrix](standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
 
-Phase 4 evidence HSEC1 covers standalone BPSec. Phase 5 evidence HCT1
+Phase 4 evidence HSEC1 includes both RFC 9173 tag placements.
+HCT2 includes the six native delivery and drain tests from December 15. Phase 5 evidence HCT1
 covers custody wire format. Phase 6 evidence HCT2 covers native retention
 and release. The [test runbook](hdtn-native.md) distinguishes archived
 HDTN results from tests with the local extension. The 13 linked DIG rows

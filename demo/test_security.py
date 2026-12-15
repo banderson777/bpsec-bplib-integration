@@ -38,6 +38,8 @@ class EndpointSecurity(unittest.TestCase):
         cls.lib.BPLib_BSL_SecurityInitExperimental.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         cls.lib.BPLib_BSL_SecurityTransform.argtypes = [ctypes.c_bool, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
 
+        cls.lib.BPLib_BSL_ProtectBCB.argtypes = cls.lib.BPLib_BSL_SecurityTransform.argtypes
+
     def setUp(self):
         """Initialize a fresh endpoint key and a minimal BPv7 bundle for each test."""
         self.key = os.urandom(32)
@@ -56,6 +58,57 @@ class EndpointSecurity(unittest.TestCase):
         self.assertNotEqual(result, 0)
         self.assertEqual(length.value, 0)
         self.assertEqual(output.raw[:capacity], b'x' * capacity)
+
+    def test_tag_placement(self):
+        """RFC 9173 §§4.4, 4.8.1. Test both source forms without changing the default."""
+        source = self.lib.BPLib_BSL_ProtectBCB
+        original = cbor2.loads(self.plain)
+        for append in (False, True, False):
+            output = ctypes.create_string_buffer(17000)
+            size = ctypes.c_size_t()
+            self.assertEqual(source(append, self.plain, len(self.plain), output, len(output),
+                                    ctypes.byref(size)), 0)
+            frame = output.raw[:size.value]
+            primary, bcb, payload = cbor2.loads(frame)
+            params, result = peer.fields(bcb[4])[-2:]
+            self.assertEqual(len(payload[4]), len(original[-1][4]) + (16 if append else 0))
+            if append:
+                self.assertEqual(result, [[]])
+                sealed = payload[4]
+            else:
+                tag = result[0][0][1]
+                self.assertEqual(len(tag), 16)
+                sealed = payload[4] + tag
+            self.assertEqual(peer.AESGCM(self.key).decrypt(dict(params)[1], sealed,
+                             peer.scope(primary, payload, bcb)), original[-1][4])
+            self.assertEqual(cbor2.loads(self.transform(False, frame)), original)
+            if append:
+                for damaged in (sealed[:-1], sealed[:15], sealed[:-1] + bytes([sealed[-1] ^ 1])):
+                    self.transform(False, wire([primary, bcb, payload[:4] + [damaged]]), False)
+                fields = peer.fields(bcb[4])
+                fields[-1] = [[[1, sealed[-16:]]]]
+                self.transform(False, wire([primary, bcb[:4] + [peer.sequence(*fields)], payload]), False)
+                self.assertEqual(len(peer.fields(cbor2.loads(self.transform(True, self.plain))[1][4])[-1][0]), 1)
+
+    def test_demo_tag_selection(self):
+        """Capture the option only at init. Reject invalid and non-BCB settings."""
+        close = self.lib.BPLib_BSL_SecurityClose
+        init = self.lib.BPLib_BSL_SecurityInitProfile
+        close()
+        with patch.dict(os.environ, BPNODE_DEMO_APPEND_AUTHTAG='true'):
+            self.assertNotEqual(init(self.key, None, 0, False), 0)
+        with patch.dict(os.environ, BPNODE_DEMO_APPEND_AUTHTAG='1'):
+            for aes, mac in ((None, bytes(64)), (self.key, bytes(64))):
+                self.assertNotEqual(init(aes, mac, 0, aes is not None), 0)
+            self.assertEqual(init(self.key, None, 0, False), 0)
+        self.assertEqual(peer.fields(cbor2.loads(self.transform(True, self.plain))[1][4])[-1], [[]])
+        close()
+        self.assertEqual(init(None, bytes(64), 0, False), 0)
+        output = ctypes.create_string_buffer(b'unchanged')
+        size = ctypes.c_size_t(42)
+        self.assertNotEqual(self.lib.BPLib_BSL_ProtectBCB(True, self.plain, len(self.plain),
+                            output, len(output), ctypes.byref(size)), 0)
+        self.assertEqual((output.value, size.value), (b'unchanged', 0))
 
     def test_strict_profiles(self):
         """RFC 9172 §3.9. Never infer permission to stack BIB and BCB from two keys."""

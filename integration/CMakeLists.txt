@@ -361,7 +361,9 @@ if (NOT WIN32)
       if (HDTN_CUSTODY_BUILD)
         add_test(NAME hdtn_ccs_c COMMAND "${Python3_EXECUTABLE}" "${_native_script}"
           "${HDTN_CCS_ROOT}" --build "${HDTN_CUSTODY_BUILD}")
-        list(APPEND _hdtn_tests hdtn_ccs_c)
+        add_test(NAME hdtn_ccs_c_appended COMMAND "${Python3_EXECUTABLE}" "${_native_script}"
+          "${HDTN_CCS_ROOT}" --build "${HDTN_CUSTODY_BUILD}" --append-tag)
+        list(APPEND _hdtn_tests hdtn_ccs_c hdtn_ccs_c_appended)
       endif()
       if (HDTN_RUST_ROOT)
         add_test(NAME hdtn_standard_endpoints COMMAND "${Python3_EXECUTABLE}"
@@ -376,7 +378,9 @@ if (NOT WIN32)
             endif()
             add_test(NAME hdtn_ccs_rust_${role} COMMAND "${Python3_EXECUTABLE}" "${_native_script}"
               "${HDTN_CCS_ROOT}" --build "${HDTN_CUSTODY_BUILD}" --rust "${HDTN_RUST_ROOT}" ${_opts})
-            list(APPEND _hdtn_tests hdtn_ccs_rust_${role})
+            add_test(NAME hdtn_ccs_rust_${role}_appended COMMAND "${Python3_EXECUTABLE}" "${_native_script}"
+              "${HDTN_CCS_ROOT}" --build "${HDTN_CUSTODY_BUILD}" --rust "${HDTN_RUST_ROOT}" ${_opts} --append-tag)
+            list(APPEND _hdtn_tests hdtn_ccs_rust_${role} hdtn_ccs_rust_${role}_appended)
           endforeach()
         endif()
       endif()

@@ -60,7 +60,7 @@ for arm in original extended; do
 done
 cmake --build "$work/extended/build" --target hdtn-interop-tests -j1
 mkdir "$work/boost"
-(cd "$work/boost" && "$work/extended/build/tests/unit_tests/hdtn-interop-tests")
+(cd "$work/boost" && HDTN_SOURCE_ROOT="$work/extended" "$work/extended/build/tests/unit_tests/hdtn-interop-tests")
 . "$C/.venv/bin/activate"
 (cd "$R" && cargo build --locked --example lab_bpsec && cargo test --locked --test standards_profiles)
 cmake -S "$C/integration" -B "$BUILD/integration" \
@@ -73,8 +73,8 @@ ctest --test-dir "$BUILD/integration" --timeout 180 --no-tests=error --output-on
 python docs/check_documentation.py
 ```
 
-Check the listing for seven interoperability tests. The two historical
-cases need the original build. The five new cases need the patched build,
+Check the listing for ten interoperability tests. The two historical
+cases need the original build. The eight extended cases need the patched build,
 the mission and both compiled peers. CTest runs them serially. The CMake
 options are independent so ordinary integration builds still work without
 HDTN. To run only the new group use `-R '^hdtn_(ccs_|standard_)'` with
@@ -179,7 +179,13 @@ not a hardware performance or flight qualification.
 | hdtn_ccs_rust_upstream | C → Rust → HDTN → C → C with BCB. |
 | hdtn_ccs_rust_downstream | C → C → HDTN → Rust → C with BCB. |
 
-The three native runs use IPN nodes 10, 20, 30, 40 and 50. Each requires a
+The three additional tests with suffix `_appended` use BCB with the
+source tag after the ciphertext. The harness sets `BPNODE_DEMO_APPEND_AUTHTAG=1`
+only for node 1, verifies that the source exercised the option and performs
+the same checks. The UDP endpoint tests independently compare both layouts
+and reject altered tags. See the [placement guide](standards-profiles.md).
+
+All six native runs use IPN nodes 10, 20, 30, 40 and 50. Each requires a
 1,024-byte segment and EOF, one exact publication, one application receipt,
 zero live frames at HDTN with two replay identities, zero custody in each
 C store, and zero live Rust frames, retries, protected copies, offers,
@@ -209,16 +215,28 @@ interrupted transfer. Both live C contacts logged the termination ACK.
 This check covers peer-initiated shutdown. It does not test every possible
 simultaneous close sequence or impose the same idle-contact lifetime on Rust.
 
-The final CTest run passed all 52 cases in 156.66 seconds. Seven HDTN
+The December 14 CTest run passed all 52 cases in 156.66 seconds. Seven HDTN
 cases took 151.27 seconds, including the archived controls. Independent
 post-shutdown SQLite quick checks passed in all 17 stores across the three
 routes. Each route had zero retained payloads under custody.
 
-The tested patch has SHA-256
-`99603e225311c5b87e318caf09c7ebfa0e5c17863ce2d58c383d278d3f43a80c`.
-Applying it to the original sources reproduced the twelve modified or
+On December 15 all 55 CTests passed, including ten interoperability
+cases. Six live routes passed post-shutdown checks across 34 databases.
+The current patch has SHA-256
+`f10a2365bdb208d6a74b876a40827f98b8790eb40b06a41a47daaecd99d58744`.
+Applying it to the original sources reproduced the thirteen modified or
 added files byte for byte. The delivered file in each native route has SHA-256
 `785b0751fc2c53dc14a4ce3d800e69ef9ce1009eb327ccf458afe09c242c26c9`.
+
+## Related December 15 regression evidence
+
+The separate C lunar tests have machine-readable reports from
+[after the dependency merges](validation-nasa-2026-12-15/after-merge.json)
+and [after rebuilding the bridge](validation-nasa-2026-12-15/rebuilt.json).
+Both include per-node releases, delivery audits and latencies. The
+[BSL measurements](validation-nasa-2026-12-15/crypto.csv) are CPU and
+wall nanoseconds per benchmark iteration. See the [qualification
+record](standards-profiles.md) for workload and timing limitations.
 
 ## References
 

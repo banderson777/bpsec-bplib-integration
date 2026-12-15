@@ -19,6 +19,9 @@ static BSL_LibCtx_t library;
 static bool initialized;
 static bool integrity_enabled;
 static bool integrity_only;
+/* Sample the demo source preference once before workers start. Per-call
+ * ProtectBCB overrides it. Acceptors always use the received ASB. */
+static bool demo_append_tag;
 static uint32_t destination_allocator, destination_node;
 /* The ordinary endpoint profile pins node 10. The lunar lab provisions a
  * source interval at startup and pins each ASB to the current primary source
@@ -99,6 +102,10 @@ int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity
 {
     if (initialized || (!key && !integrity_key) ||
         experimental_combined != (key != NULL && integrity_key != NULL)) return -1;
+    const char *placement = getenv("BPNODE_DEMO_APPEND_AUTHTAG");
+    if (placement && strcmp(placement, "0") && strcmp(placement, "1")) return -1;
+    const bool append = placement && !strcmp(placement, "1");
+    if (append && integrity_key) return -1;
     BSL_HostDescriptors_t descriptors = MockBPA_Agent_Descriptors(NULL);
     descriptors.get_sec_src_eid_fn = security_source;
     descriptors.block_create_fn = create_security_block;
@@ -123,6 +130,7 @@ int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity
     destination_node = 50;
     integrity_enabled = integrity_key != NULL;
     integrity_only = !key;
+    demo_append_tag = append;
     initialized = true;
     return 0;
 }
@@ -236,7 +244,7 @@ static bool accept_bib(const MockBPA_CanonicalBlock_t *block)
 
 /** Execute one security operation and require its individual conclusion. */
 static bool apply_security(mock_bpa_ctr_t *container, bool protect, bool integrity,
-                           uint64_t target, uint64_t security)
+                           uint64_t target, uint64_t security, bool append_tag)
 {
     BSL_SecOper_t operation;
     BSL_SecurityAction_t action;
@@ -262,10 +270,17 @@ static bool apply_security(mock_bpa_ctr_t *container, bool protect, bool integri
         BSL_Variant_SetInt64(BSL_SecOper_AddOption(&operation, BSLX_BCB_OPT_AES_VARIANT), RFC9173_BCB_AES_VARIANT_A256GCM);
         BSL_Variant_SetInt64(BSL_SecOper_AddOption(&operation, BSLX_BCB_OPT_USE_KEY_WRAP), 0);
     }
+    bool success = false;
+    if (append_tag)
+    {
+        /* Never silently fall back to a different wire format on failure. */
+        BSL_Variant_t *option = BSL_SecOper_AddOption(&operation, BSLX_BCB_OPT_APPEND_AUTHTAG);
+        if (!option) goto cleanup;
+        BSL_Variant_SetInt64(option, 1);
+    }
     int appended = BSL_SecurityAction_AppendSecOper(&action, &operation);
     /* AppendSecOper moves ownership into the action. */
     if (!appended) BSL_SecOper_Init(&operation);
-    bool success = false;
     if (!appended && !BSL_SecurityActionSet_AppendAction(&actions, &action))
     {
         creating_bib_bcb = protect && !integrity && target != 1;
@@ -278,6 +293,7 @@ static bool apply_security(mock_bpa_ctr_t *container, bool protect, bool integri
                 BSL_SECOP_CONCLUSION_SUCCESS;
         }
     }
+cleanup:
     BSL_SecurityActionSet_Deinit(&actions);
     BSL_SecurityAction_Deinit(&action);
     BSL_SecOper_Deinit(&operation);
@@ -344,13 +360,13 @@ static bool order_combined_blocks(MockBPA_Bundle_t *bundle, uint64_t bib_number)
 
 /** Serialize one protect or accept operation under the bridge mutex. Publish encoded bytes only
  * after policy, crypto, and capacity checks pass. */
-int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_size,
+static int transform(bool protect, bool bcb_only, bool append_tag, const void *input, size_t input_size,
                               void *output, size_t capacity, size_t *output_size)
 {
     if (output_size) *output_size = 0;
     if (!input || !output || !output_size || !input_size || input_size > BPLIB_MAX_BUNDLE_LEN) return -1;
     pthread_mutex_lock(&mutex);
-    if (!initialized)
+    if (!initialized || (bcb_only && (integrity_only || integrity_enabled)))
     {
         pthread_mutex_unlock(&mutex);
         return -1;
@@ -410,21 +426,21 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
         if (integrity_only)
         {
             /* RFC 9173 §3.8.1 authenticates the CRC-free target. */
-            if (!apply_security(&container, true, true, 1, next_number)) goto done;
+            if (!apply_security(&container, true, true, 1, next_number, false)) goto done;
         }
         else if (integrity_enabled)
         {
             if (next_number > UINT64_MAX - 2) goto done;
             bib_number = next_number++;
-            if (!apply_security(&container, true, true, 1, bib_number)) goto done;
-            if (!apply_security(&container, true, false, 1, next_number) ||
-                !apply_security(&container, true, false, bib_number, next_number + 1)) goto done;
+            if (!apply_security(&container, true, true, 1, bib_number, false)) goto done;
+            if (!apply_security(&container, true, false, 1, next_number, false) ||
+                !apply_security(&container, true, false, bib_number, next_number + 1, false)) goto done;
             uint64_t target;
             if (!accept_bcb(find_block(bundle, next_number), &target, nonces[0]) ||
                 !accept_bcb(find_block(bundle, next_number + 1), &target, nonces[1]) ||
                 !memcmp(nonces[0], nonces[1], sizeof(nonces[0]))) goto done;
         }
-        else if (!apply_security(&container, true, false, 1, next_number)) goto done;
+        else if (!apply_security(&container, true, false, 1, next_number, bcb_only ? append_tag : demo_append_tag)) goto done;
     }
     else if (integrity_only)
     {
@@ -435,7 +451,7 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
         if (!bib_number || bcbs || !accept_bib(find_block(bundle, bib_number)) ||
             MockBPA_GetBlockMetadata(&container.bundle_ref, bib_number, &metadata) ||
             BSL_BundleRefState_CacheASB(container.bundle_ref.bsl_data, &container.bundle_ref, &metadata) ||
-            !apply_security(&container, false, true, 1, bib_number)) goto done;
+            !apply_security(&container, false, true, 1, bib_number, false)) goto done;
     }
     else if (integrity_enabled)
     {
@@ -446,13 +462,13 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
         unsigned payload_bcb = bcb_targets[0] == 1 ? 0 : 1;
         unsigned bib_bcb = 1 - payload_bcb;
         if (bcb_targets[payload_bcb] != 1 || bcb_targets[bib_bcb] != bib_number ||
-            !apply_security(&container, false, false, bib_number, bcb_numbers[bib_bcb]) ||
-            !apply_security(&container, false, false, 1, bcb_numbers[payload_bcb]) ||
+            !apply_security(&container, false, false, bib_number, bcb_numbers[bib_bcb], false) ||
+            !apply_security(&container, false, false, 1, bcb_numbers[payload_bcb], false) ||
             !accept_bib(find_block(bundle, bib_number)) ||
-            !apply_security(&container, false, true, 1, bib_number)) goto done;
+            !apply_security(&container, false, true, 1, bib_number, false)) goto done;
     }
     else if (bcbs != 1 || bcb_targets[0] != 1 ||
-        !apply_security(&container, false, false, 1, bcb_numbers[0])) goto done;
+        !apply_security(&container, false, false, 1, bcb_numbers[0], false)) goto done;
 
     mock_bpa_ctr_sort_blocks(&container);
     if (protect && integrity_enabled && !integrity_only && !order_combined_blocks(bundle, bib_number)) goto done;
@@ -464,7 +480,23 @@ int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_si
         result = 0;
     }
 done:
+    if (!result && protect && !bcb_only && demo_append_tag)
+        fprintf(stderr, "DEMO BCB source appended 16-byte authentication tag\n");
     mock_bpa_ctr_deinit(&container);
     pthread_mutex_unlock(&mutex);
     return result;
+}
+
+/** Keep the existing ASB source policy and accept either BSL tag placement. */
+int BPLib_BSL_SecurityTransform(bool protect, const void *input, size_t input_size,
+                               void *output, size_t capacity, size_t *output_size)
+{
+    return transform(protect, false, false, input, input_size, output, capacity, output_size);
+}
+
+/** Explicit placement is scoped to one BCB source call under the bridge lock. */
+int BPLib_BSL_ProtectBCB(bool append_tag, const void *input, size_t input_size,
+                         void *output, size_t capacity, size_t *output_size)
+{
+    return transform(true, true, append_tag, input, input_size, output, capacity, output_size);
 }

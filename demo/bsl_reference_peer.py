@@ -143,7 +143,14 @@ def standard_vectors():
     admin = primary_crc([7, 6, 0, [2, [20, 0]], [2, [30, 0]], [1, 0], [1000, 1], 60000])
     signal = [1, 1, 0, 2, cbor2.dumps([13, {1: [[7, 5, [1]]]}]), b'']
     signal[-1] = block_crc(signal, 2)
-    return dict(hdtn_bib=frame([primary, hdtn_bib, hop, target]), hdtn_ccs=frame([admin, signal]),
+    # RFC 9173 §4.4. Same authenticated bytes and ciphertext as the detached
+    # fixture. Move only the 16-byte tag and encode one empty result set.
+    _, security, ciphertext = encrypted
+    params = fields(security[4])
+    tag = params[-1][0][0][1]
+    appended = [primary, security[:4] + [sequence(*params[:-1], [[]])],
+                ciphertext[:4] + [ciphertext[4] + tag]]
+    return dict(bcb_appended=frame(appended), hdtn_bib=frame([primary, hdtn_bib, hop, target]), hdtn_ccs=frame([admin, signal]),
                 plain=frame([primary, target]), bib=frame([primary, bib, target]),
                 bcb=frame(encrypted), accept=cbor2.dumps([13, {1: [[7, 5, [1]]]}]).hex(),
                 refuse=cbor2.dumps([13, {-1: [[[2, [50, 1]], 5, [1]]]}]).hex(),

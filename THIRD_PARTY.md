@@ -12,6 +12,11 @@ It is distributed separately from the six pinned forks. Retain the
 [upstream Apache-2.0 license and notices](https://github.com/nasa/HDTN/blob/f92cec5cad507cb69a3a05188334ba29ffdbbf5e/LICENSE.md).
 See the [change description and tests](docs/hdtn-native.md).
 
+The December 15 integration candidate merges [BSL 3f5dbe8](https://github.com/NASA-AMMOS/BSL/commit/3f5dbe836)
+and [cFS db65691](https://github.com/nasa/cFS/commit/db65691b9).
+See the [candidate results](docs/standards-profiles.md). The comparison
+links below record the previous published baseline for those two forks.
+
 This inventory covers the six NASA and NASA-AMMOS forks in the C integration verified in December 2026. Each comparison shows the complete tracked difference from the upstream revision included in the build to the pinned fork revision. The integration repository contains the lab harness, documentation and cross-component acceptance tests.
 
 | Component | Integration branch | Changes in the fork | Complete upstream comparison |

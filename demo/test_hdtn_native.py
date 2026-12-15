@@ -129,10 +129,10 @@ def check_signal(sock, expected):
     if (header[1:6] != [6, 2, [2, [20, 0]], [2, [30, 0]], [1, 0]] or
             primary_crc(header) != header or payload != block(1, 1, expected)):
         raise AssertionError(f'unexpected CCS: {header} {payload}')
-def native(root, work, build, rust, upstream):
+def native(root, work, build, rust, upstream, append_tag):
     """Replace node 3 with HDTN TCPCLv4, with Rust optionally at node 2 or 4."""
     port = 40350
-    lab = Lab(work / 'lab', build, port, 55, security='bcb' if rust else 'bib')
+    lab = Lab(work / 'lab', build, port, 55, security='bcb' if rust or append_tag else 'bib')
     path = work / 'station'
     path.mkdir()
     template = root / 'config_files/hdtn/hdtn_ingress1tcpclv4_port4556_egress1tcpclv4_port4558flowid2.json'
@@ -173,7 +173,7 @@ def native(root, work, build, rust, upstream):
         wait(lambda: 'Now running and fully initialized' in (path / 'console.log').read_text(errors='replace'),
              'HDTN ready', 25)
         for node in ((1,) if upstream else (2, 1)):
-            lab.start(node)
+            lab.start(node, BPNODE_DEMO_APPEND_AUTHTAG='1' if append_tag and node == 1 else '0')
             stack.callback(lab.stop, node)
         lab.gate.touch()
 
@@ -189,6 +189,8 @@ def native(root, work, build, rust, upstream):
                     and all(not lab.held(n) for n in lab.nodes))
         lab.wait(drained, 'five-node native delivery and drain')
         lab.validate()
+        if append_tag and 'DEMO BCB source appended' not in (work / 'lab/node1.log').read_text(errors='replace'):
+            raise AssertionError('source did not exercise appended tags')
         if rust:
             print(audit_relay_drain(work / 'rust', 2))
     # The C downstream stays connected until HDTN initiates shutdown.
@@ -315,13 +317,14 @@ def main():
     parser.add_argument('--build', type=Path)
     parser.add_argument('--rust', type=Path)
     parser.add_argument('--rust-upstream', action='store_true')
+    parser.add_argument('--append-tag', action='store_true', help='use appended BCB tags at the C source')
     args = parser.parse_args()
     if args.rust_upstream and not (args.build and args.rust):
         parser.error('--rust-upstream requires --build and --rust')
     work = Path(tempfile.mkdtemp(prefix='hdtn-native-'))
     print(work, flush=True)
     if args.build:
-        native(args.hdtn.resolve(), work, args.build.resolve(), args.rust, args.rust_upstream)
+        native(args.hdtn.resolve(), work, args.build.resolve(), args.rust, args.rust_upstream, args.append_tag)
     else:
         controls(args.hdtn.resolve(), work)
 

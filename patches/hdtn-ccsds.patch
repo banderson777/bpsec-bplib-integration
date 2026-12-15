@@ -1,3 +1,76 @@
+diff --git a/common/bpcodec/src/codec/Bpv7BpSecExtensionBlocks.cpp b/common/bpcodec/src/codec/Bpv7BpSecExtensionBlocks.cpp
+index 2738978c078ab054929ed0c8f3ac6c148c6d170a..70081cc385e23d65b9cabd7edad26b17bba22cc4 100644
+--- a/common/bpcodec/src/codec/Bpv7BpSecExtensionBlocks.cpp
++++ b/common/bpcodec/src/codec/Bpv7BpSecExtensionBlocks.cpp
+@@ -24,6 +24,8 @@
+ #include "codec/bpv7.h"
+ #include "codec/Bpv7Crc.h"
+ #include "CborUint.h"
++#include <cstdlib>
++#include <cstring>
+ #include <boost/format.hpp>
+ #include <boost/make_unique.hpp>
+ 
+@@ -249,7 +251,15 @@ uint64_t Bpv7AbstractSecurityBlock::SerializeBpv7(uint8_t * serialization) {
+     //   the result.  This field SHALL be represented by the
+     //   applicable CBOR representation of the result value, in
+     //   accordance with Section 3.10.
+-    thisSerializationSize = SerializeIdValuePairsVecBpv7(blockSpecificDataSerialization, m_securityResults, bufferSize, true);
++    // Preserve the single empty result if the relay reserializes this BCB.
++    if (m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::CONFIDENTIALITY && m_securityContextId == 2 &&
++        m_securityTargets.size() == 1 && m_securityTargets[0] == 1 && m_securityResults.empty()) {
++        if (bufferSize < 2) return 0;
++        blockSpecificDataSerialization[0] = 0x81;
++        blockSpecificDataSerialization[1] = 0x80;
++        thisSerializationSize = 2;
++    }
++    else thisSerializationSize = SerializeIdValuePairsVecBpv7(blockSpecificDataSerialization, m_securityResults, bufferSize, true);
+     blockSpecificDataSerialization += thisSerializationSize;
+     
+     RecomputeCrcAfterDataModification(serialization, serializationSizeCanonical);
+@@ -263,7 +273,10 @@ uint64_t Bpv7AbstractSecurityBlock::GetCanonicalBlockTypeSpecificDataSerializati
+     if (IsSecurityContextParametersPresent()) {
+         serializationSize += IdValuePairsVecBpv7SerializationSize(m_securityContextParametersOptional, false);
+     }
+-    serializationSize += IdValuePairsVecBpv7SerializationSize(m_securityResults, true);
++    if (m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::CONFIDENTIALITY && m_securityContextId == 2 &&
++        m_securityTargets.size() == 1 && m_securityTargets[0] == 1 && m_securityResults.empty())
++        serializationSize += 2;
++    else serializationSize += IdValuePairsVecBpv7SerializationSize(m_securityResults, true);
+     return serializationSize;
+ }
+ 
+@@ -302,7 +315,7 @@ bool Bpv7AbstractSecurityBlock::Virtual_DeserializeExtensionBlockDataBpv7() {
+     serialization += cborUintSizeDecoded;
+     bufferSize -= cborUintSizeDecoded;
+ 
+-    if(!m_securitySource.DeserializeBpv7(serialization, &numBytesTakenToDecode, m_dataLength)) {
++    if(!m_securitySource.DeserializeBpv7(serialization, &numBytesTakenToDecode, bufferSize)) {
+         return false; //failure
+     }
+     serialization += numBytesTakenToDecode;
+@@ -318,6 +331,21 @@ bool Bpv7AbstractSecurityBlock::Virtual_DeserializeExtensionBlockDataBpv7() {
+         bufferSize -= tmpNumBytesTakenToDecode64;
+     }
+ 
++    // RFC 9173 §4.4: [[]] is one empty result set, not a missing
++    // result array. The dedicated payload acceptor consumes this form.
++    // Custody relays preserve it without reading keys or moving the tag.
++    if (m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::CONFIDENTIALITY &&
++        m_securityContextId == 2 && m_securityTargets.size() == 1 && m_securityTargets[0] == 1 &&
++        bufferSize == 2 && serialization[0] == 0x81 && serialization[1] == 0x80) {
++        const char* profile = std::getenv("HDTN_ENDPOINT_PROFILE");
++        if ((!profile || std::strcmp(profile, "accept-bcb") != 0) &&
++            !std::getenv("HDTN_CCS_DB") && !std::getenv("HDTN_CCS_TRANSIT")) return false;
++        m_securityResults.clear();
++        return true;
++    }
++    // Never turn a missing target result into a valid appended-tag result.
++    if (m_blockTypeCode == BPV7_BLOCK_TYPE_CODE::CONFIDENTIALITY &&
++        m_securityContextId == 2 && (!bufferSize || serialization[0] == 0x80)) return false;
+     if (!DeserializeIdValuePairsVecBpv7(serialization, tmpNumBytesTakenToDecode64, bufferSize, m_securityResults,
+         static_cast<BPSEC_SECURITY_CONTEXT_IDENTIFIERS>(m_securityContextId), false, maxElements, true))
+     {
 diff --git a/common/bpcodec/src/codec/Bpv7CanonicalBlock.cpp b/common/bpcodec/src/codec/Bpv7CanonicalBlock.cpp
 index ad308cd7e57c278b12a23be0eea800f1417e351d..e70c1b51c734314fc0cf5f67fe57d8c8e10e6c25 100644
 --- a/common/bpcodec/src/codec/Bpv7CanonicalBlock.cpp
@@ -690,7 +763,7 @@ index 0000000000000000000000000000000000000000..7e986b59a68f503b9780494fd365b51f
 +    std::thread worker;
 +};
 diff --git a/module/ingress/src/receive.cpp b/module/ingress/src/receive.cpp
-index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7e48c0006 100644
+index 2a69afb533c252277433b723ff5661bd6eac2c08..da70c8a22065927aa24da47b31c41a0d34f7da4a 100644
 --- a/module/ingress/src/receive.cpp
 +++ b/module/ingress/src/receive.cpp
 @@ -26,6 +26,11 @@
@@ -867,7 +940,7 @@ index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7
          if (needsProcessing) {
              if (finalDestEid == M_HDTN_EID_PING) {
                  //get payload block
-@@ -1231,6 +1352,13 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+@@ -1231,8 +1352,44 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
              isBundleForHdtnRouter = (finalDestEid == M_HDTN_EID_TO_ROUTER_BUNDLES);
              static constexpr BPV7_BUNDLEFLAG requiredPrimaryFlagsForEcho = BPV7_BUNDLEFLAG::NO_FLAGS_SET;
              const bool isEcho = (((primary.m_bundleProcessingControlFlags & requiredPrimaryFlagsForEcho) == requiredPrimaryFlagsForEcho) && (finalDestEid == M_HDTN_EID_ECHO));
@@ -880,8 +953,39 @@ index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7
 +#endif
              if (!isAdminRecordForHdtnStorage) {
  #ifdef BPSEC_SUPPORT_ENABLED
++                // RFC 9173 §§4.4, 4.8.2. Adapt the two legal tag locations
++                // to the existing GCM verifier without changing any AAD.
++                // The wire frame is private until authentication succeeds.
++                if (endpoint && accepting && expected == BPV7_BLOCK_TYPE_CODE::CONFIDENTIALITY) {
++                    auto& payload = bv.m_listCanonicalBlockView.back();
++                    auto& target = *payload.headerPtr;
++                    if (target.m_blockTypeCode != BPV7_BLOCK_TYPE_CODE::PAYLOAD ||
++                        target.m_blockNumber != 1 || !target.m_dataPtr) return false;
++                    for (auto& block : bv.m_listCanonicalBlockView) {
++                        if (block.headerPtr->m_blockTypeCode != expected) continue;
++                        auto* bcb = dynamic_cast<Bpv7BlockConfidentialityBlock*>(block.headerPtr.get());
++                        if (!bcb || bcb->m_securityContextId != 2) return false;
++                        if (bcb->m_securityResults.empty()) {
++                            // Empty outer arrays, truncated tags and trailing ASB
++                            // fields are invalid. Never retry failed detached tags.
++                            const auto n = bcb->m_dataLength;
++                            if (n < 2 || !bcb->m_dataPtr || bcb->m_dataPtr[n-2] != 0x81 ||
++                                bcb->m_dataPtr[n-1] != 0x80 || target.m_dataLength < 16) return false;
++                            auto* tag = bcb->AppendAndGetPayloadAuthenticationTagPtr();
++                            if (!tag) return false;
++                            target.m_dataLength -= 16;
++                            const auto* start = target.m_dataPtr + target.m_dataLength;
++                            tag->assign(start, start + 16);
++                            payload.SetManuallyModified();
++                        }
++                        const auto tags = bcb->GetAllPayloadAuthenticationTagPtrs();
++                        if (tags.size() != 1 || !tags[0] || tags[0]->size() != 16) return false;
++                    }
++                }
                  //process acceptor and verifier roles
-@@ -1246,6 +1374,11 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+                 static thread_local BpSecPolicyProcessingContext policyProcessingCtx;
+                 BpSecBundleProcessor::BpSecErrorFlist errorList;
+@@ -1246,6 +1403,11 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
                          printedMsg = true;
                      }
                  }
@@ -893,7 +997,15 @@ index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7
                  if(!dontDropBundle) {
                      return false; //drop bundle
                  }
-@@ -1330,10 +1463,29 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+@@ -1326,14 +1488,36 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+                     bv.m_primaryBlockView.SetManuallyModified();
+                 }
+ 
+-                if (!bv.RenderInPlace(PaddedMallocatorConstants::PADDING_ELEMENTS_BEFORE)) {
++                // An appended tag changes the payload length. Rebuild the
++                // full authenticated frame rather than retaining its old suffix.
++                if (endpoint && accepting ? !bv.Render(bundleCurrentSize + 128) :
++                    !bv.RenderInPlace(PaddedMallocatorConstants::PADDING_ELEMENTS_BEFORE)) {
                      LOG_ERROR(subprocess) << "Process: bpv7 RenderInPlace failed";
                      return false;
                  }
@@ -924,7 +1036,7 @@ index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7
              zmq::message_t * rxBufRawPointer = new zmq::message_t(std::move(*zmqPaddedMessageUnderlyingDataUniquePtr));
              zmqMessageToSendUniquePtr = boost::make_unique<zmq::message_t>((void*)bv.m_renderedBundle.data(), bundleCurrentSize, CustomCleanupZmqMessage, rxBufRawPointer);
          }
-@@ -1443,7 +1595,11 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+@@ -1443,7 +1627,11 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
      //back to this point in the code once storage processes custody.
      m_availableDestOpportunisticNodeIdToTcpclInductMapMutex.lock();
      std::map<uint64_t, Induct*>::iterator tcpclInductIterator = m_availableDestOpportunisticNodeIdToTcpclInductMap.find(finalDestEid.nodeId);
@@ -937,7 +1049,7 @@ index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7
      m_availableDestOpportunisticNodeIdToTcpclInductMapMutex.unlock();
      const bool bundleCameFromStorageModule = (!needsProcessing);
      bool needsFragmenting = (m_hdtnConfig.m_fragmentBundlesLargerThanBytes &&
-@@ -1454,7 +1610,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+@@ -1454,7 +1642,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
                                        (bundleCameFromStorageModule || !(requestsCustody || isAdminRecordForHdtnStorage || needsFragmenting)) &&
                                        (!m_hdtnConfig.m_enforceBundlePriority);
      if (trySendOnOpportunisticLink) {
@@ -946,7 +1058,7 @@ index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7
              sentDataOnOpportunisticLink = true;
          }
          else {
-@@ -1512,6 +1668,12 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+@@ -1512,6 +1700,12 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
                  }
              }
              
@@ -959,7 +1071,7 @@ index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7
              bool reservedStorageCutThroughPipelineAvailability = false;
              if (outductIndex != UINT64_MAX) {
                  BundlePipelineAckingSet& bundleCutThroughPipelineAckingSetObj = *(m_vectorBundlePipelineAckingSet[outductIndex]);
-@@ -1526,7 +1688,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+@@ -1526,7 +1720,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
                      static const boost::posix_time::time_duration noDuration = boost::posix_time::seconds(0);
                      const boost::posix_time::time_duration& cutThroughTimeoutRef = (m_hdtnConfig.m_bufferRxToStorageOnLinkUpSaturation)
                          ? noDuration : M_MAX_INGRESS_BUNDLE_WAIT_ON_EGRESS_TIME_DURATION;
@@ -968,7 +1080,7 @@ index 2a69afb533c252277433b723ff5661bd6eac2c08..bc2ccefbd711cd8ba3de44af142951a7
                          cutThroughTimeoutRef, fromIngressUniqueId, zmqMessageToSendUniquePtr->size(),
                          reservedEgressPipelineAvailability, reservedStorageCutThroughPipelineAvailability);
                      if (foundACutThroughPath) {
-@@ -1582,6 +1744,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
+@@ -1582,6 +1776,7 @@ bool Ingress::Impl::ProcessPaddedData(uint8_t * bundleDataBegin, std::size_t bun
                  }
              }
          
