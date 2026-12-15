@@ -9,8 +9,8 @@
 [submodule "BSL"]
 	path = BSL
 	url = https://github.com/banderson777/BSL.git
-	branch = codex/integration
+	branch = native-upstream-sync
 [submodule "cfs-bundle"]
 	path = cfs-bundle
 	url = https://github.com/banderson777/cFS.git
-	branch = codex/integration
+	branch = native-upstream-sync
