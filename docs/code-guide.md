@@ -53,6 +53,10 @@ databases are outside this inventory.
 | `integration/bplib_bsl_adapter.c` | Translate primary/payload metadata; Mock BPA decode/encode |
 | `integration/bplib_bsl_security.h` | Endpoint wire-security API and ownership contract |
 | `integration/bplib_bsl_security.c` | BCB confidentiality and optional BIB payload authentication with the configured demo endpoint policy |
+| `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |
+| `integration/bplib_ltp_cla.c` | Bounded all-red UDP exchange, checkpoint replay and report matching |
+| `integration/ltp_test_peer.c` | Loopback C peer for the native Rust Software Bus test |
+| `integration/test_ltp.py` | Independent wire, admission, refusal, retry and size checks |
 | `integration/bplib_tcp_cla.h` | Protocol configuration, context lifetime, public transport API |
 | `integration/bplib_tcp_cla.c` | Socket setup, handshake, STCP framing, TCPCLv4 dispatcher, transfer ACKs and peer session termination |
 | `integration/bplib_socket_compat.h` | POSIX/Winsock handle types, errors, polling, socket close |

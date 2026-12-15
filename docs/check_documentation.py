@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ("integration", "client-test", "demo", "scripts", "cfs-buildconfig")
 PYTHON_DIRS = ("client-test", "demo", "scripts", "docs")
 GUIDES = (
-    "README.md", "docs/code-guide.md", "docs/build-and-test.md", "docs/quickstart.md", "docs/publishing.md", "THIRD_PARTY.md",
+    "README.md", "docs/code-guide.md", "docs/ltp.md", "docs/build-and-test.md", "docs/quickstart.md", "docs/publishing.md", "THIRD_PARTY.md",
     "docs/windows-build.md", "docs/security-fixes-validation.md",
     "docs/five-node-video-test.md", "docs/dig-requirements-trace.md", "docs/bsl-documents.md", "docs/alma10-confined.md", "docs/alma10-pq.md", "docs/node-performance.md",
     "docs/review-2026-12-14.md", "docs/standards-profiles.md", "docs/rust-custody.md", "docs/hdtn-ground.md", "docs/hdtn-native.md",
