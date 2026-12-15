@@ -25,4 +25,11 @@ void BP_LtpFinish(BP_LtpRx *rx, int accepted);
  * Returns zero on success, -1 otherwise. No result is a BP custody signal. */
 int BP_LtpSend(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
                unsigned timeout_ms);
+#ifdef BPNODE_ENABLE_EPP
+/** Receive LTP segments in EPP and encapsulate every outgoing report. */
+BP_LtpRx *BP_LtpOpenEpp(const char *bind_ip, uint16_t port, const char *peer_ip, uint64_t peer);
+/** Send an EPP-encapsulated checkpoint and require an EPP-encapsulated report. */
+int BP_LtpSendEpp(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
+                  unsigned timeout_ms);
+#endif
 #endif

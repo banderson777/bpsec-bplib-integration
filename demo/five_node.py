@@ -53,7 +53,7 @@ def native_recovery_options(mission, enabled):
     return f'include("{(ROOT / "demo/native_startup.cmake").as_posix()}")'
 
 
-def build(directory, *, lunar_four=False, four_mocs=False, orbit_trace=False, ltp=False):
+def build(directory, *, lunar_four=False, four_mocs=False, orbit_trace=False, ltp=False, epp=False):
     """Build the endpoint bridge and a dedicated native cFS mission."""
     directory.mkdir(parents=True, exist_ok=True)
     subprocess.run(['cmake', '-S', str(ROOT / 'integration'), '-B', str(directory / 'integration')], check=True)
@@ -80,6 +80,7 @@ set(MISSION_GLOBAL_APPLIST bpnode bplib sch_lab)
 {contact_option}
 {startup}
 set(BPNODE_ENABLE_FIVE_NODE_DEMO ON)
+set(BPNODE_ENABLE_EPP {"ON" if epp else "OFF"} CACHE BOOL "Build EPP" FORCE)
 set(BPNODE_ENABLE_LTP {"ON" if ltp else "OFF"} CACHE BOOL "Build LTP" FORCE)
 set(BPNODE_DEMO_SECURITY_LIBRARY "{security.as_posix()}")
 add_compile_definitions(BPLIB_STOR_INSERTBATCHSIZE=1)
@@ -888,6 +889,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     builder = sub.add_parser('build'); builder.add_argument('--build-dir', type=Path, default=ROOT / 'demo/build')
     builder.add_argument('--orbit-trace', action='store_true', help='compile Linux orbital custody and transport diagnostics')
+    builder.add_argument('--epp', action='store_true', help='compile CCSDS encapsulation for direct BP or LTP segments')
     builder.add_argument('--ltp', action='store_true', help='compile optional LTP/UDP support for the linear mission')
     mission_profile = builder.add_mutually_exclusive_group()
     mission_profile.add_argument('--four-mocs', action='store_true', help='build the six-contact ground station for four MOCs')
@@ -927,7 +929,7 @@ def main():
     if hasattr(args, 'build_dir'): args.build_dir = args.build_dir.resolve()
     if hasattr(args, 'run_dir'): args.run_dir = args.run_dir.resolve()
     if hasattr(args, 'watch_dir'): args.watch_dir = args.watch_dir.resolve()
-    if args.command == 'build': build(args.build_dir.resolve(), lunar_four=args.lunar_four, four_mocs=args.four_mocs, orbit_trace=args.orbit_trace, ltp=args.ltp)
+    if args.command == 'build': build(args.build_dir.resolve(), lunar_four=args.lunar_four, four_mocs=args.four_mocs, orbit_trace=args.orbit_trace, ltp=args.ltp, epp=args.epp)
     elif args.command == 'prepare':
         if args.segment_dir is not None:
             prepare(args.run_dir, args.build_dir, args.segment_dir, args.chunk_bytes)

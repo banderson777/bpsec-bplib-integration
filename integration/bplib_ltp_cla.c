@@ -3,6 +3,9 @@
  * No wire struct casts. Bound every SDNV and require exact datagram lengths.
  */
 #include "bplib_ltp_cla.h"
+#ifdef BPNODE_ENABLE_EPP
+#include "bplib_epp_cla.h"
+#endif
 #include <arpa/inet.h>
 #include <errno.h>
 #include <poll.h>
@@ -23,6 +26,7 @@ typedef struct
 struct BP_LtpRx
 {
     int fd;
+    int epp;
     uint64_t peer;
     struct in_addr ip;
     Block pending, last;
@@ -98,6 +102,50 @@ static size_t encode(uint8_t *p, unsigned type, const uint64_t *fields, unsigned
     return n;
 }
 
+/* CCSDS 734.1-B-1 B2 maps every LTP segment, including reports and
+ * their acknowledgments, to exactly one EPP data unit on enabled links. */
+static int transmit(int fd, int epp, const struct sockaddr_in *dest, const uint8_t *header,
+                    size_t h, const void *body, size_t size)
+{
+#ifdef BPNODE_ENABLE_EPP
+    uint8_t encap[8];
+#endif
+    struct iovec vec[3];
+    size_t count = 0, prefix = 0;
+    if (epp)
+    {
+#ifdef BPNODE_ENABLE_EPP
+        /* The EPP header must survive until sendmsg, so it lives outside this block. */
+        prefix = BP_EppHeader(encap, BP_EPP_LTP, h + size);
+        if (!prefix) return -1;
+        vec[count++] = (struct iovec){encap, prefix};
+#else
+        return -1;
+#endif
+    }
+    vec[count++] = (struct iovec){(void *)header, h};
+    if (size) vec[count++] = (struct iovec){(void *)body, size};
+    struct msghdr msg = {.msg_iov = vec, .msg_iovlen = count,
+                         .msg_name = (void *)dest, .msg_namelen = dest ? sizeof(*dest) : 0};
+    return sendmsg(fd, &msg, 0) == (ssize_t)(prefix + h + size) ? 0 : -1;
+}
+
+/* Strip a validated EPP header in place. A raw peer on an EPP contact
+ * cannot negotiate a fallback by omitting the encapsulation header. */
+static size_t segment(int epp, uint8_t *data, size_t size)
+{
+    if (!epp) return size;
+#ifdef BPNODE_ENABLE_EPP
+    size_t offset = BP_EppOffset(data, size, BP_EPP_LTP);
+    if (!offset) return 0;
+    memmove(data, data + offset, size - offset);
+    return size - offset;
+#else
+    (void)data;
+    return 0;
+#endif
+}
+
 /* Respond to the actual UDP source port. Keep the last admitted block so
  * report loss cannot duplicate admission within this stop-and-wait session. */
 static void report(BP_LtpRx *rx)
@@ -106,7 +154,7 @@ static void report(BP_LtpRx *rx)
     uint8_t bytes[HEADER];
     uint64_t fields[] = {rx->peer, b->session, b->serial, b->checkpoint, b->size, 0, 1, 0, b->size};
     size_t n = encode(bytes, REPORT, fields, 9);
-    (void)sendto(rx->fd, bytes, n, 0, (struct sockaddr *)&b->addr, sizeof(b->addr));
+    (void)transmit(rx->fd, rx->epp, &b->addr, bytes, n, NULL, 0);
     rx->retry = millis() + 1000;
 }
 
@@ -158,6 +206,8 @@ int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity)
     ssize_t n = recvfrom(rx->fd, rx->data, sizeof(rx->data), MSG_TRUNC, (struct sockaddr *)&b.addr, &len);
     if (n < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? 0 : -1;
     if (!n || (size_t)n > sizeof(rx->data) || b.addr.sin_addr.s_addr != rx->ip.s_addr) return 0;
+    n = (ssize_t)segment(rx->epp, rx->data, (size_t)n);
+    if (!n) return 0;
     uint64_t f[7];
     if (rx->data[0] == ACK)
     {
@@ -203,17 +253,15 @@ void BP_LtpFinish(BP_LtpRx *rx, int accepted)
 }
 
 /* Ignore unrelated or partial reports without restarting the response timer. */
-static int exchange(int fd, uint64_t engine, const void *wire, size_t size, unsigned timeout)
+static int exchange(int fd, int epp, uint64_t engine, const void *wire, size_t size, unsigned timeout)
 {
     uint8_t header[HEADER], reply[HEADER];
     uint64_t fields[] = {engine, random_id(), 1, 0, size, random_id(), 0};
     if (!fields[1] || !fields[5]) return -1;
     size_t h = encode(header, RED, fields, 7);
-    struct iovec vec[] = {{header, h}, {(void *)wire, size}};
-    struct msghdr msg = {.msg_iov = vec, .msg_iovlen = 2};
     for (unsigned i = 0; i <= RETRIES; ++i)
     {
-        if (sendmsg(fd, &msg, 0) != (ssize_t)(size + h)) return -1;
+        if (transmit(fd, epp, NULL, header, h, wire, size)) return -1;
         uint64_t end = millis() + timeout, now;
         while ((now = millis()) < end)
         {
@@ -223,19 +271,22 @@ static int exchange(int fd, uint64_t engine, const void *wire, size_t size, unsi
             if (ready <= 0) break;
             ssize_t n = recv(fd, reply, sizeof(reply), MSG_TRUNC);
             if (n < 0) break;
+            if ((size_t)n > sizeof(reply)) continue;
+            n = (ssize_t)segment(epp, reply, (size_t)n);
             uint64_t f[9];
             if (!n || (size_t)n > sizeof(reply) || reply[0] != REPORT ||
                 parse(reply, n, f, 9) != (size_t)n || f[0] != engine || f[1] != fields[1] ||
                 !f[2] || f[3] != fields[5] || f[4] != size || f[5] || f[6] != 1 || f[7] || f[8] != size)
                 continue;
             h = encode(header, ACK, f, 3);
-            return send(fd, header, h, 0) == (ssize_t)h ? 0 : -1;
+            return transmit(fd, epp, NULL, header, h, NULL, 0);
         }
     }
     return -1;
 }
 
-int BP_LtpSend(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
+/* Validate the channel before opening the per-session response socket. */
+static int send_block(int epp, const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
                unsigned timeout_ms)
 {
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(port)};
@@ -245,7 +296,28 @@ int BP_LtpSend(const char *ip, uint16_t port, uint64_t engine, const void *wire,
     if (fd < 0) return -1;
     int result = -1;
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0)
-        result = exchange(fd, engine, wire, size, timeout_ms);
+        result = exchange(fd, epp, engine, wire, size, timeout_ms);
     close(fd);
     return result;
 }
+
+int BP_LtpSend(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
+               unsigned timeout_ms)
+{
+    return send_block(0, ip, port, engine, wire, size, timeout_ms);
+}
+
+#ifdef BPNODE_ENABLE_EPP
+BP_LtpRx *BP_LtpOpenEpp(const char *bind_ip, uint16_t port, const char *peer_ip, uint64_t peer)
+{
+    BP_LtpRx *rx = BP_LtpOpen(bind_ip, port, peer_ip, peer);
+    if (rx) rx->epp = 1;
+    return rx;
+}
+
+int BP_LtpSendEpp(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
+                  unsigned timeout_ms)
+{
+    return send_block(1, ip, port, engine, wire, size, timeout_ms);
+}
+#endif

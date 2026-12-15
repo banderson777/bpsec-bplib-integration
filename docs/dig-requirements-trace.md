@@ -1,6 +1,6 @@
 # NASA DIG requirements traceability
 
-See the [custody and security profile matrix](standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
+See the [custody, security and convergence layer profile matrix](standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
 
 Phase 4 evidence HSEC1 includes both RFC 9173 tag placements.
 HCT2 includes the six native delivery and drain tests from December 15. Phase 5 evidence HCT1
@@ -8,6 +8,11 @@ covers custody wire format. Phase 6 evidence HCT2 covers native retention
 and release. The [test runbook](hdtn-native.md) distinguishes archived
 HDTN results from tests with the local extension. The 13 linked DIG rows
 retain the original obligations and page numbers.
+
+Four additional transport rows link to LTP1 and EPP1 in the current
+profile matrix. These replace automated candidate matches with limited
+host evidence. See the [packet tests](epp.md) and [LunaNet service assessment](lunanet-v5.md).
+LTP session management and cancellation remain separate obligations.
 
 [Requirement matrix](dig-requirements-trace.csv) for the four supplied Preliminary Release 3 DIG documents. Each row identifies a requirement and its physical PDF page. L3–L5 are dated December 12, 2025 and L6 January 28, 2026.
 

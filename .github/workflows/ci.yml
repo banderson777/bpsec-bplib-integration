@@ -52,14 +52,30 @@ jobs:
           arch="$RUNNER_TEMP/maint-unit/native/default"
           cmake --build "$arch" --target coverage-bpnode-bpnode_maint-testrunner coverage-bpnode-bpnode_cla_in-testrunner coverage-bpnode-bpnode_cla_out-testrunner -j4
           ctest --test-dir "$arch/apps/bpnode/unit-test" -R '^coverage-bpnode-bpnode_(maint|cla_in|cla_out)$' --no-tests=error --output-on-failure
-      - name: Check optional LTP wire behavior and five-node custody drain
+      - name: Check optional LTP and EPP wire behavior and five-node custody drain
         run: |
-          cmake -S integration -B "$RUNNER_TEMP/ltp-cla" -DBPNODE_ENABLE_LTP=ON
-          cmake --build "$RUNNER_TEMP/ltp-cla" --target ltp_test_peer -j2
-          ctest --test-dir "$RUNNER_TEMP/ltp-cla" -R '^ltp_regression$' --no-tests=error --output-on-failure
-          GIT_DIR=/dev/null python3 demo/five_node.py build --ltp --build-dir "$RUNNER_TEMP/ltp-native"
+          cmake -S integration -B "$RUNNER_TEMP/ltp-cla" -DBPNODE_ENABLE_LTP=ON -DBPNODE_ENABLE_EPP=ON
+          cmake --build "$RUNNER_TEMP/ltp-cla" --target ltp_test_peer epp_test_peer -j2
+          ctest --test-dir "$RUNNER_TEMP/ltp-cla" -R '^(ltp|epp)_regression$' --no-tests=error --output-on-failure
+          GIT_DIR=/dev/null python3 demo/five_node.py build --ltp --epp --build-dir "$RUNNER_TEMP/ltp-native"
           BPNODE_DEMO_LTP=1 python3 demo/test_five_node.py --build-dir "$RUNNER_TEMP/ltp-native" --run-dir "$RUNNER_TEMP/ltp-run" --port-base 25630 --bundles 12 --timeout 80
           for node in {1..5}; do grep -F 'DEMO LTP/UDP enabled' "$RUNNER_TEMP/ltp-run/node$node.log"; done
+          for mode in direct wrapped; do
+            label='BP bundles'
+            opts=()
+            if [[ "$mode" == wrapped ]]; then
+              label='LTP segments'
+              opts=(BPNODE_DEMO_LTP=1)
+            fi
+            out="$RUNNER_TEMP/epp-$mode"
+            env BPNODE_DEMO_EPP=1 "${opts[@]}" python3 demo/test_five_node.py \
+              --build-dir "$RUNNER_TEMP/ltp-native" --run-dir "$out" --port-base 25830 --bundles 12 --timeout 90
+            for node in {1..5}; do grep -F "DEMO EPP enabled for $label" "$out/node$node.log"; done
+            # An accepted EPP write or LTP report must never release BP custody.
+            env BPNODE_DEMO_EPP=1 "${opts[@]}" python3 demo/test_five_node.py \
+              --build-dir "$RUNNER_TEMP/ltp-native" --run-dir "$out-loss" --port-base 25770 \
+              --bundles 8 --drop-ccs-node 3 --timeout 105
+          done
       - name: Require complete ten-node delivery and durable custody drain
         run: |
           python3 demo/test_orbit_contact_trace.py

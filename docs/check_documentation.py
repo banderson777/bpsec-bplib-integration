@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ("integration", "client-test", "demo", "scripts", "cfs-buildconfig")
 PYTHON_DIRS = ("client-test", "demo", "scripts", "docs")
 GUIDES = (
-    "README.md", "docs/code-guide.md", "docs/ltp.md", "docs/build-and-test.md", "docs/quickstart.md", "docs/publishing.md", "THIRD_PARTY.md",
+    "README.md", "docs/code-guide.md", "docs/ltp.md", "docs/epp.md", "docs/lunanet-v5.md", "docs/build-and-test.md", "docs/quickstart.md", "docs/publishing.md", "THIRD_PARTY.md",
     "docs/windows-build.md", "docs/security-fixes-validation.md",
     "docs/five-node-video-test.md", "docs/dig-requirements-trace.md", "docs/bsl-documents.md", "docs/alma10-confined.md", "docs/alma10-pq.md", "docs/node-performance.md",
     "docs/review-2026-12-14.md", "docs/standards-profiles.md", "docs/rust-custody.md", "docs/hdtn-ground.md", "docs/hdtn-native.md",
@@ -36,7 +36,7 @@ def check_inventory(errors):
         # trees, virtual environments, and runtime artifacts.
         paths = base.rglob("*") if directory == "cfs-buildconfig" else base.iterdir()
         for path in sorted(paths):
-            if not path.is_file() or (path.suffix not in (".c", ".h", ".py", ".sh", ".cmake", ".scr") and path.name not in (
+            if not path.is_file() or (path.suffix not in (".c", ".cpp", ".h", ".py", ".sh", ".cmake", ".scr") and path.name not in (
                     "CMakeLists.txt", "requirements.txt")):
                 continue
             name = path.relative_to(ROOT).as_posix()
@@ -100,7 +100,7 @@ def check_dig_index(errors):
                 errors.append(f"invalid source page for {code}")
             if not row["Extracted obligation (verify against PDF)"].strip():
                 errors.append(f"missing obligation for {code}")
-    for ref in {"CCS1", "CCS2", "CCS3", "SEC1", "SEC2", "REC1", "HSEC1", "HCT1", "HCT2"} - linked:
+    for ref in {"EPP1", "LTP1", "CCS1", "CCS2", "CCS3", "SEC1", "SEC2", "REC1", "HSEC1", "HCT1", "HCT2"} - linked:
         errors.append(f"unlinked standards evidence: {ref}")
     if len(seen) != 964:
         errors.append(f"expected 964 unique Release 3 identifiers, found {len(seen)}")

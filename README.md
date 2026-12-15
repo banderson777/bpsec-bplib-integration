@@ -1,6 +1,7 @@
 # NASA BPSec (BSL) + BPLib integration
 
-The [optional LTP/UDP convergence layer](docs/ltp.md) is disabled by default.
+[EPP for BP or LTP](docs/epp.md) and [LTP/UDP](docs/ltp.md) are disabled by default.
+See [LunaNet v5 service coverage and remaining tests](docs/lunanet-v5.md).
 The guide covers the C and Rust builds, supported wire profile and live tests.
 
 See the [custody and security profile matrix](docs/standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
@@ -8,7 +9,7 @@ See the [custody and security profile matrix](docs/standards-profiles.md) for st
 See the [signed post-quantum transfer qualification](docs/alma10-pq.md) for the five-node C and Rust results, reproduction steps and limits.
 
 This workspace combines NASA AMMOS BSL, NASA BPLib, and the cFS BPNode app
-with TCP and optional LTP/UDP convergence layers and Python video simulations.
+with TCP and optional LTP and EPP convergence layers and Python video simulations.
 The optional five-node lab adds BSL payload security to BPNode at its endpoints,
 with keyless relays and isolated cFS runtimes. Its automated five-process
 transfer, custody drain, link/relay recovery, endpoint restart, security rejection,

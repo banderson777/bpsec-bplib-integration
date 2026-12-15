@@ -53,6 +53,11 @@ databases are outside this inventory.
 | `integration/bplib_bsl_adapter.c` | Translate primary/payload metadata; Mock BPA decode/encode |
 | `integration/bplib_bsl_security.h` | Endpoint wire-security API and ownership contract |
 | `integration/bplib_bsl_security.c` | BCB confidentiality and optional BIB payload authentication with the configured demo endpoint policy |
+| `integration/bplib_epp_cla.h` | Optional [EPP](epp.md) packet and host channel interface |
+| `integration/bplib_epp_cla.c` | Managed EPI 1 and 4 headers, strict packet boundaries and duplex BP channel |
+| `integration/epp_test_peer.c` | Native C echo peer for direct Rust EPP |
+| `integration/epp_hdtn_compare.cpp` | Standalone HDTN encoder comparison |
+| `integration/test_epp.py` | Header, invalid packet, size and peer isolation tests |
 | `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |
 | `integration/bplib_ltp_cla.c` | Bounded all-red UDP exchange, checkpoint replay and report matching |
 | `integration/ltp_test_peer.c` | Loopback C peer for the native Rust Software Bus test |
