@@ -126,6 +126,7 @@ databases are outside this inventory.
 | `demo/delay_task_publication.c` | Linux test preload that holds the CLA Out 1 creator before OSAL publishes its task ID |
 | `demo/test_node_health.py` | Host process and BPNode application readiness tests |
 | `demo/test_endpoint_restart.py` | Launch an isolated native mission and verify same-process BPNode restart and key rotation |
+| `demo/test_epp_custody.py` | Independent HMAC and rejection tests for protected direct EPP custody signals |
 | `demo/test_security.py` | Endpoint wire security tests against the compiled BSL bridge |
 | `scripts/bootstrap.sh` | Validate prerequisites, build dependencies and native targets, then run the selected checks |
 | `scripts/package_source.py` | Export committed source and pinned submodules with a file hash manifest |

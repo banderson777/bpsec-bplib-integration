@@ -14,6 +14,17 @@
  * until the next initialization. Serialize initialization with lifecycle changes.
  */
 
+#ifdef BPNODE_ENABLE_EPP
+/** Initialize the five-node EPP profile. Local is the IPN node number.
+ * Endpoints pass 32 AES bytes. Pass 64 HMAC bytes for each active hop,
+ * NULL for each absent key. Call before starting workers. */
+int BPLib_BSL_EppInit(unsigned local, const uint8_t *aes, const uint8_t *up, const uint8_t *down);
+/** Sign upstream or verify downstream type-13 CCS traffic. Input and
+ * output may alias. Failure returns -1 with no output and zero written. */
+int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,
+                     size_t capacity, size_t *written);
+#endif
+
 /** Load a 32-byte AES key into the endpoint's BSL key store.
  * The caller retains the key buffer. Returns 0 on success and -1 on invalid
  * input, repeated initialization, or a BSL setup failure.

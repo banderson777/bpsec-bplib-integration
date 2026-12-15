@@ -31,6 +31,13 @@ static bool creating_bib_bcb;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static const char key_name[] = "five-node-video";
 static const char integrity_name[] = "five-node-integrity";
+#ifdef BPNODE_ENABLE_EPP
+/* Protected by mutex during each transform. Never select keys by a
+ * security-source value supplied in the received packet. */
+static const char upstream_name[] = "epp-ccs-sign";
+static const char downstream_name[] = "epp-ccs-verify";
+static unsigned epp_node;
+#endif
 
 /** Mock BPA callback that constructs the security-source EID pinned for the current transform. */
 static int security_source(void *unused, BSL_HostEID_t *eid)
@@ -97,10 +104,11 @@ int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t inte
 
 /** Register just the requested operations. Key ownership stays with the
  * caller. No profile is inferred from incoming security blocks. */
-int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity_key[64],
-                                   uint32_t allocator, bool experimental_combined)
+static int init_profile(const uint8_t key[32], const uint8_t integrity_key[64],
+                        uint32_t allocator, bool experimental_combined,
+                        const uint8_t *upstream, const uint8_t *downstream)
 {
-    if (initialized || (!key && !integrity_key) ||
+    if (initialized || (!key && !integrity_key && !upstream && !downstream) ||
         experimental_combined != (key != NULL && integrity_key != NULL)) return -1;
     const char *placement = getenv("BPNODE_DEMO_APPEND_AUTHTAG");
     if (placement && strcmp(placement, "0") && strcmp(placement, "1")) return -1;
@@ -114,13 +122,17 @@ int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity
     MockBPA_KeyStore_Init();
     int result = key ? load_key(key, 32, key_name) : 0;
     if (!result && integrity_key) result = load_key(integrity_key, 64, integrity_name);
+#ifdef BPNODE_ENABLE_EPP
+    if (!result && upstream) result = load_key(upstream, 64, upstream_name);
+    if (!result && downstream) result = load_key(downstream, 64, downstream_name);
+#endif
     if (!result) result = BSL_API_InitLib(&library);
     if (!result)
     {
         BSL_SecCtxDesc_t bcb = {.execute = BSLX_BCB_Execute, .validate = BSLX_BCB_Validate};
         BSL_SecCtxDesc_t bib = {.execute = BSLX_BIB_Execute, .validate = BSLX_BIB_Validate};
         if (key) result = BSL_API_RegisterSecurityContext(&library, RFC9173_CONTEXTID_BCB_AES_GCM, bcb);
-        if (!result && integrity_key)
+        if (!result && (integrity_key || upstream || downstream))
             result = BSL_API_RegisterSecurityContext(&library, RFC9173_CONTEXTID_BIB_HMAC_SHA2, bib);
         if (result) { int cleanup = BSL_API_DeinitLib(&library); (void)cleanup; }
     }
@@ -134,6 +146,28 @@ int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity
     initialized = true;
     return 0;
 }
+
+/** Preserve the independent data-security policy for existing callers. */
+int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity_key[64],
+                                   uint32_t allocator, bool experimental_combined)
+{
+    return init_profile(key, integrity_key, allocator, experimental_combined, NULL, NULL);
+}
+
+#ifdef BPNODE_ENABLE_EPP
+/** The linear lab numbers its IPN nodes 10 through 50 in steps of ten.
+ * Only endpoints receive an AES key. A relay has distinct per-hop keys. */
+int BPLib_BSL_EppInit(unsigned local, const uint8_t *aes, const uint8_t *up, const uint8_t *down)
+{
+    if (local < 10 || local > 50 || local % 10 ||
+        (aes != NULL) != (local == 10 || local == 50) ||
+        (up != NULL) != (local != 10) || (down != NULL) != (local != 50) ||
+        (up && down && !memcmp(up, down, 64))) return -1;
+    if (init_profile(aes, NULL, 0, false, up, down)) return -1;
+    epp_node = local;
+    return 0;
+}
+#endif
 
 /** Explicit compatibility entry point for the pinned historical lab.
  * With no MAC key, use the normal authenticated-encryption profile. */
@@ -178,6 +212,9 @@ void BPLib_BSL_SecurityClose(void)
     integrity_enabled = false;
     integrity_only = false;
     initialized = false;
+#ifdef BPNODE_ENABLE_EPP
+    epp_node = 0;
+#endif
     pthread_mutex_unlock(&mutex);
 }
 
@@ -258,7 +295,11 @@ static bool apply_security(mock_bpa_ctr_t *container, bool protect, bool integri
         protect ? BSL_SECROLE_SOURCE : BSL_SECROLE_ACCEPTOR, BSL_POLICYACTION_DROP_BUNDLE, 0);
     if (integrity)
     {
-        BSL_Variant_SetTextstr(BSL_SecOper_AddOption(&operation, BSLX_BIB_OPT_KEY_ID), integrity_name);
+        const char *label = integrity_name;
+#ifdef BPNODE_ENABLE_EPP
+        if (epp_node) label = protect ? upstream_name : downstream_name;
+#endif
+        BSL_Variant_SetTextstr(BSL_SecOper_AddOption(&operation, BSLX_BIB_OPT_KEY_ID), label);
         BSL_Variant_SetInt64(BSL_SecOper_AddOption(&operation, BSLX_BIB_OPT_SCOPE), 7);
         BSL_Variant_SetInt64(BSL_SecOper_AddOption(&operation, BSLX_BIB_OPT_SHA_VARIANT), RFC9173_BIB_SHA_HMAC512);
         BSL_Variant_SetInt64(BSL_SecOper_AddOption(&operation, BSLX_BIB_OPT_USE_KEY_WRAP), 0);
@@ -366,7 +407,11 @@ static int transform(bool protect, bool bcb_only, bool append_tag, const void *i
     if (output_size) *output_size = 0;
     if (!input || !output || !output_size || !input_size || input_size > BPLIB_MAX_BUNDLE_LEN) return -1;
     pthread_mutex_lock(&mutex);
-    if (!initialized || (bcb_only && (integrity_only || integrity_enabled)))
+    if (!initialized ||
+#ifdef BPNODE_ENABLE_EPP
+        (epp_node && epp_node != 10 && epp_node != 50) ||
+#endif
+        (bcb_only && (integrity_only || integrity_enabled)))
     {
         pthread_mutex_unlock(&mutex);
         return -1;
@@ -500,3 +545,73 @@ int BPLib_BSL_ProtectBCB(bool append_tag, const void *input, size_t input_size,
 {
     return transform(true, true, append_tag, input, input_size, output, capacity, output_size);
 }
+
+#ifdef BPNODE_ENABLE_EPP
+/** Authenticate the adjacent custodian and the complete administrative
+ * payload with BSL. The ordinary BP parser still checks the CCS record,
+ * lifetime, sequence ranges and storage authority after BIB verification.
+ * Only a single optional Bundle Age may accompany the target. */
+int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,
+                     size_t capacity, size_t *written)
+{
+    if (written) *written = 0;
+    if (!input || !output || !written || !size || size > BPLIB_MAX_BUNDLE_LEN) return -1;
+    pthread_mutex_lock(&mutex);
+    int status = -1;
+    mock_bpa_ctr_t ctr;
+    if (!initialized || !epp_node || (sign ? epp_node == 10 : epp_node == 50)) goto unlock;
+    mock_bpa_ctr_init(&ctr);
+    if (BSL_Data_CopyFrom(&ctr.encoded, size, input) || mock_bpa_ctr_decode(&ctr)) goto done;
+    MockBPA_Bundle_t *bundle = ctr.bundle;
+    wire_source = sign ? epp_node : epp_node + 10;
+    if (bundle->primary_block.crc_type == BSL_BUNDLECRCTYPE_NONE ||
+        (bundle->primary_block.flags != 2 && bundle->primary_block.flags != 6) ||
+        !ipn(&bundle->primary_block.src_node_id, 0, wire_source, 0) ||
+        !ipn(&bundle->primary_block.dest_eid, 0, wire_source - 10, 0)) goto done;
+
+    MockBPA_CanonicalBlock_t *payload = NULL, *bib = NULL;
+    bool age = false;
+    MockBPA_BlockList_it_t it;
+    for (MockBPA_BlockList_it(it, bundle->blocks); !MockBPA_BlockList_end_p(it); MockBPA_BlockList_next(it))
+    {
+        MockBPA_CanonicalBlock_t *b = MockBPA_CanonicalBlockPtr_ref(*MockBPA_BlockList_ref(it));
+        if (find_block(bundle, b->blk_num) != b) goto done;
+        if (b->blk_type == 1 && b->blk_num == 1 && !payload && !b->flags) payload = b;
+        else if (b->blk_type == 7 && b->blk_num == 2 && !age) age = true;
+        else if (!sign && b->blk_type == 11 && !bib && !b->flags && !b->crc_type) bib = b;
+        else goto done;
+    }
+    /* CCSDS 734.6-O-1 field 13 in a two-item administrative record.
+     * Never sign a general data bundle or an unrelated report. */
+    if (!payload || payload->btsd_len < 3 || memcmp(payload->btsd, (const uint8_t[]){0x82, 13}, 2)) goto done;
+    uint64_t number = age ? 3 : 2;
+    if (sign)
+    {
+        payload->crc_type = BSL_BUNDLECRCTYPE_NONE;
+        if (!apply_security(&ctr, true, true, 1, number, false)) goto done;
+    }
+    else
+    {
+        BSL_CanonicalBlock_t metadata;
+        if (!bib || bib->blk_num != number || payload->crc_type || !accept_bib(bib) ||
+            MockBPA_GetBlockMetadata(&ctr.bundle_ref, number, &metadata) ||
+            BSL_BundleRefState_CacheASB(ctr.bundle_ref.bsl_data, &ctr.bundle_ref, &metadata) ||
+            !apply_security(&ctr, false, true, 1, number, false)) goto done;
+        /* Restore the payload CRC for the local BPA after consuming its BIB. */
+        payload = find_block(bundle, 1);
+        if (!payload) goto done;
+        payload->crc_type = BSL_BUNDLECRCTYPE_16;
+    }
+    mock_bpa_ctr_sort_blocks(&ctr);
+    if (mock_bpa_ctr_encode(&ctr) || ctr.encoded.len > capacity || ctr.encoded.len > BPLIB_MAX_BUNDLE_LEN)
+        goto done;
+    memcpy(output, ctr.encoded.ptr, ctr.encoded.len);
+    *written = ctr.encoded.len;
+    status = 0;
+done:
+    mock_bpa_ctr_deinit(&ctr);
+unlock:
+    pthread_mutex_unlock(&mutex);
+    return status;
+}
+#endif

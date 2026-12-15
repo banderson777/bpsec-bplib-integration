@@ -6,6 +6,8 @@ neighbor must report successful reception at the link. Neither operation
 authorizes BP custody release. See the [LunaNet service matrix](lunanet-v5.md)
 and [LTP limitations](ltp.md) before choosing either.
 
+Use the [mixed C and Rust guide](epp-interop.md) for encrypted traffic, signed custody responses, relay setup and test results.
+
 ## Wire contract
 
 * [CCSDS 133.1-B-3 with errata](https://ccsds.org/Pubs/133x1b3e1.pdf)
@@ -72,8 +74,10 @@ channel also set `RUST_BPNODE_LTP_ENGINE_ID` for outgoing traffic,
 traffic as in [the LTP guide](ltp.md). LTP uses temporary sender ports.
 An EPP request with an absent feature fails startup.
 
-Use Rust packet workers only for static plaintext, noncustodial endpoints.
-Do not combine them with TCPCL security, routing tables or transit.
+The Rust direct EPP profile with a configured role provides protected
+custody and transit. Without a role, use only static plaintext,
+noncustodial endpoints. Keep that plain profile separate from TCPCL
+security, routing tables and transit.
 Drain the previous queue before switching. A successful direct write
 retires an ordinary Rust queue entry even if a later link failure loses
 the packet. LTP waits for a matching reception report. Existing custodial

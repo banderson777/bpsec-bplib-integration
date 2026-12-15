@@ -58,6 +58,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/ltp-cla" --target ltp_test_peer epp_test_peer -j2
           ctest --test-dir "$RUNNER_TEMP/ltp-cla" -R '^(ltp|epp)_regression$' --no-tests=error --output-on-failure
           GIT_DIR=/dev/null python3 demo/five_node.py build --ltp --epp --build-dir "$RUNNER_TEMP/ltp-native"
+          .venv/bin/python demo/test_epp_custody.py "$RUNNER_TEMP/ltp-native/integration/libbplib_bsl_security.so"
           BPNODE_DEMO_LTP=1 python3 demo/test_five_node.py --build-dir "$RUNNER_TEMP/ltp-native" --run-dir "$RUNNER_TEMP/ltp-run" --port-base 25630 --bundles 12 --timeout 80
           for node in {1..5}; do grep -F 'DEMO LTP/UDP enabled' "$RUNNER_TEMP/ltp-run/node$node.log"; done
           for mode in direct wrapped; do
