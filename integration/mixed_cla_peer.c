@@ -1,0 +1,164 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Loopback test process for demo/test_mixed_cla.py. The supervisor assigns
+ * one ingress and one egress. Only the source and sink have BSL keys. */
+#include "bplib_tcp_cla.h"
+#include "bplib_ltp_cla.h"
+#include "bplib_epp_cla.h"
+#include "bplib_bsl_security.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#define HOST "127.0.0.1"
+#define LIMIT BP_LTP_MAX
+#define WAIT_MS 30000
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+
+typedef struct {
+    BPLib_TCPCLA_t tcp;
+    BP_EppLink *packet;
+    BP_LtpRx *rx;
+    bool stream, v4, wrapped, active;
+    uint16_t port;
+    unsigned node;
+} Link;
+
+/** Bind each induct before announcing readiness. The adjacent port belongs
+ * to the upstream sender on a managed EPP channel. */
+static void setup(Link *l, const char *mode, unsigned node, unsigned base, bool active)
+{
+    l->node = node;
+    l->active = active;
+    l->port = base + 2 * (active ? (node == 28 ? 50 : node + 1) : node);
+    l->v4 = !strcmp(mode, "v4");
+    l->stream = l->v4 || !strcmp(mode, "stcp");
+    l->wrapped = !strcmp(mode, "ltpepp");
+    if (l->stream) {
+        char id[32];
+        snprintf(id, sizeof(id), "ipn:%u.0", node);
+        CHECK(BPLib_TCPCLA_InitConfig(&l->tcp, LIMIT, 0,
+              l->v4 ? BPLib_TCPCLA_TCPCLV4 : BPLib_TCPCLA_STCP, id, 512, LIMIT, 0) == BPLIB_SUCCESS);
+        if (!active) CHECK(BPLib_TCPCLA_Listen(&l->tcp, HOST, l->port, 1) == BPLIB_SUCCESS);
+    } else if (!strcmp(mode, "epp")) {
+        l->packet = BP_EppOpen(HOST, l->port - active, HOST, l->port - !active);
+        CHECK(l->packet);
+    } else if (l->wrapped || !strcmp(mode, "ltp")) {
+        if (!active) {
+            l->rx = (l->wrapped ? BP_LtpOpenEpp : BP_LtpOpen)(HOST, l->port, HOST, node - 1);
+            CHECK(l->rx);
+        }
+    } else CHECK(!strcmp(mode, "file"));
+}
+
+/** Establish TCP once for the entire batch. */
+static void connect_link(Link *l)
+{
+    if (!l->stream) return;
+    CHECK((l->active ? BPLib_TCPCLA_Connect(&l->tcp, HOST, l->port, WAIT_MS)
+                     : BPLib_TCPCLA_Accept(&l->tcp, WAIT_MS)) == BPLIB_SUCCESS);
+    if (l->v4) CHECK(BPLib_TCPCLA_SessionStart(&l->tcp, l->active, WAIT_MS) == BPLIB_SUCCESS);
+}
+
+/** Receive one complete BPv7 frame using the selected production CLA. */
+static size_t receive_link(Link *l, uint8_t *buf)
+{
+    if (l->stream) {
+        size_t size = 0;
+        BPLib_Status_t status = (l->node == 17 ? BPLib_TCPCLA_ReceiveIonStcp : BPLib_TCPCLA_Receive)(
+            &l->tcp, buf, LIMIT, &size, WAIT_MS);
+        CHECK(status == BPLIB_SUCCESS);
+        return size;
+    }
+    for (unsigned i = 0; i < WAIT_MS; i++) {
+        int n = l->packet ? BP_EppPoll(l->packet, buf, LIMIT) : BP_LtpPoll(l->rx, buf, LIMIT);
+        CHECK(n >= 0);
+        if (n) {
+            if (l->rx) BP_LtpFinish(l->rx, 1);
+            return (size_t)n;
+        }
+        usleep(1000);
+    }
+    CHECK(0);
+    return 0;
+}
+
+/** Wait for the transport result before advancing the test count. */
+static void send_link(Link *l, uint8_t *buf, size_t n)
+{
+    if (l->stream) CHECK(BPLib_TCPCLA_Send(&l->tcp, buf, n, WAIT_MS) == BPLIB_SUCCESS);
+    else if (l->packet) CHECK(!BP_EppSend(l->packet, buf, n));
+    else CHECK(!(l->wrapped ? BP_LtpSendEpp : BP_LtpSend)(HOST, l->port, l->node, buf, n, 1000));
+}
+
+/** Read a bounded fixture or endpoint key from the private working directory. */
+static size_t load(const char *path, void *buf, size_t cap)
+{
+    FILE *f = fopen(path, "rb");
+    CHECK(f);
+    size_t n = fread(buf, 1, cap, f);
+    CHECK(n && fgetc(f) == EOF && !ferror(f) && !fclose(f));
+    return n;
+}
+
+/** Save a private observation for byte comparison by the supervisor. */
+static void save(const char *prefix, unsigned index, void *buf, size_t n)
+{
+    char name[48];
+    snprintf(name, sizeof(name), "%s-%u", prefix, index);
+    FILE *f = fopen(name, "wb");
+    CHECK(f && fwrite(buf, 1, n, f) == n && !fclose(f));
+}
+
+/** Close only the handles owned by this hop. */
+static void finish(Link *l)
+{
+    if (l->stream) BPLib_TCPCLA_Destroy(&l->tcp);
+    if (l->rx) BP_LtpClose(l->rx);
+    if (l->packet) BP_EppClose(l->packet);
+}
+
+/** Process one batch. The endpoint identities are fixed by the BSL lab profile. */
+int main(int argc, char **argv)
+{
+    CHECK(argc == 7);
+    unsigned node = strtoul(argv[1], NULL, 10), base = strtoul(argv[4], NULL, 10);
+    unsigned count = strtoul(argv[5], NULL, 10);
+    bool source = !strcmp(argv[2], "file"), sink = !strcmp(argv[3], "file");
+    CHECK(node >= 10 && node <= 50 && base >= 1024 && base <= 65000 && count && count <= 100);
+    CHECK(source == (node == 10) && sink == (node == 50));
+    uint8_t buf[LIMIT], transformed[LIMIT], key[64];
+    Link in = {0}, out = {0};
+    setup(&in, argv[2], node, base, false);
+    setup(&out, argv[3], node, base, true);
+    if (source || sink) {
+        bool bib = !strcmp(argv[6], "bib");
+        CHECK(bib || !strcmp(argv[6], "bcb"));
+        CHECK(load("key", key, sizeof(key)) == (bib ? 64 : 32));
+        CHECK(!BPLib_BSL_SecurityInitProfile(bib ? NULL : key, bib ? key : NULL, 0, false));
+    }
+    puts("ready");
+    fflush(stdout);
+    connect_link(&in);
+    connect_link(&out);
+    for (unsigned i = 0; i < count; i++) {
+        char name[48];
+        snprintf(name, sizeof(name), "input-%u", i);
+        size_t n = source ? load(name, buf, LIMIT) : receive_link(&in, buf);
+        if (!source) save("wire", i, buf, n);
+        if (source || sink) {
+            size_t m = 0;
+            CHECK(!BPLib_BSL_SecurityTransform(source, buf, n, transformed, LIMIT, &m));
+            CHECK(m && m <= LIMIT);
+            memcpy(buf, transformed, m);
+            n = m;
+        }
+        if (source) save("wire", i, buf, n);
+        if (sink) save("output", i, buf, n);
+        else send_link(&out, buf, n);
+    }
+    finish(&in);
+    finish(&out);
+    if (source || sink) BPLib_BSL_SecurityClose();
+    return 0;
+}

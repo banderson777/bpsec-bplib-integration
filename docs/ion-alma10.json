@@ -1,0 +1,469 @@
+{
+  "delivered": 57,
+  "incompatible": 12,
+  "ion_tamper_drops": 4,
+  "cases": [
+    {
+      "route": "echo",
+      "profile": "plain",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "echo",
+      "profile": "plain",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "echo",
+      "profile": "plain",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "C-ION",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bib",
+      "size": 32,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported or truncated bundle field\""
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bib",
+      "size": 32,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported or truncated bundle field\""
+    },
+    {
+      "route": "C-ION",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bib",
+      "size": 256,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported or truncated bundle field\""
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bib",
+      "size": 256,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported or truncated bundle field\""
+    },
+    {
+      "route": "C-ION",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bib",
+      "size": 1024,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported or truncated bundle field\""
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bib",
+      "size": 1024,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported or truncated bundle field\""
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "ION-C",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bib",
+      "size": 32,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported BIB primary flags\""
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bib",
+      "size": 256,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported BIB primary flags\""
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bib",
+      "size": 1024,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported BIB primary flags\""
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "C-ION",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "ION-C",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bcb",
+      "size": 32,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported canonical block in lab policy\""
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bcb",
+      "size": 256,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported canonical block in lab policy\""
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "detail": ""
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "incompatible",
+      "detail": "Error: \"unsupported canonical block in lab policy\""
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass"
+    }
+  ]
+}

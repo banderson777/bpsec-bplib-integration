@@ -340,10 +340,36 @@ static void startup_cleanup(void)
     puts("PASS failed accept/handshake clean up, allow retry, and restore configured limits");
 }
 
+/** Only explicitly selected ION streams may consume zero-length keepalives. */
+static void ion_stcp(void)
+{
+    BPLib_TCPCLA_t a, b;
+    char buf[64];
+    size_t n = 0;
+    const char zeros[33 * 4] = {0};
+    pair(&a, &b, false);
+    raw(&b, zeros, 8);
+    assert(BPLib_TCPCLA_Send(&b, "abc", 3, 100) == BPLIB_SUCCESS);
+    assert(BPLib_TCPCLA_ReceiveIonStcp(&a, buf, sizeof(buf), &n, 100) == BPLIB_SUCCESS);
+    assert(n == 3 && !memcmp(buf, "abc", 3));
+    raw(&b, zeros, 4);
+    assert(BPLib_TCPCLA_ReceiveIonStcp(&a, buf, sizeof(buf), &n, 20) == BPLIB_CLA_TIMEOUT);
+    assert(!n && a.SocketFd != BPLIB_INVALID_SOCKET);
+    raw(&b, zeros, 4);
+    assert(BPLib_TCPCLA_Receive(&a, buf, sizeof(buf), &n, 100) == BPLIB_BUF_LEN_ERROR);
+    BPLib_TCPCLA_Destroy(&a); BPLib_TCPCLA_Destroy(&b);
+    pair(&a, &b, false);
+    raw(&b, zeros, sizeof(zeros));
+    assert(BPLib_TCPCLA_ReceiveIonStcp(&a, buf, sizeof(buf), &n, 100) == BPLIB_BUF_LEN_ERROR);
+    assert(!n);
+    BPLib_TCPCLA_Destroy(&a); BPLib_TCPCLA_Destroy(&b);
+    puts("PASS ION STCP keepalive, strict default and bounded wait");
+}
+
 /** Run timeout, bounds, dispatch, and connection lifecycle regressions. */
 int main(void)
 {
-    interrupted_timeouts(); timeouts(); limits_and_disconnect(); concurrent(); duplex_backpressure(CONSUME_DURING_SEND); duplex_backpressure(PEER_DISCONNECT);
+    ion_stcp(); interrupted_timeouts(); timeouts(); limits_and_disconnect(); concurrent(); duplex_backpressure(CONSUME_DURING_SEND); duplex_backpressure(PEER_DISCONNECT);
     duplex_backpressure(INGRESS_DEADLINE); delayed_ack(); startup_cleanup(); peer_session_end();
     return 0;
 }

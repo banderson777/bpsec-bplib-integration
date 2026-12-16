@@ -1,0 +1,473 @@
+{
+  "delivered": 69,
+  "incompatible": 0,
+  "ion_tamper_drops": 4,
+  "endpoint_tamper_drops": {
+    "C": 24,
+    "Rust": 24
+  },
+  "cases": [
+    {
+      "route": "echo",
+      "profile": "plain",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "echo",
+      "profile": "plain",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "echo",
+      "profile": "plain",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "C-ION",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bib",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bib",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bib",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "C-ION",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "C-direct-Rust",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-Rust",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "C-ION-HDTN-Rust",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass"
+    },
+    {
+      "route": "Rust-direct-C",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-C",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "Rust-ION-HDTN-C",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bcb",
+      "size": 32,
+      "result": "pass"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bcb",
+      "size": 256,
+      "result": "pass"
+    },
+    {
+      "route": "ION-C",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "C"
+    },
+    {
+      "route": "ION-Rust",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass",
+      "tamper_rejected": "Rust"
+    },
+    {
+      "route": "ION-HDTN-ION",
+      "profile": "bcb",
+      "size": 1024,
+      "result": "pass"
+    }
+  ]
+}

@@ -536,11 +536,19 @@ static BPLib_Status_t receive_v4(BPLib_TCPCLA_t *cla, void *bundle, size_t capac
 /** Read the four-byte STCP length prefix and one body, rejecting lengths outside the configured
  * or caller capacity. */
 static BPLib_Status_t receive_stcp(BPLib_TCPCLA_t *cla, void *bundle, size_t capacity,
-                                  size_t *size, uint32_t timeout_ms)
+                                  size_t *size, uint32_t timeout_ms, bool ion)
 {
     uint32_t wire_size;
-    BPLib_Status_t status = transfer(cla, &wire_size, sizeof(wire_size), false, timeout_ms);
-    if (status != BPLIB_SUCCESS) return status;
+    BPLib_Status_t status;
+    unsigned remaining = ion ? 32 : 0;
+    for (;;) {
+        status = transfer(cla, &wire_size, sizeof(wire_size), false, timeout_ms);
+        if (status != BPLIB_SUCCESS) return status;
+        if (wire_size != 0 || !remaining) break;
+        /* Keep the original deadline. The next prefix starts a fresh frame. */
+        --remaining;
+        cla->IoProgress = 0;
+    }
     size_t len = ntohl(wire_size);
     if (!len || len > cla->MaxBundleSize || len > capacity)
         return BPLIB_BUF_LEN_ERROR;
@@ -900,7 +908,7 @@ BPLib_Status_t BPLib_TCPCLA_Send(BPLib_TCPCLA_t *cla, const void *bundle,
  * bytes on failure. */
 static BPLib_Status_t receive_bundle(BPLib_TCPCLA_t *cla, void *bundle,
                                      size_t buffer_size, size_t *size, uint32_t timeout_ms,
-                                     bool wait_when_idle)
+                                     bool wait_when_idle, bool ion)
 {
     if (cla == NULL || bundle == NULL || size == NULL) return BPLIB_NULL_PTR_ERROR;
     *size = 0;
@@ -936,7 +944,7 @@ static BPLib_Status_t receive_bundle(BPLib_TCPCLA_t *cla, void *bundle,
     begin_io(cla, timeout_ms);
     BPLib_Status_t status = cla->Protocol == BPLib_TCPCLA_TCPCLV4 ?
         receive_v4(cla, bundle, buffer_size, size, timeout_ms) :
-        receive_stcp(cla, bundle, buffer_size, size, timeout_ms);
+        receive_stcp(cla, bundle, buffer_size, size, timeout_ms, ion);
     status = finish_io(cla, status);
     unlock(cla);
     return status;
@@ -946,7 +954,17 @@ static BPLib_Status_t receive_bundle(BPLib_TCPCLA_t *cla, void *bundle,
 BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *bundle,
                                     size_t buffer_size, size_t *size, uint32_t timeout_ms)
 {
-    return receive_bundle(cla, bundle, buffer_size, size, timeout_ms, true);
+    return receive_bundle(cla, bundle, buffer_size, size, timeout_ms, true, false);
+}
+
+/** Opt in only for an ION STCP contact with a bounded read budget. */
+BPLib_Status_t BPLib_TCPCLA_ReceiveIonStcp(BPLib_TCPCLA_t *cla, void *bundle,
+                                          size_t capacity, size_t *size, uint32_t timeout_ms)
+{
+    if (size) *size = 0;
+    if (!cla || !size || !bundle) return BPLIB_NULL_PTR_ERROR;
+    if (!timeout_ms || cla->Protocol != BPLib_TCPCLA_STCP) return BPLIB_INVALID_CONFIG_ERR;
+    return receive_bundle(cla, bundle, capacity, size, timeout_ms, true, true);
 }
 
 /** Return a timeout immediately on an idle session so BPNode can service other work.
@@ -954,5 +972,5 @@ BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *cla, void *bundle,
 BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *cla, void *bundle,
                                        size_t buffer_size, size_t *size, uint32_t timeout_ms)
 {
-    return receive_bundle(cla, bundle, buffer_size, size, timeout_ms, false);
+    return receive_bundle(cla, bundle, buffer_size, size, timeout_ms, false, false);
 }

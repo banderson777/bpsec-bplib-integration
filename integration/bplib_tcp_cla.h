@@ -137,6 +137,11 @@ BPLib_Status_t BPLib_TCPCLA_Receive(BPLib_TCPCLA_t *Cla, void *Bundle,
                                     size_t BufferSize, size_t *Size,
                                     uint32_t TimeoutMs);
 
+/** Read an ION STCP frame with a finite deadline, consuming at most 32
+ * consecutive zero-length keepalives. Never deliver an empty bundle. */
+BPLib_Status_t BPLib_TCPCLA_ReceiveIonStcp(BPLib_TCPCLA_t *Cla, void *Bundle,
+                                          size_t BufferSize, size_t *Size, uint32_t TimeoutMs);
+
 /** Receive with the normal frame deadline once data is available. Return an
  * idle timeout immediately when neither a completed transfer nor socket input is available.
  */

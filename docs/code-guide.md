@@ -73,6 +73,7 @@ databases are outside this inventory.
 | `integration/tcpclv4_stcp_hdtn_chain_smoke.c` | Extended local mixed-protocol smoke topology |
 | `integration/tcp_queue_regression.c` | STCP queue bridge success and failure regressions |
 | `integration/tcp_cla_regression.c` | Framing, concurrent dispatch, failure, size, lifecycle regressions |
+| `integration/mixed_cla_peer.c` | C test process for the mixed 20-node route with BSL endpoints and native CLA forwarding |
 | `integration/memory_regression.c` | Allocation failure cleanup, pool buffer bounds, and blob/reader range regressions |
 | `integration/demo_scheduler_regression.c` | Exercises the native link loop with virtual time, checking four-MOC work wakeups, contact retry cadence and scheduler ownership |
 | `integration/demo_delivery_regression.c` | Real demo data/EOF delivery, read/close/sync error injection, receipt/output consistency, immutable replay, and missing-output reconstruction |
@@ -128,6 +129,7 @@ databases are outside this inventory.
 | `demo/test_endpoint_restart.py` | Launch an isolated native mission and verify same-process BPNode restart and key rotation |
 | `demo/test_epp_custody.py` | Independent HMAC and rejection tests for protected direct EPP custody signals |
 | `demo/test_security.py` | Endpoint wire security tests against the compiled BSL bridge |
+| `scripts/build_ion.sh` | Build pinned ION and BSL releases under a private prefix for optional UDP testing |
 | `scripts/bootstrap.sh` | Validate prerequisites, build dependencies and native targets, then run the selected checks |
 | `scripts/package_source.py` | Export committed source and pinned submodules with a file hash manifest |
 | `docs/check_documentation.py` | Check source inventory, public Python docstrings, and relative links |
@@ -462,5 +464,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 
 - `demo/test_hdtn_profiles.py` exercises the extended HDTN security roles with both compiled peers.
 - `demo/test_hdtn_native.py` tests native HDTN transit and custody, including refusal and recovery. See the [runbook](hdtn-native.md).
+- `demo/test_ion.py` runs the [ION interoperability matrix](ion-interop.md) using C and Rust endpoints and native ION and HDTN UDP nodes.
+- `demo/test_mixed_cla.py` drives the [20-node regression](mixed20.md) and checks protected blocks and native relay counters across 19 links.
 - `demo/test_hdtn_ground.py` exchanges bundles between the compiled BSL bridge and NASA's HDTN UDP ground station. See the [HDTN interoperability test](hdtn-ground.md).
 - `demo/test_hdtn_custody.py` passes protected data through HDTN between two native C custodians, preserves all six extension blocks at C ingress, and verifies delivery and custody drain after storage recovery. See the [five-node runbook](hdtn-ground.md#five-node-protected-custody-through-hdtn).
