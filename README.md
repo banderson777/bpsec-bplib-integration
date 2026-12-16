@@ -26,6 +26,7 @@ CCS encodings, recovery of a lost acceptance and the mixed five-node replay.
 
 For live BPv7/UDP tests with JPL ION, C, Rust and NASA HDTN, see the
 [ION build and 69-case interoperability results](docs/ion-interop.md).
+See the [HDTN and ION security review](docs/hdtn-ion-security.md) for deployment requirements.
 
 The [mixed 20-node regression](docs/mixed20.md) connects C, Rust, HDTN and
 ION over STCP, UDP, TCPCLv3, TCPCLv4 with and without mutual TLS, direct

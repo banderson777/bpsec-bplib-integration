@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-15",
+  "hdtn": "f92cec5cad507cb69a3a05188334ba29ffdbbf5e",
+  "ion": "bf306f1fb233561fc248c1d07565b10e7ecb3fb0",
+  "bsl": "3e536c49f1d19301b07d0e6b3874f905a7bcf4e7",
+  "hdtn_passed_assertions": {
+    "TelemetryDefinitionsBpSecUpdateApiCommandTestCase": 12,
+    "GetBpSecApiCommandTestCase": 10,
+    "TestBpsecDefaultSecurityContextsSimpleIntegrityTestCase": 47,
+    "TestBpsecDefaultSecurityContextsSimpleConfidentialityWithKeyWrapTestCase": 54,
+    "TestBpsecDefaultSecurityContextsSecurityBlocksFromMultipleSourcesTestCase": 83,
+    "TestBpsecDefaultSecurityContextsSecurityBlocksWithFullScopeTestCase": 79,
+    "HmacShaTestCase": 15,
+    "HmacShaVerifyBundleSimpleTestCase": 11,
+    "HmacShaVerifyBundleMultipleSourcesTestCase": 11,
+    "HmacShaVerifyBundleFullScopeTestCase": 46,
+    "EncryptDecryptDataTestCase": 26,
+    "DecryptThenEncryptBundleWithKeyWrapTestCase": 13,
+    "DecryptThenEncryptBundleFullScopeTestCase": 17,
+    "InitializationVector12ByteTestCase": 27,
+    "InitializationVector16ByteTestCase": 27,
+    "InitializationVectorsForOneThreadTestCase": 25,
+    "BpSecPolicyManagerTestCase": 87,
+    "BpSecPolicyManager2TestCase": 155,
+    "BpSecConfigTestCase": 5
+  },
+  "ion_matrix_sha256": "7fa17e1e4f7b025fe0e962600ee78be9fd7c346296ad65b06ae63856857c1103",
+  "artifacts": {
+    "hdtn-one-process": {
+      "sha256": "d5b05289657941ff7595c89b6a8e93c26d145fd7011763ff3687ad2133828243",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": false
+    },
+    "bpadmin": {
+      "sha256": "450c67084b7a12d078f4675783bc263fa8a1c0c4981d8412a9eebb4b690a4744",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": true
+    },
+    "ipnfw": {
+      "sha256": "0cdda6e20d298a2b9db99d62c7855d8f3c6a4aec25f65c9270dfeb22604345dd",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": true
+    },
+    "udpcli": {
+      "sha256": "51a580ba8a3be2587168f4c1f0d2e3ce3de1636c9bbf07e2034e8920cc4ff229",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": true
+    },
+    "udpclo": {
+      "sha256": "7e33f748a411605870abedb0d1903b867bcb2028cd451bf57dfe1f5ef7494d5f",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": true
+    },
+    "tcpcli": {
+      "sha256": "3a10076937f90061d965164f859bb05f9e98c1737adde6b6f2162112eeaadb52",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": true
+    },
+    "tcpclo": {
+      "sha256": "82947e0f73adf42b89e89aa90574fcc6d4565bd6171de23bd754c810604b8711",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": true
+    },
+    "stcpcli": {
+      "sha256": "8ac16caf2b5d08f9ea68282849f3e9979c00c6ded8e307129bd7553da358a31c",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": true
+    },
+    "stcpclo": {
+      "sha256": "a29aedb6cae2c64d12b845acc4f5af57774775a7cff3e35264750722d0f46e9a",
+      "elf_type": "EXEC",
+      "stack": "RW",
+      "relro": true,
+      "now": false,
+      "rpath": true
+    }
+  }
+}
