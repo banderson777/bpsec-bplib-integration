@@ -1,4 +1,4 @@
-"""Independent wire and failure checks for the direct EPP custody security policy."""
+"""Independent wire and failure checks for the shared EPP and LTP custody security policy."""
 import ctypes as ct
 import hmac
 import sys

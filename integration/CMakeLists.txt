@@ -342,6 +342,10 @@ endif()
 # Endpoint wire security, shared by host tools and the optional cFS demo.
 if (NOT WIN32)
   add_library(bplib_bsl_security SHARED bplib_bsl_security.c)
+  # Both CLAs authenticate whole custody bundles before transport framing.
+  if(BPNODE_ENABLE_LTP)
+    target_compile_definitions(bplib_bsl_security PRIVATE BPNODE_ENABLE_LTP)
+  endif()
   if(BPNODE_ENABLE_EPP)
     target_compile_definitions(bplib_bsl_security PRIVATE BPNODE_ENABLE_EPP)
   endif()
@@ -427,7 +431,9 @@ if (NOT WIN32)
       endif()
       set_tests_properties(${_hdtn_tests} PROPERTIES RUN_SERIAL TRUE TIMEOUT 360 LABELS interoperability)
     endif()
-    if(BPNODE_ENABLE_EPP)
+    # The same BSL transforms protect direct EPP and reassembled LTP.
+    # Keep the existing test name for downstream CI filters.
+    if(BPNODE_ENABLE_EPP OR BPNODE_ENABLE_LTP)
       add_test(NAME epp_custody_regression
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../demo/test_epp_custody.py" "$<TARGET_FILE:bplib_bsl_security>")
       set_tests_properties(epp_custody_regression PROPERTIES TIMEOUT 30 ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")

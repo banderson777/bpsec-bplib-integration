@@ -31,7 +31,7 @@ static bool creating_bib_bcb;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static const char key_name[] = "five-node-video";
 static const char integrity_name[] = "five-node-integrity";
-#ifdef BPNODE_ENABLE_EPP
+#if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
 /* Protected by mutex during each transform. Never select keys by a
  * security-source value supplied in the received packet. */
 static const char upstream_name[] = "epp-ccs-sign";
@@ -122,7 +122,7 @@ static int init_profile(const uint8_t key[32], const uint8_t integrity_key[64],
     MockBPA_KeyStore_Init();
     int result = key ? load_key(key, 32, key_name) : 0;
     if (!result && integrity_key) result = load_key(integrity_key, 64, integrity_name);
-#ifdef BPNODE_ENABLE_EPP
+#if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
     if (!result && upstream) result = load_key(upstream, 64, upstream_name);
     if (!result && downstream) result = load_key(downstream, 64, downstream_name);
 #endif
@@ -154,7 +154,7 @@ int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity
     return init_profile(key, integrity_key, allocator, experimental_combined, NULL, NULL);
 }
 
-#ifdef BPNODE_ENABLE_EPP
+#if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
 /** The linear lab numbers its IPN nodes 10 through 50 in steps of ten.
  * Only endpoints receive an AES key. A relay has distinct per-hop keys. */
 int BPLib_BSL_EppInit(unsigned local, const uint8_t *aes, const uint8_t *up, const uint8_t *down)
@@ -212,7 +212,7 @@ void BPLib_BSL_SecurityClose(void)
     integrity_enabled = false;
     integrity_only = false;
     initialized = false;
-#ifdef BPNODE_ENABLE_EPP
+#if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
     epp_node = 0;
 #endif
     pthread_mutex_unlock(&mutex);
@@ -296,7 +296,7 @@ static bool apply_security(mock_bpa_ctr_t *container, bool protect, bool integri
     if (integrity)
     {
         const char *label = integrity_name;
-#ifdef BPNODE_ENABLE_EPP
+#if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
         if (epp_node) label = protect ? upstream_name : downstream_name;
 #endif
         BSL_Variant_SetTextstr(BSL_SecOper_AddOption(&operation, BSLX_BIB_OPT_KEY_ID), label);
@@ -408,7 +408,7 @@ static int transform(bool protect, bool bcb_only, bool append_tag, const void *i
     if (!input || !output || !output_size || !input_size || input_size > BPLIB_MAX_BUNDLE_LEN) return -1;
     pthread_mutex_lock(&mutex);
     if (!initialized ||
-#ifdef BPNODE_ENABLE_EPP
+#if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
         (epp_node && epp_node != 10 && epp_node != 50) ||
 #endif
         (bcb_only && (integrity_only || integrity_enabled)))
@@ -546,7 +546,7 @@ int BPLib_BSL_ProtectBCB(bool append_tag, const void *input, size_t input_size,
     return transform(true, true, append_tag, input, input_size, output, capacity, output_size);
 }
 
-#ifdef BPNODE_ENABLE_EPP
+#if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
 /** Authenticate the adjacent custodian and the complete administrative
  * payload with BSL. The ordinary BP parser still checks the CCS record,
  * lifetime, sequence ranges and storage authority after BIB verification.

@@ -14,8 +14,11 @@
  * until the next initialization. Serialize initialization with lifecycle changes.
  */
 
-#ifdef BPNODE_ENABLE_EPP
-/** Initialize the five-node EPP profile. Local is the IPN node number.
+#if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
+/** Initialize the five-node direct EPP or LTP custody policy.
+ * Keep the original Epp API names for compatibility. These transforms
+ * operate on complete BP bundles independent of link framing.
+ * Local is the IPN node number.
  * Endpoints pass 32 AES bytes. Pass 64 HMAC bytes for each active hop,
  * NULL for each absent key. Call before starting workers. */
 int BPLib_BSL_EppInit(unsigned local, const uint8_t *aes, const uint8_t *up, const uint8_t *down);

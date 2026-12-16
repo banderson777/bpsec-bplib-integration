@@ -75,7 +75,7 @@ traffic as in [the LTP guide](ltp.md). LTP uses temporary sender ports.
 An EPP request with an absent feature fails startup.
 
 The Rust direct EPP profile with a configured role provides protected
-custody and transit. Without a role, use only static plaintext,
+custody and transit. For EPI 1 use the separate [protected LTP role](ltp-interop.md). Without a role, use only static plaintext,
 noncustodial endpoints. Keep that plain profile separate from TCPCL
 security, routing tables and transit.
 Drain the previous queue before switching. A successful direct write

@@ -57,6 +57,7 @@ def build(directory, *, lunar_four=False, four_mocs=False, orbit_trace=False, lt
     """Build the endpoint bridge and a dedicated native cFS mission."""
     directory.mkdir(parents=True, exist_ok=True)
     subprocess.run(['cmake', '-S', str(ROOT / 'integration'), '-B', str(directory / 'integration'),
+                    '-DBPNODE_ENABLE_LTP=' + ('ON' if ltp else 'OFF'),
                     '-DBPNODE_ENABLE_EPP=' + ('ON' if epp else 'OFF')], check=True)
     subprocess.run(['cmake', '--build', str(directory / 'integration'), '--target', 'bplib_bsl_security', '-j4'], check=True)
     mission = directory / 'mission'

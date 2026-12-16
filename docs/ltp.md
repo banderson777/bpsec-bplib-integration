@@ -1,5 +1,6 @@
 # Optional LTP convergence layer
 
+For protected transfers and signed custody, see [C and Rust interoperability](ltp-interop.md).
 For one LTP segment per CCSDS packet, see [EPP configuration and tests](epp.md).
 
 The Linux C and Rust builds leave Licklider Transmission Protocol (LTP)
@@ -57,8 +58,8 @@ block. Permit replies to that port.
   per-contact timer calculations, link-state cues and test results.
 * Engine IDs and address checks do not authenticate a peer. Use an isolated
   network and a separately validated security policy. The C five-node lab
-  retains its existing BSL transforms. The Rust native LTP endpoint handles
-  ordinary plaintext BP data only. This is a transport interoperability
+  retains its existing BSL transforms. The Rust endpoint handles ordinary
+  plaintext data by default and supports an explicit protected custody role. This is a transport interoperability
   check, with no flight qualification or general LTP conformance claim.
 
 ## C integration and native BPNode
@@ -131,13 +132,13 @@ export RUST_BPNODE_LTP_PEER_IP=127.0.0.1
 
 For duplex deployments configure both directions with distinct local and
 remote engines. Omit the LTP settings to select the existing transports.
-Do not mix the native LTP endpoint with TCPCL identities, TLS, BCB keys,
+Without a protected role, do not mix the native LTP endpoint with TCPCL identities, TLS, BCB keys,
 transit, contact graph routing or BP custody offers. Drain prior queues
 before switching. Outstanding custody records must be serviced using
-their original transport. The LTP sender refuses to transmit or retire
+their original transport. The ordinary LTP sender refuses to transmit or retire
 them. The native app rejects oversized locally generated bundles before
 queueing. An unsupported record already at the queue head can block later
-work. Use TCPCL for the existing Rust custodial and protected profiles.
+work. See [protected LTP](ltp-interop.md) for static custody or use TCPCL for dynamic routing.
 
 ## Interoperability regression
 
