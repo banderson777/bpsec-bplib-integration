@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * RFC 5326 sections 3 and 6. Single-checkpoint, single-claim BP profile.
+ * RFC 5326 sections 3 and 6. Bounded all-red BP profile.
  * No wire struct casts. Bound every SDNV and require exact datagram lengths.
  */
 #include "bplib_ltp_cla.h"
@@ -15,26 +15,47 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { RED = 3, REPORT = 8, ACK = 9, HEADER = 96, RETRIES = 2 };
+enum { DATA = 0, REPAIR = 1, RED = 3, REPORT = 8, ACK = 9,
+       CS = 12, CAS = 13, CR = 14, CAR = 15, HEADER = 96, CLAIMS = 136,
+       CONTROL = HEADER + 6 * CLAIMS };
+
+/* One bounded slot per remote session. A byte map permits out-of-order
+ * arrival and byte-for-byte overlap checks without remote allocations. */
 typedef struct
 {
     struct sockaddr_in addr;
-    uint64_t session, checkpoint, serial;
-    size_t size;
+    uint64_t session, checkpoint, serial, trigger, retry, touched, reserved_serial;
+    size_t size, high, count, offset, length, report_size;
+    unsigned remaining;
+    int admitted;
+    uint8_t report[CONTROL], bytes[BP_LTP_MAX], have[BP_LTP_MAX];
 } Block;
 
 struct BP_LtpRx
 {
-    int fd;
-    int epp;
-    uint64_t peer;
+    int fd, epp, started, paused;
+    uint64_t peer, pause_start;
     struct in_addr ip;
-    Block pending, last;
-    uint64_t retry;
-    unsigned remaining;
+    BP_LtpOptions options;
+    Block *slots, *pending;
     uint8_t data[BP_LTP_MAX + HEADER];
-    uint8_t previous[BP_LTP_MAX];
 };
+
+/* Use wide arithmetic before narrowing and keep waits within poll limits. */
+int BP_LtpResolve(const BP_LtpOptions *input, BP_LtpOptions *out)
+{
+    if (!input || !out) return -1;
+    BP_LtpOptions o = *input;
+    uint64_t automatic = 2ULL * o.one_way_ms + o.margin_ms;
+    if (automatic > 86400000 || o.checkpoint_ms > 86400000 || o.report_ms > 86400000 ||
+        o.max_retries > 32 || o.segment_bytes < 64 || o.segment_bytes > BP_LTP_MAX ||
+        !o.sessions || o.sessions > 16 || o.suspend > 1) return -1;
+    if (!o.checkpoint_ms) o.checkpoint_ms = (uint32_t)automatic;
+    if (!o.report_ms) o.report_ms = (uint32_t)automatic;
+    if (!o.checkpoint_ms || !o.report_ms) return -1;
+    *out = o;
+    return 0;
+}
 
 /* Deadlines are independent of wall clock corrections and invalid traffic. */
 static uint64_t millis(void)
@@ -146,16 +167,70 @@ static size_t segment(int epp, uint8_t *data, size_t size)
 #endif
 }
 
-/* Respond to the actual UDP source port. Keep the last admitted block so
- * report loss cannot duplicate admission within this stop-and-wait session. */
-static void report(BP_LtpRx *rx)
+/* Encode the complete [0,EOB) scope, coalescing adjacent received bytes.
+ * A repair checkpoint can be below EOB (RFC 5326 section 6.11). */
+static int prepare_report(BP_LtpRx *rx, Block *b)
 {
-    Block *b = &rx->last;
-    uint8_t bytes[HEADER];
-    uint64_t fields[] = {rx->peer, b->session, b->serial, b->checkpoint, b->size, 0, 1, 0, b->size};
-    size_t n = encode(bytes, REPORT, fields, 9);
-    (void)transmit(rx->fd, rx->epp, &b->addr, bytes, n, NULL, 0);
-    rx->retry = millis() + 1000;
+    unsigned count = 0;
+    for (size_t i = 0; i < b->size; ++i)
+        if (b->have[i] && (!i || !b->have[i-1])) ++count;
+    uint64_t serial = b->reserved_serial ? b->reserved_serial : random_id();
+    b->reserved_serial = 0;
+    if (!serial || !count || count > CLAIMS) return -1;
+    uint64_t fields[] = {rx->peer, b->session, serial, b->checkpoint, b->size, 0, count};
+    size_t n = encode(b->report, REPORT, fields, 7);
+    for (size_t i = 0; i < b->size;)
+    {
+        if (!b->have[i]) { ++i; continue; }
+        size_t start = i;
+        while (i < b->size && b->have[i]) ++i;
+        n += put(b->report+n, start);
+        n += put(b->report+n, i-start);
+    }
+    b->report_size = n;
+    b->serial = serial;
+    b->remaining = rx->options.max_retries;
+    return 0;
+}
+
+/* Retries repeat the same serial and claim set, including after a lost RA. */
+static void report(BP_LtpRx *rx, Block *b)
+{
+    (void)transmit(rx->fd, rx->epp, &b->addr, b->report, b->report_size, NULL, 0);
+    b->retry = millis() + rx->options.report_ms;
+}
+
+/* Configure once, before polling. Allocation failure leaves the previous policy intact. */
+int BP_LtpConfigure(BP_LtpRx *rx, const BP_LtpOptions *options)
+{
+    BP_LtpOptions o;
+    if (!rx || rx->started || BP_LtpResolve(options, &o)) return -1;
+    Block *slots = calloc(o.sessions, sizeof(Block));
+    if (!slots) return -1;
+    free(rx->slots);
+    rx->slots = slots;
+    rx->options = o;
+    return 0;
+}
+
+/* Freeze report deadlines and inactivity age during a known contact gap. */
+void BP_LtpAvailable(BP_LtpRx *rx, int available)
+{
+    if (!rx || rx->paused == !available) return;
+    uint64_t now = millis();
+    if (!available) rx->pause_start = now;
+    else if (rx->options.suspend)
+    {
+        uint64_t gap = now - rx->pause_start;
+        for (unsigned i = 0; i < rx->options.sessions; ++i)
+        {
+            Block *b = &rx->slots[i];
+            if (!b->session) continue;
+            b->retry += gap;
+            b->touched += gap;
+        }
+    }
+    rx->paused = !available;
 }
 
 BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, uint64_t peer)
@@ -172,6 +247,8 @@ BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, ui
         BP_LtpClose(rx);
         return NULL;
     }
+    BP_LtpOptions options = BP_LTP_DEFAULTS;
+    if (BP_LtpConfigure(rx, &options)) { BP_LtpClose(rx); return NULL; }
     rx->peer = peer;
     rx->ip = ip;
     return rx;
@@ -189,122 +266,371 @@ void BP_LtpClose(BP_LtpRx *rx)
     if (rx)
     {
         if (rx->fd >= 0) close(rx->fd);
+        free(rx->slots);
         free(rx);
     }
 }
 
+/* Send a cancel or its acknowledgment. The session originator is always
+ * the data engine. The reason octet is present only on CS and CR. */
+static void control(int fd, int epp, const struct sockaddr_in *to, unsigned type,
+                    uint64_t engine, uint64_t session, uint8_t reason)
+{
+    uint8_t buf[HEADER];
+    uint64_t fields[] = {engine, session};
+    size_t n = encode(buf, type, fields, 2);
+    if (type == CS || type == CR) buf[n++] = reason;
+    (void)transmit(fd, epp, to, buf, n, NULL, 0);
+}
+
+/* Admitted receipts can be recycled under pressure, oldest first.
+ * Never displace a live incomplete block to satisfy another source port. */
+static Block *lookup(BP_LtpRx *rx, uint64_t session, const struct sockaddr_in *from, int create)
+{
+    Block *free_slot = NULL, *old = NULL;
+    for (unsigned i = 0; i < rx->options.sessions; ++i)
+    {
+        Block *b = &rx->slots[i];
+        if (b->session == session) return b->addr.sin_port == from->sin_port ? b : NULL;
+        if (!b->session) free_slot = b;
+        else if (b->admitted && (!old || b->touched < old->touched)) old = b;
+    }
+    if (!create) return NULL;
+    Block *b = free_slot ? free_slot : old;
+    if (!b) return NULL;
+    memset(b, 0, sizeof(*b));
+    b->session = session;
+    b->addr = *from;
+    b->touched = millis();
+    return b;
+}
+
+/* Poll on the owning thread. Keep ACK and retry processing independent of
+ * application admission. Reassemble at most one datagram on each call. */
 int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity)
 {
-    if (!rx || !wire || rx->pending.size) return -1;
-    if (rx->remaining && millis() >= rx->retry)
+    if (!rx || !wire || rx->pending) return -1;
+    rx->started = 1;
+    if (rx->paused) return 0;
+    uint64_t now = millis();
+    uint64_t ttl = (uint64_t)(rx->options.checkpoint_ms + rx->options.report_ms) *
+                   (rx->options.max_retries + 2);
+    for (unsigned i = 0; i < rx->options.sessions; ++i)
     {
-        --rx->remaining;
-        report(rx);
-    }
-    Block b = {0};
-    socklen_t len = sizeof(b.addr);
-    ssize_t n = recvfrom(rx->fd, rx->data, sizeof(rx->data), MSG_TRUNC, (struct sockaddr *)&b.addr, &len);
-    if (n < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? 0 : -1;
-    if (!n || (size_t)n > sizeof(rx->data) || b.addr.sin_addr.s_addr != rx->ip.s_addr) return 0;
-    n = (ssize_t)segment(rx->epp, rx->data, (size_t)n);
-    if (!n) return 0;
-    uint64_t f[7];
-    if (rx->data[0] == ACK)
-    {
-        if (parse(rx->data, n, f, 3) == (size_t)n && f[0] == rx->peer && f[1] == rx->last.session &&
-            f[2] == rx->last.serial && b.addr.sin_port == rx->last.addr.sin_port)
-            rx->remaining = 0;
-        return 0;
-    }
-    size_t pos = parse(rx->data, n, f, 7);
-    if (rx->data[0] != RED || !pos || f[0] != rx->peer || !f[1] || f[2] != 1 || f[3] ||
-        !f[4] || f[4] > BP_LTP_MAX || f[4] > capacity || f[4] != (size_t)n - pos || !f[5] || f[6]) return 0;
-    if (rx->last.session == f[1])
-    {
-        if (rx->last.checkpoint == f[5] && rx->last.size == f[4] &&
-            b.addr.sin_port == rx->last.addr.sin_port && !memcmp(rx->previous, rx->data + pos, f[4]))
-            report(rx);
-        return 0;
-    }
-    b.session = f[1];
-    b.checkpoint = f[5];
-    b.size = f[4];
-    b.serial = random_id();
-    if (!b.serial) return -1;
-    rx->pending = b;
-    memcpy(wire, rx->data + pos, b.size);
-    return (int)b.size;
-}
-
-void BP_LtpFinish(BP_LtpRx *rx, int accepted)
-{
-    if (!rx || !rx->pending.size) return;
-    if (accepted)
-    {
-        rx->last = rx->pending;
-        /* Keep the original bytes even when the application modified its own buffer. */
-        uint64_t f[7];
-        size_t pos = parse(rx->data, sizeof(rx->data), f, 7);
-        memcpy(rx->previous, rx->data + pos, rx->last.size);
-        rx->remaining = RETRIES;
-        report(rx);
-    }
-    rx->pending.size = 0;
-}
-
-/* Ignore unrelated or partial reports without restarting the response timer. */
-static int exchange(int fd, int epp, uint64_t engine, const void *wire, size_t size, unsigned timeout)
-{
-    uint8_t header[HEADER], reply[HEADER];
-    uint64_t fields[] = {engine, random_id(), 1, 0, size, random_id(), 0};
-    if (!fields[1] || !fields[5]) return -1;
-    size_t h = encode(header, RED, fields, 7);
-    for (unsigned i = 0; i <= RETRIES; ++i)
-    {
-        if (transmit(fd, epp, NULL, header, h, wire, size)) return -1;
-        uint64_t end = millis() + timeout, now;
-        while ((now = millis()) < end)
+        Block *b = &rx->slots[i];
+        if (!b->session) continue;
+        if (!b->admitted && now - b->touched >= ttl)
         {
-            struct pollfd pollfd = {.fd = fd, .events = POLLIN};
-            int ready = poll(&pollfd, 1, (int)(end - now));
-            if (ready < 0 && errno == EINTR) continue;
-            if (ready <= 0) break;
-            ssize_t n = recv(fd, reply, sizeof(reply), MSG_TRUNC);
-            if (n < 0) break;
-            if ((size_t)n > sizeof(reply)) continue;
-            n = (ssize_t)segment(epp, reply, (size_t)n);
-            uint64_t f[9];
-            if (!n || (size_t)n > sizeof(reply) || reply[0] != REPORT ||
-                parse(reply, n, f, 9) != (size_t)n || f[0] != engine || f[1] != fields[1] ||
-                !f[2] || f[3] != fields[5] || f[4] != size || f[5] || f[6] != 1 || f[7] || f[8] != size)
-                continue;
-            h = encode(header, ACK, f, 3);
-            return transmit(fd, epp, NULL, header, h, NULL, 0);
+            control(rx->fd, rx->epp, &b->addr, CR, rx->peer, b->session, 2);
+            b->session = 0;
+        }
+        else if (b->remaining && now >= b->retry)
+        {
+            --b->remaining;
+            report(rx, b);
         }
     }
+    struct sockaddr_in src;
+    socklen_t len = sizeof(src);
+    ssize_t got = recvfrom(rx->fd, rx->data, sizeof(rx->data), MSG_TRUNC, (struct sockaddr *)&src, &len);
+    if (got < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? 0 : -1;
+    if (!got || (size_t)got > sizeof(rx->data) || src.sin_addr.s_addr != rx->ip.s_addr) return 0;
+    size_t n = segment(rx->epp, rx->data, (size_t)got);
+    if (!n) return 0;
+    uint64_t f[7] = {0};
+    unsigned type = rx->data[0];
+    unsigned fields = type == ACK ? 3 : type == CS ? 2 : type == DATA ? 5 : 7;
+    size_t pos = parse(rx->data, n, f, fields);
+    if (!pos || f[0] != rx->peer || !f[1]) return 0;
+    if (type == ACK || type == CS)
+    {
+        Block *b = lookup(rx, f[1], &src, 0);
+        if (type == ACK && pos == n && b && f[2] == b->serial) b->remaining = 0;
+        if (type == CS && n == pos+1)
+        {
+            if (b) { b->remaining = 0; if (!b->admitted) b->session = 0; }
+            control(rx->fd, rx->epp, &src, CAS, rx->peer, f[1], 0);
+        }
+        return 0;
+    }
+    if ((type != RED && type != DATA && type != REPAIR) || f[2] != 1 || !f[4] ||
+        f[3] >= BP_LTP_MAX || f[4] > BP_LTP_MAX - f[3] || f[4] != n-pos ||
+        f[3]+f[4] > capacity || (type != DATA && !f[5]) ||
+        (type == RED && f[6]) || (type == REPAIR && !f[6])) return 0;
+    size_t start = f[3], end = start + f[4];
+    Block *b = lookup(rx, f[1], &src, type != REPAIR);
+    if (!b || (b->size && (end > b->size || b->size > capacity)) ||
+        (type == RED && (end < b->high || (b->size && end != b->size)))) return 0;
+    const uint8_t *part = rx->data + pos;
+    /* A replayed checkpoint must match the complete triggering range.
+     * A repeated original CP never replaces a newer repair report. */
+    if (type != DATA && b->checkpoint == f[5])
+    {
+        if (b->offset == start && b->length == f[4] && b->trigger == f[6] &&
+            !memcmp(b->bytes + start, part, f[4]) && b->serial)
+            report(rx, b);
+        return 0;
+    }
+    if (b->admitted || (type == RED && b->serial) ||
+        (type == REPAIR && (!b->size || !b->serial || f[6] != b->serial))) return 0;
+    for (size_t i = start; i < end; ++i)
+        if (b->have[i] && b->bytes[i] != part[i-start]) return 0;
+    for (size_t i = start; i < end; ++i)
+    {
+        if (!b->have[i]) ++b->count;
+        b->have[i] = 1;
+        b->bytes[i] = part[i-start];
+    }
+    b->touched = now;
+    if (end > b->high) b->high = end;
+    if (type == DATA) return 0;
+    if (type == RED) b->size = end;
+    b->checkpoint = f[5];
+    b->trigger = f[6];
+    b->offset = start;
+    b->length = f[4];
+    if (b->count != b->size)
+    {
+        if (prepare_report(rx, b)) { b->session = 0; return -1; }
+        report(rx, b);
+        return 0;
+    }
+    /* Keep the old report serial through a temporary admission refusal so
+     * a repeated repair checkpoint can still be matched. */
+    b->remaining = 0;
+    /* Reserve the report identity before the caller commits admission. */
+    b->reserved_serial = random_id();
+    if (!b->reserved_serial) { b->checkpoint = 0; return -1; }
+    rx->pending = b;
+    memcpy(wire, b->bytes, b->size);
+    return (int)b->size;
+}
+
+/* Commit the positive receipt only after the BPA accepted the entire ADU. */
+void BP_LtpFinish(BP_LtpRx *rx, int accepted)
+{
+    if (!rx || !rx->pending) return;
+    Block *b = rx->pending;
+    rx->pending = NULL;
+    if (!accepted) { b->checkpoint = b->reserved_serial = 0; return; }
+    b->admitted = 1;
+    if (!prepare_report(rx, b)) report(rx, b);
+}
+
+typedef struct { size_t start, end; } Range;
+
+/* Validate a synchronous full-scope report before acknowledging it.
+ * Each claim must be disjoint, in bounds, and include the checkpoint
+ * data in the union. A single segment cannot legitimately be partial. */
+static int missing(const uint8_t *p, size_t n, uint64_t engine, uint64_t session,
+                   uint64_t checkpoint, size_t total, Range cp, Range *gaps, uint64_t *serial)
+{
+    uint64_t f[7];
+    size_t pos = parse(p, n, f, 7);
+    if (!pos || p[0] != REPORT || f[0] != engine || f[1] != session || !f[2] ||
+        f[3] != checkpoint || f[4] != total || f[5] || !f[6] || f[6] > CLAIMS) return -1;
+    int count = 0;
+    size_t lower = 0;
+    for (unsigned i = 0; i < f[6]; ++i)
+    {
+        /* Two SDNVs per claim with no extension-count byte. */
+        uint64_t pair[2] = {0};
+        for (unsigned j = 0; j < 2; ++j)
+        {
+            if (pos == n || p[pos] == 128) return -1;
+            do
+            {
+                if (pos == n || pair[j] > (UINT64_MAX >> 7)) return -1;
+                pair[j] = (pair[j] << 7) | (p[pos++] & 127);
+            } while (p[pos-1] & 128);
+        }
+        if (pair[0] < lower || pair[0] >= total || !pair[1] || pair[1] > total-pair[0]) return -1;
+        if (pair[0] > lower) gaps[count++] = (Range){lower, pair[0]};
+        lower = pair[0] + pair[1];
+    }
+    if (pos != n || lower != total) return -1;
+    for (int i = 0; i < count; ++i)
+        if (gaps[i].start < cp.end && cp.start < gaps[i].end) return -1;
+    *serial = f[2];
+    return count;
+}
+
+/* Gate the data path and poll waits. Temporary closures do not consume
+ * attempts. Hard stop always returns promptly, even on a long-delay link. */
+static int available(BP_LtpGate gate, void *ctx, const BP_LtpOptions *o, uint64_t *deadline)
+{
+    if (!gate) return 0;
+    int state = gate(ctx);
+    if (state) return state < 0 ? -1 : 0;
+    uint64_t start = millis();
+    while (state == 0)
+    {
+        if (!o->suspend) return -1;
+        (void)poll(NULL, 0, 20);
+        state = gate(ctx);
+    }
+    if (state < 0) return -1;
+    if (deadline) *deadline += millis() - start;
+    return 0;
+}
+
+/* Terminate an exhausted session with a bounded CS/CAS exchange. Never
+ * delay a worker stop to wait for this best-effort cleanup. */
+static void cancel_sender(int fd, int epp, uint64_t engine, uint64_t session, uint8_t reason,
+                          const BP_LtpOptions *o, BP_LtpGate gate, void *ctx)
+{
+    for (unsigned i = 0; i <= o->max_retries; ++i)
+    {
+        if (gate && gate(ctx) <= 0) return;
+        control(fd, epp, NULL, CS, engine, session, reason);
+        uint64_t end = millis() + o->checkpoint_ms, now;
+        while ((now = millis()) < end)
+        {
+            if (gate && gate(ctx) <= 0) return;
+            struct pollfd pfd = {.fd = fd, .events = POLLIN};
+            int wait = (int)(end - now);
+            int ready = poll(&pfd, 1, gate && wait > 25 ? 25 : wait);
+            if (!ready || (ready < 0 && errno == EINTR)) continue;
+            if (ready < 0) return;
+            uint8_t p[HEADER];
+            ssize_t n = recv(fd, p, sizeof(p), MSG_TRUNC);
+            if (n < 0) return;
+            if ((size_t)n > sizeof(p)) continue;
+            uint64_t f[2];
+            size_t size = segment(epp, p, n);
+            if (size && p[0] == CAS && parse(p, size, f, 2) == size &&
+                f[0] == engine && f[1] == session) return;
+        }
+    }
+}
+
+/* Send the initial red run or the missing ranges. Only the last data
+ * segment carries a checkpoint. A timer expiry repeats just that segment. */
+static int exchange(int fd, int epp, uint64_t engine, const uint8_t *wire, size_t size,
+                    const BP_LtpOptions *o, BP_LtpGate gate, void *ctx, int cancel)
+{
+    uint8_t h[HEADER], reply[CONTROL];
+    Range ranges[CLAIMS] = {{0, size}}, cp = {0};
+    int count = 1;
+    uint64_t session = random_id(), checkpoint = random_id(), trigger = 0;
+    if (!session || !checkpoint) return -1;
+    for (unsigned cycle = 0; cycle <= o->max_retries; ++cycle)
+    {
+        size_t len = 0;
+        for (int j = 0; j < count; ++j)
+        {
+            for (size_t start = ranges[j].start; start < ranges[j].end;)
+            {
+                size_t end = start + o->segment_bytes;
+                if (end > ranges[j].end) end = ranges[j].end;
+                int last = j == count-1 && end == ranges[j].end;
+                uint64_t fields[] = {engine, session, 1, start, end-start, checkpoint, trigger};
+                len = encode(h, last ? (trigger ? REPAIR : RED) : DATA, fields, last ? 7 : 5);
+                if (available(gate, ctx, o, NULL)) goto stop;
+                if (transmit(fd, epp, NULL, h, len, wire+start, end-start)) return -1;
+                cp = (Range){start, end};
+                start = end;
+            }
+        }
+        int next = -1;
+        for (unsigned attempt = 0; attempt <= o->max_retries && next < 0; ++attempt)
+        {
+            if (attempt)
+            {
+                if (available(gate, ctx, o, NULL)) goto stop;
+                if (transmit(fd, epp, NULL, h, len, wire+cp.start, cp.end-cp.start)) return -1;
+            }
+            uint64_t end = millis() + o->checkpoint_ms;
+            for (;;)
+            {
+                if (available(gate, ctx, o, &end)) goto stop;
+                uint64_t now = millis();
+                if (now >= end) break;
+                struct pollfd pfd = {.fd = fd, .events = POLLIN};
+                int wait = (int)(end-now);
+                int ready = poll(&pfd, 1, gate && wait > 25 ? 25 : wait);
+                if (!ready || (ready < 0 && errno == EINTR)) continue;
+                if (ready < 0) return -1;
+                ssize_t n = recv(fd, reply, sizeof(reply), MSG_TRUNC);
+                if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+                if (n < 0) return -1;
+                if ((size_t)n > sizeof(reply)) continue;
+                size_t size_in = segment(epp, reply, n);
+                if (!size_in) continue;
+                if (reply[0] == CR)
+                {
+                    uint64_t f[2];
+                    size_t k = parse(reply,size_in,f,2);
+                    if (k && k+1 == size_in && f[0] == engine && f[1] == session)
+                    {
+                        control(fd,epp,NULL,CAR,engine,session,0);
+                        return -1;
+                    }
+                    continue;
+                }
+                uint64_t serial;
+                int result = missing(reply,size_in,engine,session,checkpoint,size,cp,ranges,&serial);
+                if (result < 0 || serial == trigger) continue;
+                uint64_t ack[] = {engine,session,serial};
+                size_t k = encode(h, ACK, ack, 3);
+                if (transmit(fd,epp,NULL,h,k,NULL,0)) return -1;
+                if (!result) return 0;
+                trigger = serial;
+                next = result;
+                ++checkpoint;
+                break;
+            }
+        }
+        if (next < 0) break;
+        count = next;
+    }
+    if (cancel) cancel_sender(fd, epp, engine, session, 2, o, gate, ctx);
+    return -1;
+stop:
+    if (cancel) control(fd,epp,NULL,CS,engine,session,0);
     return -1;
 }
 
 /* Validate the channel before opening the per-session response socket. */
 static int send_block(int epp, const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
-               unsigned timeout_ms)
+               const BP_LtpOptions *options, BP_LtpGate gate, void *context, int cancel)
 {
+    BP_LtpOptions resolved;
+    if (BP_LtpResolve(options, &resolved) || (epp != 0 && epp != 1)) return -1;
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(port)};
-    if (!ip || !port || !engine || !wire || !size || size > BP_LTP_MAX || !timeout_ms ||
-        timeout_ms > 60000 || inet_pton(AF_INET, ip, &addr.sin_addr) != 1 || !addr.sin_addr.s_addr) return -1;
+    if (!ip || !port || !engine || !wire || !size || size > BP_LTP_MAX ||
+        inet_pton(AF_INET, ip, &addr.sin_addr) != 1 || !addr.sin_addr.s_addr) return -1;
     int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) return -1;
     int result = -1;
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0)
-        result = exchange(fd, epp, engine, wire, size, timeout_ms);
+        result = exchange(fd, epp, engine, wire, size, &resolved, gate, context, cancel);
     close(fd);
     return result;
+}
+
+int BP_LtpTransfer(int epp, const char *ip, uint16_t port, uint64_t engine,
+                   const void *wire, size_t size, const BP_LtpOptions *options,
+                   BP_LtpGate gate, void *context)
+{
+    return send_block(epp, ip, port, engine, wire, size, options, gate, context, 1);
+}
+
+/* Preserve the original one-datagram API for callers without a link policy. */
+static int legacy(int epp, const char *ip, uint16_t port, uint64_t engine,
+                  const void *wire, size_t size, unsigned timeout_ms)
+{
+    if (!timeout_ms || timeout_ms > 60000) return -1;
+    BP_LtpOptions o = BP_LTP_DEFAULTS;
+    o.segment_bytes = BP_LTP_MAX;
+    o.checkpoint_ms = timeout_ms;
+    return send_block(epp, ip, port, engine, wire, size, &o, NULL, NULL, 0);
 }
 
 int BP_LtpSend(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
                unsigned timeout_ms)
 {
-    return send_block(0, ip, port, engine, wire, size, timeout_ms);
+    return legacy(0, ip, port, engine, wire, size, timeout_ms);
 }
 
 #ifdef BPNODE_ENABLE_EPP
@@ -318,6 +644,6 @@ BP_LtpRx *BP_LtpOpenEpp(const char *bind_ip, uint16_t port, const char *peer_ip,
 int BP_LtpSendEpp(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
                   unsigned timeout_ms)
 {
-    return send_block(1, ip, port, engine, wire, size, timeout_ms);
+    return legacy(1, ip, port, engine, wire, size, timeout_ms);
 }
 #endif

@@ -54,7 +54,15 @@ def main():
                         help='restart node 5 once after its first durable chunk receipt')
     parser.add_argument('--audit-ivs-across-node1-restart', action='store_true',
                         help='audit source IV uniqueness before and after restarting node 1')
+    parser.add_argument('--ltp-delay-ms', type=int, default=0,
+                        help='delay the first duplex LTP link and drop one forward segment')
     args = parser.parse_args()
+    if args.ltp_delay_ms and (os.getenv('BPNODE_DEMO_LTP') != '1' or
+                              not 1 <= args.ltp_delay_ms <= 60000 or
+                              not 1024 <= args.port_base <= 65420 or
+                              args.audit_ivs_across_node1_restart or args.storage_fail_node or
+                              args.omit_bcb or args.tamper_ciphertext or args.wrong_key):
+        parser.error('delayed LTP requires an enabled segmented lab, valid ports and a delivery test')
     if args.bundles is not None and not 1 <= args.bundles <= 10000:
         parser.error('--bundles must be between 1 and 10000')
     if sum((args.drop_ccs_node is not None, args.storage_fail_node is not None, args.wrong_key, args.omit_bcb,
@@ -92,6 +100,10 @@ def main():
         key = bytearray(key_path.read_bytes())
         key[0] ^= 1
         key_path.write_bytes(key)
+    delay = None
+    if args.ltp_delay_ms:
+        from test_lunar_ltp import NativeDelay
+        delay = NativeDelay(args.port_base, args.ltp_delay_ms, os.getenv('BPNODE_DEMO_EPP') == '1')
     processes = []
     logs = []
     source_restarted = False
@@ -103,6 +115,8 @@ def main():
             logs.append(log)
             command = ['stdbuf', '-oL', '-eL', sys.executable, str(Path(__file__).with_name('five_node.py')),
                        'node', '--run-dir', str(runtime), '--node', str(number), '--port-base', str(args.port_base)]
+            if number == 1 and delay:
+                command[-1] = str(args.port_base + 100)
             env = dict(os.environ)
             if args.drop_ccs_node == number:
                 env['BPNODE_DEMO_DROP_CCS'] = '1'
@@ -253,6 +267,8 @@ def main():
                 )
             time.sleep(0.2)
         verify(runtime, 0)
+        if delay:
+            delay.verify()
         node5_log = (run / 'node5.log').read_text(errors='replace')
         if node5_log.count('DEMO complete:') != 1:
             raise RuntimeError('completion marker was not idempotent; inspect node5.log')
@@ -279,6 +295,8 @@ def main():
                 process.kill()
                 process.wait()
         for log in logs: log.close()
+        if delay:
+            delay.close()
 
 
 if __name__ == '__main__':

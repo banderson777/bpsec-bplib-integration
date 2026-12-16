@@ -99,6 +99,55 @@ class Ltp(unittest.TestCase):
             self.assertEqual(self.sock.recv(96), bytes.fromhex('09 8100') + session + b'\0\x07')
             self.assertEqual(sent.result(), 0)
 
+    def test_policy_and_shutdown(self):
+        """Check automatic margins, overrides, limits and stop during suspension."""
+        words = ct.c_uint32 * 8
+        lib.BP_LtpResolve.argtypes = [ct.c_void_p, ct.c_void_p]
+        policy = words(1300, 500, 0, 4000, 2, 1024, 2, 1)
+        out = words()
+        self.assertEqual(lib.BP_LtpResolve(policy, out), 0)
+        self.assertEqual(out[2:4], [3100, 4000])
+        for i, value in [(0, 2**32 - 1), (2, 86400001), (4, 33), (5, 63),
+                         (5, 17001), (6, 0), (6, 17), (7, 2)]:
+            bad = words(*policy)
+            bad[i] = value
+            self.assertNotEqual(lib.BP_LtpResolve(bad, out), 0)
+        gate = ct.CFUNCTYPE(ct.c_int, ct.c_void_p)
+        lib.BP_LtpTransfer.argtypes = [ct.c_int, *lib.BP_LtpSend.argtypes[:-1],
+                                      ct.c_void_p, gate, ct.c_void_p]
+        states = iter([0, 0, -1])
+        started = time.monotonic()
+        self.assertNotEqual(lib.BP_LtpTransfer(0, ip, self.port, 1, b'x', 1, policy,
+                                             gate(lambda _: next(states, -1)), None), 0)
+        self.assertLess(time.monotonic()-started, 1)
+
+    def test_session_limit_overlap_and_cancel(self):
+        """Reject inconsistent overlaps and free bounded incomplete sessions on CS."""
+        rx = lib.BP_LtpOpen(ip, 0, ip, 1)
+        self.assertTrue(rx)
+        self.addCleanup(lib.BP_LtpClose, rx)
+        lib.BP_LtpConfigure.argtypes = [ct.c_void_p, ct.c_void_p]
+        self.assertEqual(lib.BP_LtpConfigure(rx, (ct.c_uint32*8)(0, 500, 0, 0, 2, 64, 1, 1)), 0)
+        buf = ct.create_string_buffer(3)
+
+        def poll(*values):
+            """Inject one datagram and collect the admission result."""
+            self.sock.sendto(bytes(values), ('127.0.0.1', lib.BP_LtpPort(rx)))
+            return lib.BP_LtpPoll(rx, buf, len(buf))
+
+        self.assertEqual(poll(0, 1, 2, 0, 1, 0, 2, 1, 2), 0)
+        self.assertEqual(poll(0, 1, 2, 0, 1, 1, 2, 7, 9), 0)
+        self.assertEqual(poll(3, 1, 3, 0, 1, 0, 1, 1, 0, 8), 0)
+        self.assertEqual(poll(3, 1, 2, 0, 1, 2, 1, 1, 0, 3), 3)
+        self.assertEqual(buf.raw, bytes([1, 2, 3]))
+        lib.BP_LtpFinish(rx, 1)
+        self.sock.recv(96)
+        self.assertEqual(poll(0, 1, 3, 0, 1, 0, 1, 4), 0)
+        self.assertEqual(poll(12, 1, 3, 0, 0), 0)
+        self.assertEqual(self.sock.recv(96), bytes([13, 1, 3, 0]))
+        self.assertEqual(poll(3, 1, 4, 0, 1, 0, 1, 1, 0, 8), 1)
+        lib.BP_LtpFinish(rx, 1)
+
     def test_limits(self):
         """Check the mission maximum, oversize rejection and finite retries on a silent link."""
         for n in [0, 17001]:

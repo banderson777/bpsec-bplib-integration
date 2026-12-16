@@ -61,6 +61,7 @@ databases are outside this inventory.
 | `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |
 | `integration/bplib_ltp_cla.c` | Bounded all-red UDP exchange, checkpoint replay and report matching |
 | `integration/ltp_test_peer.c` | Loopback C peer for the native Rust Software Bus test |
+| `demo/test_lunar_ltp.py` | [Delayed LTP](ltp-lunar.md) mixed transport supervisor and native duplex data/custody impairment link |
 | `integration/test_ltp.py` | Independent wire, admission, refusal, retry and size checks |
 | `integration/bplib_tcp_cla.h` | Protocol configuration, context lifetime, public transport API |
 | `integration/bplib_tcp_cla.c` | Socket setup, handshake, STCP framing, TCPCLv4 dispatcher, transfer ACKs and peer session termination |

@@ -1,5 +1,7 @@
 # NASA BPSec (BSL) + BPLib integration
 
+[Lunar LTP timers, segmentation and outage tests](docs/ltp-lunar.md)
+
 [EPP for BP or LTP](docs/epp.md) and [LTP/UDP](docs/ltp.md) are disabled by default.
 See the [protected C and Rust EPP test guide](docs/epp-interop.md) for mixed five-node deployments.
 See [LunaNet v5 service coverage and remaining tests](docs/lunanet-v5.md).

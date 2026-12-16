@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Linux BP LTP/UDP convergence layer. One all-red block per datagram.
+ * Linux BP LTP/UDP convergence layer. One all-red block per BP transfer.
  * A receiver has exactly one owner. Serialize poll, finish and close.
  */
 #ifndef BPLIB_LTP_CLA_H
@@ -9,6 +9,29 @@
 
 #define BP_LTP_MAX 17000u
 typedef struct BP_LtpRx BP_LtpRx;
+
+/** All durations use milliseconds. Zero checkpoint/report settings derive
+ * independent timers from 2 * one_way_ms + margin_ms. Segment capacity
+ * excludes transport headers. Sessions bounds concurrent receive blocks. */
+typedef struct
+{
+    uint32_t one_way_ms, margin_ms, checkpoint_ms, report_ms;
+    uint32_t max_retries, segment_bytes, sessions, suspend;
+} BP_LtpOptions;
+#define BP_LTP_DEFAULTS {0, 1000, 0, 0, 2, 1024, 2, 1}
+
+/** Resolve derived intervals and validate limits. Input and output may alias. */
+int BP_LtpResolve(const BP_LtpOptions *input, BP_LtpOptions *out);
+/** Configure a newly opened induct before its first poll. */
+int BP_LtpConfigure(BP_LtpRx *rx, const BP_LtpOptions *options);
+/** Report temporary link availability, retaining incomplete sessions. */
+void BP_LtpAvailable(BP_LtpRx *rx, int available);
+/** Called without a CLA lock. Positive = open, zero = suspended, negative = stop. */
+typedef int (*BP_LtpGate)(void *context);
+/** One reliable all-red block. Set epp to 1 for EPI 1. A NULL gate is always open. */
+int BP_LtpTransfer(int epp, const char *ip, uint16_t port, uint64_t engine,
+                   const void *wire, size_t size, const BP_LtpOptions *options,
+                   BP_LtpGate gate, void *context);
 
 /** Bind an IPv4 induct for one sending engine and source IP. Returns NULL on error. */
 BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, uint64_t peer);
