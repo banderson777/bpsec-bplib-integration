@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 486" width="1040" height="486" role="img" aria-labelledby="title desc">
+<title id="title">Continuous five-node forwarding on Ubuntu WSL</title>
+<desc id="desc">Median throughput, tail latency and CPU seconds per GiB for C, Rust CPU and Rust GPU. Numeric values follow in the report.</desc>
+<rect width="1040" height="486" fill="#f7f9fc"/>
+<g font-family="DejaVu Sans, sans-serif" font-size="15" fill="#172339">
+<text x="24" y="37" font-weight="bold" font-size="22">Continuous five-node forwarding</text>
+<text x="1016" text-anchor="end" y="36" fill="#516079">128 MiB per transfer / median of six runs</text>
+<text x="216" y="78" font-weight="bold">Throughput (MiB/s)</text>
+<rect x="16" y="95" width="1008" height="116" rx="8" fill="#ffffff"/><text x="29" y="159" font-weight="bold">64 KiB</text>
+<text x="116" y="125" fill="#5b697e">C</text>
+<rect x="216" y="112" width="38.10" height="16" rx="2" fill="#5b697e"/><text x="261.10" y="125">81.4</text>
+<text x="116" y="158" fill="#b45309">Rust CPU</text>
+<rect x="216" y="145" width="127.52" height="16" rx="2" fill="#b45309"/><text x="350.52" y="158">272.3</text>
+<text x="116" y="191" fill="#06766c">Rust GPU</text>
+<rect x="216" y="178" width="185.19" height="16" rx="2" fill="#06766c"/><text x="408.19" y="191">395.4</text>
+<rect x="16" y="220" width="1008" height="116" rx="8" fill="#ffffff"/><text x="29" y="284" font-weight="bold">1 MiB</text>
+<text x="116" y="250" fill="#5b697e">C</text>
+<rect x="216" y="237" width="55.85" height="16" rx="2" fill="#5b697e"/><text x="278.85" y="250">119.3</text>
+<text x="116" y="283" fill="#b45309">Rust CPU</text>
+<rect x="216" y="270" width="171.48" height="16" rx="2" fill="#b45309"/><text x="394.48" y="283">366.2</text>
+<text x="116" y="316" fill="#06766c">Rust GPU</text>
+<rect x="216" y="303" width="186.78" height="16" rx="2" fill="#06766c"/><text x="409.78" y="316">398.9</text>
+<rect x="16" y="345" width="1008" height="116" rx="8" fill="#ffffff"/><text x="29" y="409" font-weight="bold">4 MiB</text>
+<text x="116" y="375" fill="#5b697e">C</text>
+<rect x="216" y="362" width="51.27" height="16" rx="2" fill="#5b697e"/><text x="274.27" y="375">109.5</text>
+<text x="116" y="408" fill="#b45309">Rust CPU</text>
+<rect x="216" y="395" width="154.07" height="16" rx="2" fill="#b45309"/><text x="377.07" y="408">329.0</text>
+<text x="116" y="441" fill="#06766c">Rust GPU</text>
+<rect x="216" y="428" width="157.61" height="16" rx="2" fill="#06766c"/><text x="380.61" y="441">336.6</text>
+<text x="491" y="78" font-weight="bold">p95 latency (ms)</text>
+<rect x="491" y="112" width="60.90" height="16" rx="2" fill="#5b697e"/><text x="558.90" y="125">63.4</text>
+<rect x="491" y="145" width="18.95" height="16" rx="2" fill="#b45309"/><text x="516.95" y="158">19.7</text>
+<rect x="491" y="178" width="18.57" height="16" rx="2" fill="#06766c"/><text x="516.57" y="191">19.3</text>
+<rect x="491" y="237" width="85.62" height="16" rx="2" fill="#5b697e"/><text x="583.62" y="250">89.2</text>
+<rect x="491" y="270" width="25.40" height="16" rx="2" fill="#b45309"/><text x="523.40" y="283">26.5</text>
+<rect x="491" y="303" width="30.65" height="16" rx="2" fill="#06766c"/><text x="528.65" y="316">31.9</text>
+<rect x="491" y="362" width="182.97" height="16" rx="2" fill="#5b697e"/><text x="680.97" y="375">190.6</text>
+<rect x="491" y="395" width="54.20" height="16" rx="2" fill="#b45309"/><text x="552.20" y="408">56.5</text>
+<rect x="491" y="428" width="52.54" height="16" rx="2" fill="#06766c"/><text x="550.54" y="441">54.7</text>
+<text x="766" y="78" font-weight="bold">CPU seconds / GiB</text>
+<rect x="766" y="112" width="185.85" height="16" rx="2" fill="#5b697e"/><text x="958.85" y="125">40.7</text>
+<rect x="766" y="145" width="56.21" height="16" rx="2" fill="#b45309"/><text x="829.21" y="158">12.3</text>
+<rect x="766" y="178" width="47.07" height="16" rx="2" fill="#06766c"/><text x="820.07" y="191">10.3</text>
+<rect x="766" y="237" width="183.92" height="16" rx="2" fill="#5b697e"/><text x="956.92" y="250">40.2</text>
+<rect x="766" y="270" width="55.68" height="16" rx="2" fill="#b45309"/><text x="828.68" y="283">12.2</text>
+<rect x="766" y="303" width="47.14" height="16" rx="2" fill="#06766c"/><text x="820.14" y="316">10.3</text>
+<rect x="766" y="362" width="186.39" height="16" rx="2" fill="#5b697e"/><text x="959.39" y="375">40.8</text>
+<rect x="766" y="395" width="60.74" height="16" rx="2" fill="#b45309"/><text x="833.74" y="408">13.3</text>
+<rect x="766" y="428" width="52.15" height="16" rx="2" fill="#06766c"/><text x="825.15" y="441">11.4</text>
+</g></svg>
