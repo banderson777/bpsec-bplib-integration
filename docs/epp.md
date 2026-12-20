@@ -39,9 +39,10 @@ The C wire functions are `BP_EppHeader` and `BP_EppOffset` in
 `integration/bplib_epp_cla.h`. The Rust equivalents are `epp::header`,
 `epp::encapsulate` and `epp::decapsulate` in `src/epp.rs`.
 A flight interface must submit and receive whole packets on the managed
-channel, including reconstruction across frames. The Linux implementation
-models this boundary with one packet per IPv4 UDP datagram. It implements
-neither AOS/USLP framing nor a raw BP UDP convergence layer. A connected
+channel, including reconstruction across frames. The default Linux channel
+models this boundary with one packet per IPv4 UDP datagram. The separate
+[optional AOS adapters](aos-packet-service.md) frame and reassemble each
+packet on a mixed hop. USLP and raw UDPCL are separate services. A connected
 socket filters direct EPP traffic by address and port. Addresses and LTP
 engine IDs provide no cryptographic authentication. Use isolated lab links.
 
