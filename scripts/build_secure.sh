@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Build a temporary Linux cFS benchmark without modifying the source submodules.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+: "${OUT:?set OUT to a fresh absolute directory}"
+: "${RUST_REPO:?set RUST_REPO to the Rust checkout}"
+: "${QCBOR:?set QCBOR to the QCBOR installation prefix}"
+: "${MLIB:?set MLIB to the directory containing m-core.h}"
+[[ $OUT = /* && $RUST_REPO = /* && $QCBOR = /* && $MLIB = /* ]]
+S="$OUT/src"
+mkdir "$S"
+tar --exclude=.git --exclude=__pycache__ --exclude=BSL/build --exclude=BSL/testroot \
+    -cf - BSL bpnode bplib cfs-bundle cfs-buildconfig demo integration scripts | tar -xf - -C "$S"
+export CARGO_TARGET_DIR="$OUT/target" CMAKE_PREFIX_PATH="$QCBOR"
+export LD_LIBRARY_PATH="$S/BSL/build/default/src:$QCBOR/lib:/usr/lib/wsl/lib"
+export CPATH="${JANSSON_HEADER:-/usr/include}:$MLIB"
+jansson=()
+if [[ -n ${JANSSON_HEADER:-} ]]; then
+    jansson=(-DJANSSON_HEADER="$JANSSON_HEADER" -DJANSSON_LIB="${JANSSON_LIB:?set JANSSON_LIB}")
+fi
+(
+cd "$S"
+sed -i 's/entry->RetransmitTimeout = 30000;/entry->RetransmitTimeout = 1000; printf("WSL retransmit_ms=%u\\n", (unsigned)entry->RetransmitTimeout);/; /if (!published && !result) printf("DEMO segment=%u persisted/d' bpnode/fsw/src/bpnode_demo.c
+sed -i 's/severity > LOG_DEBUG/severity > LOG_ERR/' BSL/src/bsl/dynamic/HostInterface.c
+grep -q 'entry->RetransmitTimeout = 1000;' bpnode/fsw/src/bpnode_demo.c
+grep -q 'severity > LOG_ERR' BSL/src/bsl/dynamic/HostInterface.c
+mkdir -p BSL/testroot/usr/include
+ln -s "$MLIB" BSL/testroot/usr/include/m-lib
+cmake -S BSL -B BSL/build/default -DCMAKE_BUILD_TYPE=Release -DPROJECT_VERSION=0.0.0 \
+    -DCMAKE_PREFIX_PATH="$QCBOR" -DMLIB_INCLUDE_DIR="$MLIB" \
+    -Dqcbor_DIR="$QCBOR/lib/cmake/qcbor" "${jansson[@]}" \
+    -DBUILD_UNITTEST=OFF -DBUILD_MOCK_BPA=ON -DBUILD_DOCS_API=OFF \
+    -DBUILD_DOCS_MAN=OFF -DBSL_LOG_PLAINTEXT_ENABLE=OFF
+cmake --build BSL/build/default -j8
+GIT_DIR=/dev/null python3 demo/five_node.py build --build-dir "$OUT/native"
+)
+mkdir "$OUT/apps"
+cc -std=gnu99 -O3 -Wall -Wextra -Iintegration \
+    -Ibplib/{inc,cla/inc,ci/{eid,qm,mem,crc,time,rbt,em}/inc,bpa/ct/inc,aa/arp/inc} \
+    -IBSL/src -I"$S/BSL/build/default/src" -isystem "$QCBOR/include" -isystem "$MLIB" \
+    -isystem "${JANSSON_HEADER:-/usr/include}" scripts/x25_node.c integration/bplib_tcp_cla.c \
+    -L"$S/BSL/build/default/src" -L"$QCBOR/lib" -lbsl_mock_bpa -lbsl_front -lbsl_dynamic \
+    -lqcbor -pthread -ldl -lm -o "$OUT/apps/c"
+cd "$RUST_REPO"
+for arm in cpu gpu; do
+    mkdir "$OUT/$arm"
+    features=software,stcp
+    if [[ $arm = gpu ]]; then features=software,stcp,gpu; fi
+    cargo build --locked --release --no-default-features --features "$features" \
+        --example full_endpoint --bin custody_node --example x25_node
+    cp "$CARGO_TARGET_DIR/release/examples/full_endpoint" "$CARGO_TARGET_DIR/release/custody_node" "$OUT/$arm/"
+    cp "$CARGO_TARGET_DIR/release/examples/x25_node" "$OUT/apps/$arm"
+done

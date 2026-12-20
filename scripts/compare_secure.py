@@ -1,0 +1,259 @@
+"""Run the Ubuntu WSL encrypted five-node custody benchmark, one trial per process."""
+import argparse
+import csv
+import hashlib
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import closing
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "demo"))
+import test_custody_edges as edges
+from five_node import prepare, verify
+
+
+def require(condition, message):
+    """Reject invalid measurements even with optimized Python."""
+    if not condition:
+        raise RuntimeError(message)
+
+
+def cpu_seconds(proc):
+    """Return Linux process user plus system time across all its threads."""
+    fields = Path(f"/proc/{proc.pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
+def evidence(root, arm, count):
+    """Check private runtime evidence and return only non-secret counters."""
+    run = root / "native"
+    if arm == "c":
+        events = {}
+        for n in range(1, 6):
+            log = (run / f"node{n}.log").read_text(errors="replace")
+            expected = "loaded" if n in (1, 5) else "absent"
+            require(f"configured; payload key={expected}" in log, "C endpoint key configuration")
+            require("WSL retransmit_ms=1000" in log, "unverified C timer")
+            events[f"missing_seq{n}"] = sum("BSC processing encountered an error" in line
+                                            and "Status = -17" in line for line in log.splitlines())
+        return dict(archived_frames="", **events)
+    sink = run / "runtime/node5"
+    session = (sink / "session").read_bytes()
+    require(len(session) == 16, "bad session ID")
+    with closing(sqlite3.connect((sink / "store.db").as_uri() + "?mode=ro", uri=True)) as db:
+        frames = 0
+        for (frame,) in db.execute("SELECT frame FROM records WHERE frame IS NOT NULL"):
+            require(frame[:8] == session[:8], "archive session mismatch")
+            require(b"BPD1" + session not in frame and b"BPE1" + session not in frame,
+                    "plaintext record header visible in stored frame")
+            frames += 1
+    require(frames == count + 1, "archive size")
+    return dict(archived_frames=frames, **{f"missing_seq{n}": "" for n in range(1, 6)})
+
+
+def trial(args, root, data):
+    """Measure release through verified EOF, retaining stopped relay CPU time."""
+    rust = args.arm != "c"
+    count = len(data) // 4096
+    port = args.port
+    gap = args.mode == "gap"
+    clock = time.monotonic
+
+    def fixture(directory, build, segments, chunk):
+        """Use the normal encrypted mission's single-part 4096-byte segments."""
+        for i in range(count):
+            (segments / f"segment-{i:06}.ts").write_bytes(data[i*4096:(i+1)*4096])
+        prepare(directory, build, segments, chunk)
+
+    edges.prepare = fixture
+    lab = edges.Lab(root / "native", args.build / "native", port, 180)
+    lab.output.mkdir(exist_ok=True)
+    expected = [p.read_bytes() for p in sorted(lab.inputs.glob("*.adu"))]
+    require(len(expected) == count + 1, "wrong input count")
+    totals = [0.] * 6
+    bases = {}
+    started = False
+
+    def wait(test, seconds=180):
+        """Watch all running processes while polling an observable milestone."""
+        until = clock() + seconds
+        while True:
+            for n, proc in lab.nodes.items():
+                require(proc.poll() is None, f"node {n} exited {proc.returncode}")
+            if test():
+                return clock()
+            if clock() >= until:
+                raise TimeoutError(f"milestone timeout at {test.__code__.co_firstlineno}")
+            time.sleep(0.005)
+
+    def folder(n):
+        """Return the runtime reused across process restarts."""
+        return lab.runtime / f"node{n}"
+
+    def database(n):
+        """Open the node store read-only without creating missing databases."""
+        path = folder(n) / ("store.db" if rust else "bplib-storage.db")
+        return closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True))
+
+    def held(n):
+        """Return durable pending identities, including the Rust sink archive if queried."""
+        if not rust:
+            return lab.held(n)
+        with database(n) as db:
+            return {x[0] for x in db.execute("select id from records where frame is not null")}
+
+    def drained():
+        """The Rust destination archives records and never forwards them."""
+        return all(not held(n) for n in range(1, 5 if rust else 6))
+
+    def start(n):
+        """Launch a single node with the same directory and key scope after restart."""
+        log = lab.run / f"node{n}.log"
+        if rust:
+            def addr(i):
+                """Address a single loopback contact."""
+                return f"127.0.0.1:{port+i}"
+            base = args.build / args.arm
+            if n in (1, 5):
+                cmd = [base / "full_endpoint", "source" if n == 1 else "sink",
+                       addr(2 if n == 1 else 5), str(count+1)]
+            else:
+                cmd = [base / "custody_node", "run", "store.db", addr(n), addr(n+1)]
+            with log.open("ab") as stream:
+                lab.nodes[n] = subprocess.Popen(cmd, cwd=folder(n), stdout=stream, stderr=subprocess.STDOUT)
+            marker = folder(n) / ("ready" if n in (1, 5) else "store.db")
+            wait(marker.exists, 15)
+            time.sleep(.06)
+        else:
+            lab.start(n)
+            offset = lab.nodes[n].log_offset
+            wait(lambda: b"WSL retransmit_ms=1000" in log.read_bytes()[offset:], 15)
+        if started:
+            bases[n] = 0.
+
+    def stop(n):
+        """Include all generations of a node in CPU cost through EOF."""
+        if started:
+            totals[n] += cpu_seconds(lab.nodes[n]) - bases[n]
+        lab.stop(n)
+
+    def received(i):
+        """Detect atomic segment publication by the authenticated receiver."""
+        return (lab.output / f"ground-{i:06}.ts").is_file()
+
+    try:
+        if gap:
+            (lab.inputs / "stream").touch()
+            for path in sorted(lab.inputs.glob("*.adu"))[1:]:
+                path.rename(path.with_suffix(".hold"))
+        for n in range(5, 0, -1):
+            start(n)
+        if not rust:
+            wait(lambda: all(any(f"contact={k} started" in (lab.run / f"node{n}.log").read_text(
+                errors="replace") for k in (0, 1)) for n in range(1, 6)), 30)
+        time.sleep(1)
+        bases = {n: cpu_seconds(proc) for n, proc in lab.nodes.items()}
+        started = True
+        begin = clock()
+        lab.gate.touch()
+        first = wait(lambda: received(0))
+        offline = survived = 0
+        restore = None
+        if gap:
+            stop(4)
+            down = clock()
+            for path in sorted(lab.inputs.glob("*.hold")):
+                path.rename(path.with_suffix(".adu"))
+            (lab.inputs / "eof").touch()
+            wait(lambda: len(held(3)) >= 4, 30)
+            stop(3)
+            ids = held(3)
+            require(ids and not received(1), "missing offline custody")
+            start(3)
+            require(ids <= held(3), "durable IDs lost at relay restart")
+            survived = len(ids)
+            time.sleep(max(0, down + 10 - clock()))
+            require(not received(1), "traffic crossed stopped relay")
+            restore = clock()
+            offline = restore - down
+            start(4)
+        end = wait((lab.output / "complete").exists)
+        for n, proc in lab.nodes.items():
+            totals[n] += cpu_seconds(proc) - bases[n]
+        started = False
+        quiet = None
+        deadline = clock() + 90
+        while clock() < deadline:
+            require(all(p.poll() is None for p in lab.nodes.values()), "node exited during drain")
+            if not drained():
+                quiet = None
+            elif quiet is None:
+                quiet = clock()
+            elif clock() - quiet >= 6:
+                break
+            time.sleep(.1)
+        else:
+            raise TimeoutError("custody did not stay empty for six seconds")
+        verify(lab.runtime, 0)
+        require(len(list(lab.output.glob("ground-*.ts"))) == count, "wrong output count")
+        require([p.read_bytes() for p in sorted(lab.receipts.glob("*.adu"))] == expected[:-1],
+                "authenticated receipts differ")
+        if rust:
+            require(len(held(5)) == count + 1, "sink archive count")
+            require((lab.output / "complete").read_bytes() == expected[-1], "invalid EOF")
+        for n in list(lab.nodes):
+            stop(n)
+        require(drained(), "custody returned after shutdown")
+        for n in range(1, 6):
+            with database(n) as db:
+                require(db.execute("pragma quick_check").fetchall() == [("ok",)], "SQLite check")
+            if 1 < n < 5:
+                require(not (folder(n) / "video.key").exists(), "key on relay")
+        elapsed = end - begin
+        row = dict(trial=args.trial, arm=args.arm, mode=args.mode, segments=count,
+                   sha256=hashlib.sha256(data).hexdigest(), seconds=elapsed,
+                   kib_s=4*count/elapsed, first_ms=1000*(first-begin), drain_s=quiet-begin,
+                   offline_s=offline, survived=survived, recovery_s=end-restore if gap else "",
+                   cpu_pct=100*sum(totals)/elapsed, cpu_s_mib=sum(totals)*256/count,
+                   **{f"cpu{n}_s": totals[n] for n in range(1, 6)})
+        row.update(evidence(root, args.arm, count))
+        return {k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()}
+    finally:
+        for n in list(lab.nodes):
+            lab.stop(n)
+
+
+def main():
+    """Keep the test data and key-bearing run tree outside the published CSV."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("arm", choices=("c", "cpu", "gpu"))
+    parser.add_argument("mode", choices=("live", "gap"))
+    parser.add_argument("csv", type=Path)
+    parser.add_argument("--segments", type=int, default=1024)
+    parser.add_argument("--trial", type=int, default=1)
+    parser.add_argument("--port", type=int, default=28500)
+    args = parser.parse_args()
+    args.build = args.build.resolve()
+    require(8 <= args.segments <= 100000 and 1024 <= args.port <= 65530, "invalid trial limits")
+    require(__debug__, "enable Python assertions")
+    require(not any(k.startswith("BPNODE_") for k in os.environ), "use a clean benchmark shell")
+    os.umask(0o077)
+    data = b"".join(hashlib.shake_256(str(i).encode()).digest(4096) for i in range(args.segments))
+    root = Path(tempfile.mkdtemp(prefix="run-", dir=args.build))
+    print(root, flush=True)
+    row = trial(args, root, data)
+    with args.csv.open("a", newline="") as output:
+        writer = csv.DictWriter(output, fieldnames=row, lineterminator="\n")
+        if output.tell() == 0:
+            writer.writeheader()
+        writer.writerow(row)
+    print(row, flush=True)
+
+
+if __name__ == "__main__":
+    main()

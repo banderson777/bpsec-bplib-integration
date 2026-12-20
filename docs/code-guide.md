@@ -458,6 +458,11 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/x25_node.c` encodes and validates BPv7 with BSL over the BPLib STCP adapter.
 - `scripts/compare_x25.py` controls five processes and measures complete transfers.
 - `scripts/report_x25.py` verifies the balanced matrix and prints median performance tables.
+- `scripts/build_secure.sh` prepares a disposable [encrypted WSL mission](wsl-secure.md) and three builds.
+- `scripts/run_secure.sh` schedules the standard and nested comparisons.
+- `scripts/compare_secure.py` controls five live processes and verifies custody across a relay restart.
+- `scripts/secure_x25.py` carries checksummed application bundles through the encrypted mission.
+- `scripts/report_secure.py` validates and summarizes the encrypted trial CSVs.
 - `scripts/compare_pq.py` runs a confined five-node signed transfer with fresh keys.
 - `scripts/check_pq_interop.py` checks C and Rust package agreement and 22 rejection cases.
 - `scripts/pqcheck.c` provides the C sender and receiver for the standalone package test.
