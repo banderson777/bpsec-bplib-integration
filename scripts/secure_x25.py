@@ -84,6 +84,8 @@ def main():
     parser.add_argument("csv", type=Path)
     parser.add_argument("--trial", type=int, default=1)
     parser.add_argument("--port", type=int, default=29500)
+    parser.add_argument("--scalar-control", action="store_true",
+                        help="retain the same STCP window but run one CUDA launch per target")
     args = parser.parse_args()
     require(__debug__ and 1024 <= args.port <= 65530, "enable assertions and choose a valid port")
     require(not any(k.startswith("BPNODE_") for k in os.environ), "use a clean benchmark shell")

@@ -460,6 +460,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/report_x25.py` verifies the balanced matrix and prints median performance tables.
 - `scripts/build_secure.sh` prepares a disposable [encrypted WSL mission](wsl-secure.md) and three builds.
 - `scripts/run_secure.sh` schedules the standard and nested comparisons.
+- `scripts/run_gcm_control.sh` measures one launch per target with the same [final-hop window as the batched GPU trials](wsl-gpu-gcm-batch.md).
 - `scripts/compare_secure.py` controls five live processes and verifies custody across a relay restart.
 - `scripts/secure_x25.py` carries checksummed application bundles through the encrypted mission.
 - `scripts/audit_custody_trace.py` correlates [late acceptances](wsl-custody-replay.md) with assignments, downstream signals and commits.

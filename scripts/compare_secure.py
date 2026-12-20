@@ -29,7 +29,7 @@ def cpu_seconds(proc):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def evidence(root, arm, count, cuda_gcm):
+def evidence(root, arm, count, cuda_gcm, batched, gap, window):
     """Check private runtime evidence and return only non-secret counters."""
     run = root / "native"
     if arm == "c":
@@ -41,15 +41,35 @@ def evidence(root, arm, count, cuda_gcm):
             require("WSL retransmit_ms=1000" in log, "unverified C timer")
             events[f"missing_seq{n}"] = sum("BSC processing encountered an error" in line
                                             and "Status = -17" in line for line in log.splitlines())
-        return dict(archived_frames="", gcm_tx=0, gcm_rx=0, **events)
-    counts = {}
+        return dict(archived_frames="", window=0, gcm_tx=0, launches_tx=0, gcm_rx=0,
+                    launches_rx=0, ack0_replays=0, **events)
+    counts = {"window": 16 if window else 1}
     for n, direction in ((1, "tx"), (5, "rx")):
         log = (run / f"node{n}.log").read_text(errors="replace")
         values = re.findall(rf"^CUDA_GCM {direction}=(\d+)$", log, re.MULTILINE)
         # Each authenticated record (including EOF) has two encrypted targets.
         expected = 2*(count+1) if cuda_gcm else 0
+        # The scheduled stop can sever the first ACK after publication.
+        # On replay the sink reauthenticates both targets. Require a matching
+        # lost-ACK log and still enforce unique archive size and exact output.
+        if n == 5:
+            replay = (gap and cuda_gcm and values == [str(expected+2)] and
+                      log.count("Custody ACK lost for sequence 0:") == 1)
+            expected += 2 * int(replay)
         require(values == ([str(expected)] if cuda_gcm else []), f"unexpected GCM {direction} evidence")
         counts[f"gcm_{direction}"] = int(values[0]) if values else 0
+        kernels = re.findall(rf"^CUDA_LAUNCHES {direction}=(\d+)$", log, re.MULTILINE)
+        require(len(kernels) == int(cuda_gcm), "missing or unexpected launch evidence")
+        launches = int(kernels[0]) if kernels else 0
+        if batched and cuda_gcm:
+            require((expected+31)//32 <= launches <= expected//2, "invalid CUDA batch count")
+            if direction == "tx":
+                groups = int(gap) + (count+16-int(gap))//16
+                require(launches == groups, "source did not group ready bundles")
+        else:
+            require(launches == expected, "unexpected CUDA batching")
+        counts[f"launches_{direction}"] = launches
+    counts["ack0_replays"] = int(replay)
     sink = run / "runtime/node5"
     session = (sink / "session").read_bytes()
     require(len(session) == 16, "bad session ID")
@@ -68,6 +88,9 @@ def trial(args, root, data):
     """Measure release through verified EOF, retaining stopped relay CPU time."""
     rust = args.arm != "c"
     cuda_gcm = args.arm == "gpu" and (args.build / "gpu/gcm.enabled").is_file()
+    window = rust and (args.build / "gpu/batch.enabled").is_file()
+    require(not args.scalar_control or (window and cuda_gcm), "control requires a batched GPU build")
+    batched = window and not args.scalar_control
     count = len(data) // 4096
     port = args.port
     gap = args.mode == "gap"
@@ -134,8 +157,12 @@ def trial(args, root, data):
             else:
                 cmd = [base / "custody_node", "run", "store.db", addr(n), addr(n+1)]
             env = os.environ.copy()
+            if window and n in (4, 5):
+                env["BPNODE_STCP_WINDOW"] = "16"
             if cuda_gcm and n in (1, 5):
                 env["BPNODE_CUDA_GCM"] = "1"
+                if batched:
+                    env["BPNODE_GCM_BATCH"] = "1"
             with log.open("ab") as stream:
                 lab.nodes[n] = subprocess.Popen(cmd, cwd=folder(n), env=env, stdout=stream,
                                                 stderr=subprocess.STDOUT)
@@ -234,7 +261,7 @@ def trial(args, root, data):
                    offline_s=offline, survived=survived, recovery_s=end-restore if gap else "",
                    cpu_pct=100*sum(totals)/elapsed, cpu_s_mib=sum(totals)*256/count,
                    **{f"cpu{n}_s": totals[n] for n in range(1, 6)})
-        row.update(evidence(root, args.arm, count, cuda_gcm))
+        row.update(evidence(root, args.arm, count, cuda_gcm, batched, gap, window))
         return {k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()}
     finally:
         for n in list(lab.nodes):
@@ -251,6 +278,8 @@ def main():
     parser.add_argument("--segments", type=int, default=1024)
     parser.add_argument("--trial", type=int, default=1)
     parser.add_argument("--port", type=int, default=28500)
+    parser.add_argument("--scalar-control", action="store_true",
+                        help="retain the same STCP window but run one CUDA launch per target")
     args = parser.parse_args()
     args.build = args.build.resolve()
     require(8 <= args.segments <= 100000 and 1024 <= args.port <= 65530, "invalid trial limits")
