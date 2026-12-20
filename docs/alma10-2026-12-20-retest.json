@@ -1,0 +1,1793 @@
+{
+  "date": "2026-12-20",
+  "purpose": "AlmaLinux post-fix regression. No blanket compliance determination.",
+  "sources": {
+    "base_c": "d28cf25ed2cb0cf4c8a419dcdfb71fbe82dc6282",
+    "base_rust": "dd339ffd2d8a2f1cace5c17ab1d02d4492697594",
+    "bpnode": "b77e5c93f94a9c4f558e35630ad9a784a2992069",
+    "bsl": "6dd7aea45b4b2d8662f0c4c00d1d882c88beacf3",
+    "ion": "bf306f1fb233561fc248c1d07565b10e7ecb3fb0",
+    "hdtn": "f92cec5cad507cb69a3a05188334ba29ffdbbf5e",
+    "rust": "0836066c4bdb0b47f7239517d94ad89e620a4a8f",
+    "tested_files_sha256": {
+      "c/BSL/src/bsl/mock_bpa/decode.c": "e5a7bb02e0f8c700ba0bf53c527bcaf6a79a49c90dd5e359bbfcc03ae0a622cc",
+      "c/BSL/src/bsl/mock_bpa/encode.c": "54e528e8f81450ddd5e53308917d6ddec789fb80947abdc30dc804b8afa1c624",
+      "c/BSL/test/test_MockBPA_Codecs.c": "05e8a4d324287ca39a62c448f767249ae6da067379161119760886308b0dcb3d",
+      "c/bpnode/unit-test/stubs/bpnode_transport_stubs.c": "df335fe801f435c29c4ab1e8dbcd866c42f01941af6e791d585fd185f9ab1298",
+      "c/bpnode/unit-test/bpnode_cla_in_tests.c": "48c8294c57f4b0a470975958a6cc9382bda87b001918b88c84a50bfa262cf892",
+      "c/bpnode/unit-test/bpnode_cla_out_tests.c": "2456719d7ff7fb9c7464ee336417c729f8320069af99c2181e12e052bb0c3d22",
+      "r/src/bpsec.rs": "62a86d6b52de72fac8b3561c5d554d6b095a686043e957b49bc5d92901f85fb9",
+      "r/src/relay_store.rs": "eea9cadf9b484cb341f0765ae89a41530c37740ae1299ecf0097e7ebaf580e55",
+      "r/examples/support/live_relay.rs": "ca14252127aeb9cc4e20780817a43fcd51b101aa078d5eb248c175359b0d7083",
+      "r/examples/check_bpsec_five_node.sh": "3ac24cd2a98d7ea31f2ddb49bd3c74242723d4fed53675a7fa15205d20355d11",
+      "r/examples/check_combined_delivery.py": "ffff544e9d793e12ade8d1f827fed7e2ab637cb4192084767838489d0d776f3e",
+      "r/examples/native_expiration_report.rs": "4d15cb33c8e9e257a831b64aeb06a204320c2ae1f52630e59b37ce627a0294bf"
+    }
+  },
+  "reproduction": {
+    "tracecase": "clockless retransmission conflict",
+    "tracenull": "C sink rejected report-to",
+    "bcfix": "before checking exact EID array length",
+    "unitcombo": "before enabled-transport assertions"
+  },
+  "initial_exit_codes": {
+    "trace": 0,
+    "tracecase": 1,
+    "tracenull": 2,
+    "bcfix": 8,
+    "unitcombo": 8,
+    "firstc": 0,
+    "stage": 0,
+    "bsldec": 0,
+    "cfinal": 0,
+    "sanfix": 0,
+    "unitbase": 0
+  },
+  "host": {
+    "release": "AlmaLinux release 10.3 (Mauve Lion)",
+    "kernel": "6.12.0-264.24.1.el10_3.x86_64",
+    "fips": 1,
+    "selinux": "Enforcing",
+    "gcc": "14.4.1",
+    "openssl": "OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "python": "Python 3.12.16"
+  },
+  "exit_codes": {
+    "2-3": 0,
+    "3-4": 0,
+    "4-5": 0,
+    "analysis": 0,
+    "baselast": 0,
+    "bsllast": 0,
+    "bus-direct": 0,
+    "bus-epp-disrupt": 0,
+    "bus-epp": 0,
+    "bus-udp-disrupt": 0,
+    "bus-udp": 0,
+    "cconfined": 0,
+    "cdefault": 0,
+    "cflight": 0,
+    "child_startup": 0,
+    "clast": 0,
+    "combined": 0,
+    "combined0": 0,
+    "combined1": 0,
+    "combined2": 0,
+    "combinedsource": 0,
+    "combolast": 0,
+    "constellation": 0,
+    "crestart": 0,
+    "crypto": 0,
+    "disconnect": 0,
+    "endpoint": 0,
+    "expiration-report": 0,
+    "expiration": 0,
+    "extended": 0,
+    "extensions": 0,
+    "featlast": 0,
+    "fixstage": 0,
+    "flight-age": 0,
+    "flight-expiration-inbound": 0,
+    "flight-expiration": 0,
+    "fourmission": 0,
+    "hdnew": 0,
+    "hdtn": 0,
+    "hdtnprep": 0,
+    "holdtest": 0,
+    "hop-limit-report": 0,
+    "ingress-expiration-report": 0,
+    "ion": 0,
+    "legacy": 0,
+    "legacy_source": 0,
+    "lunar": 0,
+    "matrix": 0,
+    "mixed20": 0,
+    "nullreport": 0,
+    "observe-custody": 0,
+    "orbit": 0,
+    "plain": 0,
+    "plain0": 0,
+    "plain1": 0,
+    "plain2": 0,
+    "plain3": 0,
+    "plain4": 0,
+    "pq": 0,
+    "profile": 0,
+    "reception-report": 0,
+    "reclaim-custody": 0,
+    "repeat1": 0,
+    "repeat2": 0,
+    "repeat3": 0,
+    "report_archive": 0,
+    "restart-rust-relay": 0,
+    "restart-sink": 0,
+    "restart-source": 0,
+    "rt": 0,
+    "rust-relay-storage-fail": 0,
+    "rust-relay": 0,
+    "rustflight": 0,
+    "rustfull": 0,
+    "sanlast": 0,
+    "sourceback": 0,
+    "sqlite": 0,
+    "srcagain": 0,
+    "srcbase": 0,
+    "stcp": 0,
+    "stcppair": 0,
+    "storage": 0,
+    "transit": 0,
+    "udpbuild": 0,
+    "video": 0,
+    "withhold-custody": 0
+  },
+  "ctest": {
+    "c": {
+      "epp_regression": "passed",
+      "ltp_regression": "passed",
+      "video_security_regression": "passed",
+      "deployment_health_regression": "passed",
+      "five_node_stream_regression": "passed",
+      "bpnode_demo_window": "passed",
+      "bpsec_bplib_smoke": "passed",
+      "bplib_tcp_cla_smoke": "passed",
+      "tcpclv4_chain_smoke": "passed",
+      "tcpclv4_stcp_chain_smoke": "passed",
+      "tcpclv4_stcp_hdtn_chain_smoke": "passed",
+      "tcp_cla_regression": "passed",
+      "tcp_queue_regression": "passed",
+      "memory_regression": "passed",
+      "bpnode_ingress_regression": "passed",
+      "video_sink_regression": "passed",
+      "custody_regression": "passed",
+      "custody_db_regression": "passed",
+      "custody_admission_regression": "passed",
+      "demo_delivery_regression": "passed",
+      "demo_scheduler_regression": "passed",
+      "cbor_bounds_regression": "passed",
+      "storage_init_regression": "passed",
+      "storage_commit_regression": "passed",
+      "sql_ownership_regression": "passed",
+      "custody_parallel_regression": "passed",
+      "storage_binding_regression": "passed",
+      "storage_parallel_regression": "passed",
+      "storage_error_active_release_regression": "passed",
+      "storage_error_discard_expired_regression": "passed",
+      "storage_error_discard_egressed_regression": "passed",
+      "storage_error_mark_egress_regression": "passed",
+      "storage_error_custody_update_regression": "passed",
+      "storage_error_load_regression": "passed",
+      "storage_error_custody_queue_regression": "passed",
+      "storage_error_lookup_regression": "passed",
+      "storage_error_ccs_ranges_regression": "passed",
+      "storage_error_refusal_retry_regression": "passed",
+      "storage_error_retry_timer_regression": "passed",
+      "bsl_boundary": "passed",
+      "epp_custody_regression": "passed",
+      "endpoint_security_regression": "passed",
+      "storage_recovery_regression": "passed",
+      "storage_durability_regression": "passed",
+      "storage_constructed_regression": "passed",
+      "storage_ccs_parse_regression": "passed",
+      "storage_ccs_sender_regression": "passed",
+      "crc_regression": "passed"
+    },
+    "bsl": {
+      "test_qcbor": "passed",
+      "test_TextUtil": "passed",
+      "test_MockBPA_EID": "passed",
+      "test_MockBPA_Codecs": "passed",
+      "test_mock_bpa_crc": "passed",
+      "test_mock_bpa_ctr": "passed",
+      "test_CryptoInterface": "passed",
+      "test_AbsSecBlock": "passed",
+      "test_BackendSecurityContext": "passed",
+      "test_BackendPolicyProvider": "passed",
+      "test_SamplePolicyProvider": "passed",
+      "test_PolicyParser": "passed",
+      "test_DefaultSecurityContext": "passed",
+      "test_CoseContext": "passed",
+      "test_PublicInterfaceImpl": "passed",
+      "test_DynamicMemCbs": "passed"
+    },
+    "san": {
+      "video_security_regression": "passed",
+      "deployment_health_regression": "passed",
+      "five_node_stream_regression": "passed",
+      "bpnode_demo_window": "passed",
+      "bpsec_bplib_smoke": "passed",
+      "bplib_tcp_cla_smoke": "passed",
+      "tcpclv4_chain_smoke": "passed",
+      "tcpclv4_stcp_chain_smoke": "passed",
+      "tcpclv4_stcp_hdtn_chain_smoke": "passed",
+      "tcp_cla_regression": "passed",
+      "tcp_queue_regression": "passed",
+      "memory_regression": "passed",
+      "bpnode_ingress_regression": "passed",
+      "video_sink_regression": "passed",
+      "custody_regression": "passed",
+      "custody_db_regression": "passed",
+      "custody_admission_regression": "passed",
+      "demo_delivery_regression": "passed",
+      "demo_scheduler_regression": "passed",
+      "cbor_bounds_regression": "passed",
+      "storage_init_regression": "passed",
+      "storage_commit_regression": "passed",
+      "sql_ownership_regression": "passed",
+      "custody_parallel_regression": "passed",
+      "storage_binding_regression": "passed",
+      "storage_parallel_regression": "passed",
+      "storage_error_active_release_regression": "passed",
+      "storage_error_discard_expired_regression": "passed",
+      "storage_error_discard_egressed_regression": "passed",
+      "storage_error_mark_egress_regression": "passed",
+      "storage_error_custody_update_regression": "passed",
+      "storage_error_load_regression": "passed",
+      "storage_error_custody_queue_regression": "passed",
+      "storage_error_lookup_regression": "passed",
+      "storage_error_ccs_ranges_regression": "passed",
+      "storage_error_refusal_retry_regression": "passed",
+      "storage_error_retry_timer_regression": "passed",
+      "bsl_boundary": "passed",
+      "storage_recovery_regression": "passed",
+      "storage_durability_regression": "passed",
+      "storage_constructed_regression": "passed",
+      "storage_ccs_parse_regression": "passed",
+      "storage_ccs_sender_regression": "passed",
+      "crc_regression": "passed"
+    },
+    "hdtn": {
+      "hdtn_ground_interop": "passed",
+      "hdtn_native_six_block_custody": "passed",
+      "hdtn_ccs_controls": "passed",
+      "hdtn_ccs_c": "passed",
+      "hdtn_ccs_c_appended": "passed",
+      "hdtn_standard_endpoints": "passed",
+      "hdtn_ccs_rust_upstream": "passed",
+      "hdtn_ccs_rust_upstream_appended": "passed",
+      "hdtn_ccs_rust_downstream": "passed",
+      "hdtn_ccs_rust_downstream_appended": "passed"
+    }
+  },
+  "asan_ubsan_python": {
+    "scripts": [
+      "integration/test_epp.py",
+      "integration/test_ltp.py",
+      "demo/test_epp_custody.py",
+      "demo/test_security.py"
+    ],
+    "tests_per_script": [
+      3,
+      5,
+      3,
+      18
+    ],
+    "leak_detection": false
+  },
+  "components": {
+    "bpnode_on_off_bplib": [
+      19,
+      19,
+      20
+    ],
+    "bsl_assertion_cases": 358
+  },
+  "rust": {
+    "tests": 256,
+    "doctests": 3,
+    "ignored": 5,
+    "nonempty_suites": [
+      {
+        "name": "unittests src/lib.rs",
+        "passed": 62,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "unittests src/bin/lunar_node.rs",
+        "passed": 1,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/bpsec_profile.rs",
+        "passed": 3,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/bpv7_receive_vectors.rs",
+        "passed": 5,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/build_features.rs",
+        "passed": 1,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/bundle.rs",
+        "passed": 7,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/connection.rs",
+        "passed": 4,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/crypto_boundary.rs",
+        "passed": 6,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/custody.rs",
+        "passed": 7,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/hdtn_native_custody.rs",
+        "passed": 0,
+        "ignored": 1,
+        "doc": false
+      },
+      {
+        "name": "tests/host_custody.rs",
+        "passed": 21,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/memory.rs",
+        "passed": 12,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/relay_store.rs",
+        "passed": 10,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/report_auth.rs",
+        "passed": 1,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/retention.rs",
+        "passed": 9,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/sqlite_upgrade.rs",
+        "passed": 0,
+        "ignored": 1,
+        "doc": false
+      },
+      {
+        "name": "tests/standards_profiles.rs",
+        "passed": 10,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/tcpcl.rs",
+        "passed": 9,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/tcpcl_tls.rs",
+        "passed": 1,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "unittests examples/cfs_bpnode_app.rs",
+        "passed": 76,
+        "ignored": 3,
+        "doc": false
+      },
+      {
+        "name": "unittests examples/cfs_stcp_app.rs",
+        "passed": 5,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "unittests examples/full_endpoint.rs",
+        "passed": 1,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "tests/providers.rs",
+        "passed": 5,
+        "ignored": 0,
+        "doc": false
+      },
+      {
+        "name": "bpsec_bplib_rust",
+        "passed": 1,
+        "ignored": 0,
+        "doc": true
+      },
+      {
+        "name": "bpsec_crypto",
+        "passed": 2,
+        "ignored": 0,
+        "doc": true
+      }
+    ],
+    "driver_jobs": {
+      "hdtn_through_native_custody": "hdtn",
+      "existing_custody_database": "sqlite",
+      "old_wal_tcpcl": "sqlite",
+      "run_node": "constellation",
+      "mixed_file_node": "matrix"
+    },
+    "features": [
+      "default",
+      "stcp,tcpcl",
+      "stcp",
+      "stcp,pause",
+      "tcpcl",
+      "tcpcl,pause",
+      "none",
+      "pause",
+      "ltp",
+      "stcp,tcpcl,pause,ltp",
+      "epp",
+      "epp,ltp",
+      "stcp,tcpcl,pause,ltp,epp"
+    ],
+    "crypto_checks": [
+      "Rust version",
+      "Software provider",
+      "Device interfaces",
+      "Opaque handle compile checks",
+      "Clippy",
+      "Application static library",
+      "Host task build",
+      "Missing or malformed files rejected before listening",
+      "BIB delivery and wrong-key rejection",
+      "Combined BIB/BCB delivery and wrong-key rejection",
+      "Host task exchange",
+      "Five nodes baseline",
+      "Five nodes wrong-key"
+    ],
+    "selected_tests": [
+      "bib::tests::authenticates_explicit_ipn_wire_form",
+      "bib::tests::full_scope_ippt_matches_rfc9173",
+      "bib::tests::verifies_rfc9173_simple_integrity_bundle",
+      "bpsec::boundary_tests::null_report_destination_survives_protected_forwarding_without_generating_reports",
+      "bpsec::boundary_tests::rejects_colliding_numbers_and_duplicate_singletons_before_forwarding",
+      "bpsec::rfc9173_tests::ciphertext_crc_profiles_are_explicit_and_incompatible",
+      "bpsec::tests::plain_forwarding_applies_unknown_block_flags",
+      "bundle::crc_tests::accepts_ipn_scheme_encoded_as_a_cbor_unsigned_integer",
+      "ltp::tests::link_report_cannot_release_a_custody_offer",
+      "ltp::tests::lunar_timer_limits",
+      "ltp::tests::overlap_bound_and_cancel",
+      "ltp::tests::replay_keeps_serial_and_does_not_readmit",
+      "ltp::tests::report_gap_bounds",
+      "ltp::tests::retry_after_refusal_at_maximum_size",
+      "ltp::tests::segment_vectors_and_bounds",
+      "ltp::tests::stopped_during_blackout",
+      "local_delivery_honors_unknown_block_action_and_validates_custody",
+      "normalizes_ipn_allocator_encodings",
+      "rejects_duplicate_singletons_at_reception_and_transit",
+      "null_endpoint_is_distinct_from_ipn_zero_and_only_allowed_for_reports",
+      "hdtn_null_report_to_preserves_ccs_authority",
+      "independent_rfc9173_scope_seven_vectors",
+      "mutual_tls_binds_node_id_and_rejects_downgrade_or_wrong_trust_anchor",
+      "tests::expiry_atomically_replaces_an_authorized_subject_with_a_report"
+    ],
+    "replay_test": "bpsec::tests::relay_custody_retry_preserves_original_assignment_when_age_advances"
+  },
+  "mixed_five_node": [
+    "direct-endpoints",
+    "direct-relay",
+    "direct-source",
+    "direct-sink",
+    "direct-sink-tag",
+    "direct-relay-tag",
+    "direct-relay-loss",
+    "direct-relay-both",
+    "direct-source-loss",
+    "epp-endpoints",
+    "epp-relay",
+    "epp-source",
+    "epp-sink",
+    "epp-sink-tag",
+    "epp-relay-tag",
+    "epp-relay-loss",
+    "epp-relay-both",
+    "epp-source-loss",
+    "epp-source-break",
+    "epp-source-restart",
+    "epp-sink-break",
+    "epp-sink-restart",
+    "udp-endpoints",
+    "udp-relay",
+    "udp-source",
+    "udp-sink",
+    "udp-sink-tag",
+    "udp-relay-tag",
+    "udp-relay-loss",
+    "udp-relay-both",
+    "udp-source-loss",
+    "udp-source-break",
+    "udp-source-restart",
+    "udp-sink-break",
+    "udp-sink-restart"
+  ],
+  "lunar_ltp": [
+    "C-Rust UDP holes RTT=40ms data 19 reports 2 admissions 1 sender_ms 103",
+    "C-Rust UDP checkpoint RTT=40ms data 18 reports 1 admissions 1 sender_ms 303",
+    "C-Rust UDP report RTT=40ms data 18 reports 3 admissions 1 sender_ms 303",
+    "C-Rust UDP blackout RTT=200ms data 34 reports 2 admissions 1 sender_ms 1747",
+    "C-Rust UDP exhaust RTT=40ms data 18 reports 3 admissions 1 sender_ms 823",
+    "C-Rust EPP holes RTT=40ms data 19 reports 2 admissions 1 sender_ms 103",
+    "C-Rust EPP checkpoint RTT=40ms data 18 reports 1 admissions 1 sender_ms 304",
+    "C-Rust EPP report RTT=40ms data 18 reports 3 admissions 1 sender_ms 303",
+    "C-Rust EPP blackout RTT=200ms data 34 reports 2 admissions 1 sender_ms 1747",
+    "C-Rust EPP exhaust RTT=40ms data 18 reports 3 admissions 1 sender_ms 823",
+    "C-Rust EPP clean RTT=2600ms data 17 reports 1 admissions 1 sender_ms 2620",
+    "C-Rust EPP clean RTT=3400ms data 17 reports 1 admissions 1 sender_ms 3422",
+    "C-Rust EPP holes RTT=2600ms data 19 reports 2 admissions 1 sender_ms 5223",
+    "C-Rust EPP blackout RTT=2600ms data 34 reports 2 admissions 1 sender_ms 12541",
+    "Rust-C UDP holes RTT=40ms data 19 reports 2 admissions 1 sender_ms 95",
+    "Rust-C UDP checkpoint RTT=40ms data 18 reports 1 admissions 1 sender_ms 304",
+    "Rust-C UDP report RTT=40ms data 18 reports 2 admissions 1 sender_ms 305",
+    "Rust-C UDP blackout RTT=200ms data 34 reports 2 admissions 1 sender_ms 1739",
+    "Rust-C UDP exhaust RTT=40ms data 18 reports 3 admissions 1 sender_ms 828",
+    "Rust-C EPP holes RTT=40ms data 19 reports 2 admissions 1 sender_ms 96",
+    "Rust-C EPP checkpoint RTT=40ms data 18 reports 1 admissions 1 sender_ms 303",
+    "Rust-C EPP report RTT=40ms data 18 reports 2 admissions 1 sender_ms 303",
+    "Rust-C EPP blackout RTT=200ms data 34 reports 2 admissions 1 sender_ms 1740",
+    "Rust-C EPP exhaust RTT=40ms data 18 reports 3 admissions 1 sender_ms 828",
+    "Rust-C EPP clean RTT=2600ms data 17 reports 1 admissions 1 sender_ms 2612",
+    "Rust-C EPP clean RTT=3400ms data 17 reports 1 admissions 1 sender_ms 3413",
+    "Rust-C EPP holes RTT=2600ms data 19 reports 2 admissions 1 sender_ms 5216",
+    "Rust-C EPP blackout RTT=2600ms data 34 reports 2 admissions 1 sender_ms 12533"
+  ],
+  "ion": {
+    "delivered": 69,
+    "incompatible": 0,
+    "ion_tamper_drops": 4,
+    "endpoint_tamper_drops": {
+      "C": 24,
+      "Rust": 24
+    },
+    "cases": [
+      {
+        "route": "echo",
+        "profile": "plain",
+        "size": 32,
+        "result": "pass"
+      },
+      {
+        "route": "echo",
+        "profile": "plain",
+        "size": 256,
+        "result": "pass"
+      },
+      {
+        "route": "echo",
+        "profile": "plain",
+        "size": 1024,
+        "result": "pass"
+      },
+      {
+        "route": "C-ION",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass"
+      },
+      {
+        "route": "C-direct-Rust",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-Rust",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-HDTN-Rust",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass"
+      },
+      {
+        "route": "C-direct-Rust",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-Rust",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-HDTN-Rust",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass"
+      },
+      {
+        "route": "C-direct-Rust",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-Rust",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-HDTN-Rust",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "Rust-ION",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass"
+      },
+      {
+        "route": "Rust-direct-C",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-C",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-HDTN-C",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass"
+      },
+      {
+        "route": "Rust-direct-C",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-C",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-HDTN-C",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass"
+      },
+      {
+        "route": "Rust-direct-C",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-C",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-HDTN-C",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "ION-C",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "ION-Rust",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "ION-HDTN-ION",
+        "profile": "bib",
+        "size": 32,
+        "result": "pass"
+      },
+      {
+        "route": "ION-C",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "ION-Rust",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "ION-HDTN-ION",
+        "profile": "bib",
+        "size": 256,
+        "result": "pass"
+      },
+      {
+        "route": "ION-C",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "ION-Rust",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "ION-HDTN-ION",
+        "profile": "bib",
+        "size": 1024,
+        "result": "pass"
+      },
+      {
+        "route": "C-ION",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass"
+      },
+      {
+        "route": "C-direct-Rust",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-Rust",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-HDTN-Rust",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass"
+      },
+      {
+        "route": "C-direct-Rust",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-Rust",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-HDTN-Rust",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass"
+      },
+      {
+        "route": "C-direct-Rust",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-Rust",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "C-ION-HDTN-Rust",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "Rust-ION",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass"
+      },
+      {
+        "route": "Rust-direct-C",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-C",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-HDTN-C",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass"
+      },
+      {
+        "route": "Rust-direct-C",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-C",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-HDTN-C",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass"
+      },
+      {
+        "route": "Rust-direct-C",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-C",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "Rust-ION-HDTN-C",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "ION-C",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "ION-Rust",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "ION-HDTN-ION",
+        "profile": "bcb",
+        "size": 32,
+        "result": "pass"
+      },
+      {
+        "route": "ION-C",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "ION-Rust",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "ION-HDTN-ION",
+        "profile": "bcb",
+        "size": 256,
+        "result": "pass"
+      },
+      {
+        "route": "ION-C",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "C"
+      },
+      {
+        "route": "ION-Rust",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass",
+        "tamper_rejected": "Rust"
+      },
+      {
+        "route": "ION-HDTN-ION",
+        "profile": "bcb",
+        "size": 1024,
+        "result": "pass"
+      }
+    ]
+  },
+  "mixed20": {
+    "nodes": 20,
+    "links": 19,
+    "delivered": 48,
+    "passes": [
+      {
+        "source": "C",
+        "destination": "Rust",
+        "profile": "bcb",
+        "ion_counts": {
+          "13": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          },
+          "15": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          },
+          "16": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          }
+        },
+        "hdtn_counts": {
+          "m_ingressBundleCount": 12,
+          "totalBundlesSentAndAcked": 12
+        },
+        "sizes": [
+          32,
+          256,
+          1024,
+          8192,
+          32,
+          256,
+          1024,
+          8192,
+          32,
+          256,
+          1024,
+          8192
+        ],
+        "delivered": 12,
+        "input_sha256": "bf2f7af3c0ee86199bbac0eb18f9edddc35fbea447be2f2bb0e9f840dbef39e2",
+        "nodes": [
+          {
+            "node": 10,
+            "implementation": "C",
+            "outduct": "v4"
+          },
+          {
+            "node": 11,
+            "implementation": "Rust",
+            "outduct": "tls"
+          },
+          {
+            "node": 12,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 13,
+            "implementation": "ION",
+            "outduct": "udp"
+          },
+          {
+            "node": 14,
+            "implementation": "HDTN",
+            "outduct": "tcp"
+          },
+          {
+            "node": 15,
+            "implementation": "ION",
+            "outduct": "udp"
+          },
+          {
+            "node": 16,
+            "implementation": "ION",
+            "outduct": "stcp"
+          },
+          {
+            "node": 17,
+            "implementation": "C",
+            "outduct": "epp"
+          },
+          {
+            "node": 18,
+            "implementation": "Rust",
+            "outduct": "epp"
+          },
+          {
+            "node": 19,
+            "implementation": "C",
+            "outduct": "ltp"
+          },
+          {
+            "node": 20,
+            "implementation": "Rust",
+            "outduct": "ltp"
+          },
+          {
+            "node": 21,
+            "implementation": "C",
+            "outduct": "ltpepp"
+          },
+          {
+            "node": 22,
+            "implementation": "Rust",
+            "outduct": "ltpepp"
+          },
+          {
+            "node": 23,
+            "implementation": "C",
+            "outduct": "stcp"
+          },
+          {
+            "node": 24,
+            "implementation": "Rust",
+            "outduct": "v4"
+          },
+          {
+            "node": 25,
+            "implementation": "C",
+            "outduct": "v4"
+          },
+          {
+            "node": 26,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 27,
+            "implementation": "C",
+            "outduct": "v4"
+          },
+          {
+            "node": 28,
+            "implementation": "C",
+            "outduct": "stcp"
+          },
+          {
+            "node": 50,
+            "implementation": "Rust",
+            "outduct": null
+          }
+        ]
+      },
+      {
+        "source": "Rust",
+        "destination": "C",
+        "profile": "bcb",
+        "ion_counts": {
+          "13": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          },
+          "15": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          },
+          "16": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          }
+        },
+        "hdtn_counts": {
+          "m_ingressBundleCount": 12,
+          "totalBundlesSentAndAcked": 12
+        },
+        "sizes": [
+          32,
+          256,
+          1024,
+          8192,
+          32,
+          256,
+          1024,
+          8192,
+          32,
+          256,
+          1024,
+          8192
+        ],
+        "delivered": 12,
+        "input_sha256": "0848d5f6860142f3c15e730bc3613bce33bc8d602b6dc5f08cd1e96554837991",
+        "nodes": [
+          {
+            "node": 10,
+            "implementation": "Rust",
+            "outduct": "v4"
+          },
+          {
+            "node": 11,
+            "implementation": "Rust",
+            "outduct": "tls"
+          },
+          {
+            "node": 12,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 13,
+            "implementation": "ION",
+            "outduct": "udp"
+          },
+          {
+            "node": 14,
+            "implementation": "HDTN",
+            "outduct": "tcp"
+          },
+          {
+            "node": 15,
+            "implementation": "ION",
+            "outduct": "udp"
+          },
+          {
+            "node": 16,
+            "implementation": "ION",
+            "outduct": "stcp"
+          },
+          {
+            "node": 17,
+            "implementation": "Rust",
+            "outduct": "epp"
+          },
+          {
+            "node": 18,
+            "implementation": "C",
+            "outduct": "epp"
+          },
+          {
+            "node": 19,
+            "implementation": "Rust",
+            "outduct": "ltp"
+          },
+          {
+            "node": 20,
+            "implementation": "C",
+            "outduct": "ltp"
+          },
+          {
+            "node": 21,
+            "implementation": "Rust",
+            "outduct": "ltpepp"
+          },
+          {
+            "node": 22,
+            "implementation": "C",
+            "outduct": "ltpepp"
+          },
+          {
+            "node": 23,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 24,
+            "implementation": "C",
+            "outduct": "v4"
+          },
+          {
+            "node": 25,
+            "implementation": "Rust",
+            "outduct": "v4"
+          },
+          {
+            "node": 26,
+            "implementation": "C",
+            "outduct": "stcp"
+          },
+          {
+            "node": 27,
+            "implementation": "Rust",
+            "outduct": "v4"
+          },
+          {
+            "node": 28,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 50,
+            "implementation": "C",
+            "outduct": null
+          }
+        ]
+      },
+      {
+        "source": "C",
+        "destination": "Rust",
+        "profile": "bib",
+        "ion_counts": {
+          "13": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          },
+          "15": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          },
+          "16": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          }
+        },
+        "hdtn_counts": {
+          "m_ingressBundleCount": 12,
+          "totalBundlesSentAndAcked": 12
+        },
+        "sizes": [
+          32,
+          256,
+          1024,
+          8192,
+          32,
+          256,
+          1024,
+          8192,
+          32,
+          256,
+          1024,
+          8192
+        ],
+        "delivered": 12,
+        "input_sha256": "9851bafe5e71f9a823706915b3dec5b0978d2c493d5df3b91bda5ea851dc19b2",
+        "nodes": [
+          {
+            "node": 10,
+            "implementation": "C",
+            "outduct": "v4"
+          },
+          {
+            "node": 11,
+            "implementation": "Rust",
+            "outduct": "tls"
+          },
+          {
+            "node": 12,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 13,
+            "implementation": "ION",
+            "outduct": "udp"
+          },
+          {
+            "node": 14,
+            "implementation": "HDTN",
+            "outduct": "tcp"
+          },
+          {
+            "node": 15,
+            "implementation": "ION",
+            "outduct": "udp"
+          },
+          {
+            "node": 16,
+            "implementation": "ION",
+            "outduct": "stcp"
+          },
+          {
+            "node": 17,
+            "implementation": "C",
+            "outduct": "epp"
+          },
+          {
+            "node": 18,
+            "implementation": "Rust",
+            "outduct": "epp"
+          },
+          {
+            "node": 19,
+            "implementation": "C",
+            "outduct": "ltp"
+          },
+          {
+            "node": 20,
+            "implementation": "Rust",
+            "outduct": "ltp"
+          },
+          {
+            "node": 21,
+            "implementation": "C",
+            "outduct": "ltpepp"
+          },
+          {
+            "node": 22,
+            "implementation": "Rust",
+            "outduct": "ltpepp"
+          },
+          {
+            "node": 23,
+            "implementation": "C",
+            "outduct": "stcp"
+          },
+          {
+            "node": 24,
+            "implementation": "Rust",
+            "outduct": "v4"
+          },
+          {
+            "node": 25,
+            "implementation": "C",
+            "outduct": "v4"
+          },
+          {
+            "node": 26,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 27,
+            "implementation": "C",
+            "outduct": "v4"
+          },
+          {
+            "node": 28,
+            "implementation": "C",
+            "outduct": "stcp"
+          },
+          {
+            "node": 50,
+            "implementation": "Rust",
+            "outduct": null
+          }
+        ]
+      },
+      {
+        "source": "Rust",
+        "destination": "C",
+        "profile": "bib",
+        "ion_counts": {
+          "13": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          },
+          "15": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          },
+          "16": {
+            "fwd": 12,
+            "xmt": 12,
+            "rcv": 12
+          }
+        },
+        "hdtn_counts": {
+          "m_ingressBundleCount": 12,
+          "totalBundlesSentAndAcked": 12
+        },
+        "sizes": [
+          32,
+          256,
+          1024,
+          8192,
+          32,
+          256,
+          1024,
+          8192,
+          32,
+          256,
+          1024,
+          8192
+        ],
+        "delivered": 12,
+        "input_sha256": "33a7fb371fd9c0a4472a10bf77c54ece43dc54e4f5ed2945664bf36676a32c21",
+        "nodes": [
+          {
+            "node": 10,
+            "implementation": "Rust",
+            "outduct": "v4"
+          },
+          {
+            "node": 11,
+            "implementation": "Rust",
+            "outduct": "tls"
+          },
+          {
+            "node": 12,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 13,
+            "implementation": "ION",
+            "outduct": "udp"
+          },
+          {
+            "node": 14,
+            "implementation": "HDTN",
+            "outduct": "tcp"
+          },
+          {
+            "node": 15,
+            "implementation": "ION",
+            "outduct": "udp"
+          },
+          {
+            "node": 16,
+            "implementation": "ION",
+            "outduct": "stcp"
+          },
+          {
+            "node": 17,
+            "implementation": "Rust",
+            "outduct": "epp"
+          },
+          {
+            "node": 18,
+            "implementation": "C",
+            "outduct": "epp"
+          },
+          {
+            "node": 19,
+            "implementation": "Rust",
+            "outduct": "ltp"
+          },
+          {
+            "node": 20,
+            "implementation": "C",
+            "outduct": "ltp"
+          },
+          {
+            "node": 21,
+            "implementation": "Rust",
+            "outduct": "ltpepp"
+          },
+          {
+            "node": 22,
+            "implementation": "C",
+            "outduct": "ltpepp"
+          },
+          {
+            "node": 23,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 24,
+            "implementation": "C",
+            "outduct": "v4"
+          },
+          {
+            "node": 25,
+            "implementation": "Rust",
+            "outduct": "v4"
+          },
+          {
+            "node": 26,
+            "implementation": "C",
+            "outduct": "stcp"
+          },
+          {
+            "node": 27,
+            "implementation": "Rust",
+            "outduct": "v4"
+          },
+          {
+            "node": 28,
+            "implementation": "Rust",
+            "outduct": "stcp"
+          },
+          {
+            "node": 50,
+            "implementation": "C",
+            "outduct": null
+          }
+        ]
+      }
+    ]
+  },
+  "rust20": {
+    "bundles": 48,
+    "payload_bytes": 8192,
+    "session_bundles": 4,
+    "outstanding": 0,
+    "horizon_hours": 30,
+    "scale": 1500,
+    "routing": "coverage",
+    "nodes": 20,
+    "delivered": 48
+  },
+  "confined_five_node": true,
+  "endpoint_exchange": [
+    "pqcheck -> verify_package PASS matched keys, 11 negative cases",
+    "verify_package -> pqcheck PASS matched keys, 11 negative cases",
+    "PASS byte-exact output, EOF and source drain including BPK1",
+    "PASS invalid contacts rejected, lost ACK, matching replay, one durable record and one publication",
+    "bib: 8 exchanges each way, 0 distinct IVs, negatives passed",
+    "bcb: 8 exchanges each way, 16 distinct IVs, negatives passed"
+  ],
+  "hdtn_patch_sha256": "f10a2365bdb208d6a74b876a40827f98b8790eb40b06a41a47daaecd99d58744",
+  "startup_rerun": {
+    "rounds": 20,
+    "nodes_ready": 100,
+    "child_registrations": 1200,
+    "delayed_publications": 10,
+    "workers": [
+      "ADU In 0",
+      "ADU In 1",
+      "ADU Out 0",
+      "ADU Out 1",
+      "CLA In 0",
+      "CLA In 1",
+      "CLA In 2",
+      "CLA Out 0",
+      "CLA Out 1",
+      "CLA Out 2",
+      "Generic Worker 0",
+      "Maintenance Task"
+    ]
+  },
+  "extensions": [
+    "Rust CRC=0 flags=0x00: ('retained', True)",
+    "C    CRC=0 flags=0x00: ('retained', True)",
+    "Rust CRC=0 flags=0x10: ('discarded block', True)",
+    "C    CRC=0 flags=0x10: ('discarded block', True)",
+    "Rust CRC=0 flags=0x04: ('no egress observed', False)",
+    "C    CRC=0 flags=0x04: ('no egress observed', True)",
+    "Rust CRC=0 flags=0x14: ('no egress observed', False)",
+    "C    CRC=0 flags=0x14: ('no egress observed', True)",
+    "Rust CRC=1 flags=0x00: ('retained', True)",
+    "C    CRC=1 flags=0x00: ('retained', True)",
+    "Rust CRC=1 flags=0x10: ('discarded block', True)",
+    "C    CRC=1 flags=0x10: ('discarded block', True)",
+    "Rust CRC=1 flags=0x04: ('no egress observed', False)",
+    "C    CRC=1 flags=0x04: ('no egress observed', True)",
+    "Rust CRC=1 flags=0x14: ('no egress observed', False)",
+    "C    CRC=1 flags=0x14: ('no egress observed', True)",
+    "Rust CRC=2 flags=0x00: ('retained', True)",
+    "C    CRC=2 flags=0x00: ('retained', True)",
+    "Rust CRC=2 flags=0x10: ('discarded block', True)",
+    "C    CRC=2 flags=0x10: ('discarded block', True)",
+    "Rust CRC=2 flags=0x04: ('no egress observed', False)",
+    "C    CRC=2 flags=0x04: ('no egress observed', True)",
+    "Rust CRC=2 flags=0x14: ('no egress observed', False)",
+    "C    CRC=2 flags=0x14: ('no egress observed', True)"
+  ],
+  "restart_evidence": {
+    "combinedsource": [
+      "PASS: Rust relay recorded downstream custody acceptance for all 6 bundles",
+      "PASS: C video traversed all five nodes and matched the native Rust output byte for byte"
+    ],
+    "srcagain": [
+      "PASS: Rust relay recorded downstream custody acceptance for all 6 bundles",
+      "PASS: C video traversed all five nodes and matched the native Rust output byte for byte"
+    ],
+    "repeat1": [
+      "PASS: Rust relay recorded downstream custody acceptance for all 6 bundles",
+      "PASS: C video traversed all five nodes and matched the native Rust output byte for byte"
+    ],
+    "repeat2": [
+      "PASS: Rust relay recorded downstream custody acceptance for all 6 bundles",
+      "PASS: C video traversed all five nodes and matched the native Rust output byte for byte"
+    ],
+    "repeat3": [
+      "PASS: Rust relay recorded downstream custody acceptance for all 6 bundles",
+      "PASS: C video traversed all five nodes and matched the native Rust output byte for byte"
+    ],
+    "holdtest": [
+      "PASS: C node 2 stayed running throughout the Rust restart",
+      "PASS: Rust relay recorded downstream custody acceptance for all 6 bundles",
+      "PASS: C video traversed all five nodes and matched the native Rust output byte for byte"
+    ],
+    "srcbase": [
+      "PASS: C video traversed all five nodes and matched the native Rust output byte for byte"
+    ]
+  },
+  "driver_checks": {
+    "combined0": [
+      "C to Rust, exact payload delivered",
+      "C to Rust, wrong integrity key rejected without delivery",
+      "C to Rust, wrong encryption key rejected without delivery",
+      "Rust to C, exact payload delivered",
+      "Rust to C, wrong integrity key rejected without delivery",
+      "Rust to C, wrong encryption key rejected without delivery"
+    ],
+    "combined1": [
+      "C to Rust, exact payload delivered",
+      "C to Rust, wrong integrity key rejected without delivery",
+      "C to Rust, wrong encryption key rejected without delivery",
+      "Rust to C, exact payload delivered",
+      "Rust to C, wrong integrity key rejected without delivery",
+      "Rust to C, wrong encryption key rejected without delivery"
+    ],
+    "combined2": [
+      "C to Rust, exact payload delivered",
+      "C to Rust, wrong integrity key rejected without delivery",
+      "C to Rust, wrong encryption key rejected without delivery",
+      "C to Rust, correct keys with wrong destination allocator rejected without delivery",
+      "Rust to C, exact payload delivered",
+      "Rust to C, wrong integrity key rejected without delivery",
+      "Rust to C, wrong encryption key rejected without delivery",
+      "Rust to C, correct keys with wrong destination allocator rejected without delivery"
+    ],
+    "video": [
+      "native video sink recovered the acknowledged part and accepted final-record replay"
+    ],
+    "reception-report": [
+      "Rust relay deleted sequence 0: unsupported block requests bundle deletion",
+      "Rust relay discarded malformed reception: invalid block CRC-16",
+      "Rust relay closed custody for sequence 1"
+    ]
+  },
+  "bpnode_ltp_epp_on_off_bplib": [
+    19,
+    19,
+    20
+  ],
+  "storage_checks": [
+    "Rust cFE smoke application: relay store could not check retry sequence 0 (NotADirectory): Not a directory (os error 20)",
+    "Legacy node 2 retained 1 custodial bundle(s)",
+    "Rust relay storage failure withheld custody and blocked sink publication"
+  ],
+  "baseline_age_ms": [
+    3226,
+    4706
+  ],
+  "ctest_key": {
+    "c": "integration",
+    "bsl": "BSL",
+    "hdtn": "stock and current CCSDS patch",
+    "san": "standalone ASan+UBSan"
+  }
+}
