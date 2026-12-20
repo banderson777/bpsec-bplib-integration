@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 : "${QCBOR:?set QCBOR to the QCBOR installation prefix}"
 : "${MLIB:?set MLIB to the directory containing m-core.h}"
 [[ $OUT = /* && $RUST_REPO = /* && $QCBOR = /* && $MLIB = /* ]]
+[[ ${GPU_GCM:-0} = 0 || ${GPU_GCM:-0} = 1 ]] || { echo "GPU_GCM must be 0 or 1" >&2; exit 2; }
 S="$OUT/src"
 mkdir "$S"
 tar --exclude=.git --exclude=__pycache__ --exclude=BSL/build --exclude=BSL/testroot \
@@ -50,9 +51,13 @@ cd "$RUST_REPO"
 for arm in cpu gpu; do
     mkdir "$OUT/$arm"
     features=software,stcp
-    if [[ $arm = gpu ]]; then features=software,stcp,gpu; fi
+    if [[ $arm = gpu ]]; then
+        features=software,stcp,gpu
+        if [[ ${GPU_GCM:-0} = 1 ]]; then features+=,gpu-gcm; fi
+    fi
     cargo build --locked --release --no-default-features --features "$features" \
         --example full_endpoint --bin custody_node --example x25_node
     cp "$CARGO_TARGET_DIR/release/examples/full_endpoint" "$CARGO_TARGET_DIR/release/custody_node" "$OUT/$arm/"
     cp "$CARGO_TARGET_DIR/release/examples/x25_node" "$OUT/apps/$arm"
+    if [[ $arm = gpu && ${GPU_GCM:-0} = 1 ]]; then touch "$OUT/gpu/gcm.enabled"; fi
 done

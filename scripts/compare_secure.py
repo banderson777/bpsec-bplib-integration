@@ -3,6 +3,7 @@ import argparse
 import csv
 import hashlib
 import os
+import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -28,7 +29,7 @@ def cpu_seconds(proc):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def evidence(root, arm, count):
+def evidence(root, arm, count, cuda_gcm):
     """Check private runtime evidence and return only non-secret counters."""
     run = root / "native"
     if arm == "c":
@@ -40,7 +41,15 @@ def evidence(root, arm, count):
             require("WSL retransmit_ms=1000" in log, "unverified C timer")
             events[f"missing_seq{n}"] = sum("BSC processing encountered an error" in line
                                             and "Status = -17" in line for line in log.splitlines())
-        return dict(archived_frames="", **events)
+        return dict(archived_frames="", gcm_tx=0, gcm_rx=0, **events)
+    counts = {}
+    for n, direction in ((1, "tx"), (5, "rx")):
+        log = (run / f"node{n}.log").read_text(errors="replace")
+        values = re.findall(rf"^CUDA_GCM {direction}=(\d+)$", log, re.MULTILINE)
+        # Each authenticated record (including EOF) has two encrypted targets.
+        expected = 2*(count+1) if cuda_gcm else 0
+        require(values == ([str(expected)] if cuda_gcm else []), f"unexpected GCM {direction} evidence")
+        counts[f"gcm_{direction}"] = int(values[0]) if values else 0
     sink = run / "runtime/node5"
     session = (sink / "session").read_bytes()
     require(len(session) == 16, "bad session ID")
@@ -52,12 +61,13 @@ def evidence(root, arm, count):
                     "plaintext record header visible in stored frame")
             frames += 1
     require(frames == count + 1, "archive size")
-    return dict(archived_frames=frames, **{f"missing_seq{n}": "" for n in range(1, 6)})
+    return dict(archived_frames=frames, **counts, **{f"missing_seq{n}": "" for n in range(1, 6)})
 
 
 def trial(args, root, data):
     """Measure release through verified EOF, retaining stopped relay CPU time."""
     rust = args.arm != "c"
+    cuda_gcm = args.arm == "gpu" and (args.build / "gpu/gcm.enabled").is_file()
     count = len(data) // 4096
     port = args.port
     gap = args.mode == "gap"
@@ -123,8 +133,12 @@ def trial(args, root, data):
                        addr(2 if n == 1 else 5), str(count+1)]
             else:
                 cmd = [base / "custody_node", "run", "store.db", addr(n), addr(n+1)]
+            env = os.environ.copy()
+            if cuda_gcm and n in (1, 5):
+                env["BPNODE_CUDA_GCM"] = "1"
             with log.open("ab") as stream:
-                lab.nodes[n] = subprocess.Popen(cmd, cwd=folder(n), stdout=stream, stderr=subprocess.STDOUT)
+                lab.nodes[n] = subprocess.Popen(cmd, cwd=folder(n), env=env, stdout=stream,
+                                                stderr=subprocess.STDOUT)
             marker = folder(n) / ("ready" if n in (1, 5) else "store.db")
             wait(marker.exists, 15)
             time.sleep(.06)
@@ -220,7 +234,7 @@ def trial(args, root, data):
                    offline_s=offline, survived=survived, recovery_s=end-restore if gap else "",
                    cpu_pct=100*sum(totals)/elapsed, cpu_s_mib=sum(totals)*256/count,
                    **{f"cpu{n}_s": totals[n] for n in range(1, 6)})
-        row.update(evidence(root, args.arm, count))
+        row.update(evidence(root, args.arm, count, cuda_gcm))
         return {k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()}
     finally:
         for n in list(lab.nodes):

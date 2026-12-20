@@ -16,7 +16,7 @@ def check(ok, message):
         raise ValueError(message)
 
 
-def read(path, nested, require_clean_ccs=False):
+def read(path, nested, require_clean_ccs=False, require_gpu_gcm=False):
     """Check trial identity, controller clocks, CPU accounting and CUDA counts."""
     with path.open(newline="") as stream:
         raw = list(csv.DictReader(stream))
@@ -50,6 +50,11 @@ def read(path, nested, require_clean_ccs=False):
                 check(not any(r[f"missing_seq{n}"] for n in range(1, 6)), "C custody lookup errors")
         else:
             check(r["archived_frames"] == r["segments"] + 1, "missing Rust archive evidence")
+        if require_gpu_gcm or "gcm_tx" in row or "gcm_rx" in row:
+            expected = 2*(r["segments"]+1) if arm == "gpu" else 0
+            allowed = {expected} if require_gpu_gcm else {0, expected}
+            check(r.get("gcm_tx") in allowed and r.get("gcm_tx") == r.get("gcm_rx"),
+                  "missing or unexpected GCM launch counts")
         if nested:
             check(r["wire_bytes"] == 8389064, "unexpected application stream")
             check((r["cuda_tx"], r["cuda_rx"]) == ((2, 8) if arm == "gpu" else (0, 0)),
@@ -92,5 +97,8 @@ if __name__ == "__main__":
     parser.add_argument("--nested", action="store_true")
     parser.add_argument("--require-clean-ccs", action="store_true",
                         help="reject C sequence lookup errors in the measured trials")
+    parser.add_argument("--require-gpu-gcm", action="store_true",
+                        help="require one CUDA transform per encrypted target at both endpoints")
     options = parser.parse_args()
-    tables(read(options.csv, options.nested, options.require_clean_ccs), options.nested)
+    tables(read(options.csv, options.nested, options.require_clean_ccs, options.require_gpu_gcm),
+           options.nested)

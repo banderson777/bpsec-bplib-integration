@@ -463,6 +463,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/compare_secure.py` controls five live processes and verifies custody across a relay restart.
 - `scripts/secure_x25.py` carries checksummed application bundles through the encrypted mission.
 - `scripts/audit_custody_trace.py` correlates [late acceptances](wsl-custody-replay.md) with assignments, downstream signals and commits.
+- `scripts/audit_secure_gcm.py` independently verifies Rust sink archives for the [CUDA AES-GCM comparison](wsl-gpu-gcm.md).
 - `scripts/report_secure.py` validates and summarizes the encrypted trial CSVs.
 - `scripts/compare_pq.py` runs a confined five-node signed transfer with fresh keys.
 - `scripts/check_pq_interop.py` checks C and Rust package agreement and 22 rejection cases.
