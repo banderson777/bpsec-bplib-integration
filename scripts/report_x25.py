@@ -1,10 +1,10 @@
 """Validate a full compare_x25.py CSV and print the two results tables."""
+import argparse
 import csv
 import itertools
 import math
 from pathlib import Path
 from statistics import median
-import sys
 
 
 def require(ok, message):
@@ -13,7 +13,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def read_trials(path):
+def read_trials(path, require_rx=False):
     """Require a complete, balanced and internally consistent set of trials."""
     arms = ("c", "cpu", "gpu")
     groups = {}
@@ -21,6 +21,10 @@ def read_trials(path):
     with Path(path).open(newline="") as stream:
         rows = list(csv.DictReader(stream))
     require(len(rows) == 108, "expected 108 trials")
+    # The original source-only CSV predates receive counters.
+    rx_fields = {f"cuda_rx{i}" for i in range(2, 6)}
+    present = rx_fields.intersection(rows[0])
+    require(present == rx_fields or (not present and not require_rx), "missing receiver counters")
     total = int(rows[0]["kib"]) * int(rows[0]["bundles"])
     require(total >= 8192 and total % 8192 == 0, "invalid transfer size")
     expected = itertools.product(enumerate(itertools.permutations(arms), 1),
@@ -35,6 +39,9 @@ def read_trials(path):
                 "wire images differ")
         require(int(row["cuda_batches"]) == (total // 4096 if arm == "gpu" else 0),
                 "wrong number of CUDA batches")
+        for field in present:
+            require(int(row[field]) == (int(row["bundles"]) // max(1, 1024 // size) if arm == "gpu" else 0),
+                    f"inconsistent {field} count")
         fields = ("seconds", "mib_s", "first_ms", "p50_ms", "p95_ms", "max_ms", "cpu_pct",
                   "cpu_s_gib", "encode_ms", *(f"cpu{i}_ms" for i in range(1, 6)))
         if profile == "hold":
@@ -77,4 +84,8 @@ def tables(groups):
 
 
 if __name__ == "__main__":
-    tables(read_trials(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-rx", action="store_true", help="require receive-side CUDA counters")
+    parser.add_argument("csv", type=Path)
+    args = parser.parse_args()
+    tables(read_trials(args.csv, args.require_rx))

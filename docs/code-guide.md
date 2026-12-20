@@ -454,7 +454,7 @@ See [quick start](quickstart.md) and [publishing](publishing.md).
 See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/verify-alma10-confined.sh` prepares a private cFS runtime with the policy in `scripts/selinux/bpnode_lab.te`.
 - `scripts/stcp_chain.c` exercises the C STCP adapter across four loopback links.
-- `scripts/build_x25.sh` builds three Linux workers for the [WSL benchmark](wsl-x25.md).
+- `scripts/build_x25.sh` builds three Linux workers for the [WSL receive benchmark](wsl-x25-rx.md).
 - `scripts/x25_node.c` encodes and validates BPv7 with BSL over the BPLib STCP adapter.
 - `scripts/compare_x25.py` controls five processes and measures complete transfers.
 - `scripts/report_x25.py` verifies the balanced matrix and prints median performance tables.

@@ -1,5 +1,10 @@
 # Five-node BPv7 performance on Ubuntu WSL
 
+This is the source-only baseline. See the [receive-side CUDA results](wsl-x25-rx.md)
+for the current worker. To repeat the original measurements, use integration
+[2c68d64](https://github.com/banderson777/bpsec-bplib-integration/commit/2c68d64)
+with Rust [8ea1856](https://github.com/banderson777/bpsec-bplib-rust/commit/8ea1856).
+
 20 December 2026 | [Raw trials](wsl-x25.csv) | [Controller](../scripts/compare_x25.py) | [Table generator](../scripts/report_x25.py)
 
 Rust with CUDA delivered the highest median throughput at all three payload

@@ -71,8 +71,10 @@ def metrics(rows, size, count, paused, gpu):
     """Reject incomplete, out-of-order or fallback runs and compute trial metrics."""
     stats, stamps = zip(*rows)
     cpu, encode, reopen, launches = zip(*stats)
-    if launches != (count * size // BATCH if gpu else 0, 0, 0, 0, 0):
-        raise ValueError("unexpected CUDA batch count")
+    group = max(1, MIB // size)
+    expected = (count * size // BATCH,) + (count // group,) * 4 if gpu else (0,) * 5
+    if launches != expected:
+        raise ValueError(f"unexpected per-node CUDA counts {launches}, expected {expected}")
     if not all(x > 0 for x in cpu) or encode[0] <= 0 or any(encode[1:]):
         raise ValueError("invalid CPU or encoder timing")
     if tuple(t > 0 for t in reopen) != (False, False, paused, False, False):
@@ -90,6 +92,8 @@ def metrics(rows, size, count, paused, gpu):
                   encode_ms=encode[0]/1e6, cuda_batches=launches[0],
                   resume_ms=(sink[count//2]-reopen[2])/1e6 if paused else "",
                   drain_ms=(sink[-1]-reopen[2])/1e6 if paused else "")
+    for i, checks in enumerate(launches[1:], 2):
+        result[f"cuda_rx{i}"] = checks
     for i, t in enumerate(cpu, 1):
         result[f"cpu{i}_ms"] = t/1e6
     return {k: round(v, 6) if isinstance(v, float) else v for k, v in result.items()}
