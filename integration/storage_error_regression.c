@@ -398,7 +398,7 @@ BPLib_Status_t BPLib_CT_GetEntryFromCtdbWithSeq(BPLib_CT_Context_t *context,
         *entry=&releases[number-1];
     }
     else *entry=queue_lookup_missing ? NULL : &queue_entry;
-    return BPLIB_SUCCESS;
+    return *entry ? BPLIB_SUCCESS : BPLIB_NOT_FOUND_ERR;
 }
 /** Enqueue one producer’s deterministic custody updates in the contention case. */
 static void *queue_writer(void *unused)
@@ -513,6 +513,7 @@ static void ccs_ranges(void)
         releases[i].BundleId=i+1;
         releases[i].State=BPLib_CT_InCustody;
     }
+    collection.SeqId=7;
     use_releases=true;
     instance.BundleStorage.BundleCountStored=instance.BundleStorage.BundleCountNotEgressed=total;
     instance.Ct.BundleCountInCustody=total;
@@ -523,6 +524,8 @@ static void ccs_ranges(void)
     assert(scalar("SELECT SUM(egress_attempted) FROM bundle_data")==0);
     assert(instance.Ct.BundleCountInCustody==total && instance.BundleStorage.BundleCountNotEgressed==total);
     for (unsigned i=0; i<total; ++i) assert(releases[i].State==BPLib_CT_InCustody);
+    /* A rolled-back acceptance must never be remembered as a release. */
+    for (unsigned i=1; i<=total; ++i) assert(!BPLib_CT_WasRetired(&instance.Ct,7,i));
     sql("DROP TRIGGER fail_second;");
     sqlite3_commit_hook(instance.BundleStorage.db,count_commit,NULL);
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS);
@@ -530,8 +533,25 @@ static void ccs_ranges(void)
     assert(scalar("SELECT SUM(egress_attempted) FROM bundle_data")==total);
     for (unsigned i=0; i<total; ++i) assert(releases[i].State==BPLib_CT_Transferred);
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS && commits==2);
-    sqlite3_commit_hook(instance.BundleStorage.db,NULL,NULL);
+    /* Simulate collection after the committed release. The repeated
+     * acceptance must not start a transaction or decrement custody twice. */
     use_releases=false;
+    queue_lookup_missing=true;
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS);
+    assert(commits==2 && instance.Ct.BundleCountInCustody==0);
+    collection.FirstSeqNum=total; collection.SeqRange[0]=2;
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_NOT_FOUND_ERR);
+    collection.SeqRange[0]=1; collection.SeqId=8;
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_NOT_FOUND_ERR);
+    collection.SeqId=7; collection.DispositionCode=BPLib_CT_CustodyRefused;
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_NOT_FOUND_ERR);
+    collection.DispositionCode=BPLib_CT_CustodyAccepted;
+    /* A collision may evict a proof, but cannot create one for a different pair. */
+    BPLib_CT_RememberRetired(&instance.Ct,7,total+64u*256u);
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_NOT_FOUND_ERR);
+    assert(commits==2 && instance.Ct.BundleCountInCustody==0);
+    sqlite3_commit_hook(instance.BundleStorage.db,NULL,NULL);
+    queue_lookup_missing=false;
     pthread_mutex_destroy(&instance.Ct.Lock); idle();
 }
 /** Claim through the same protected path as fresh and recovered custody. */

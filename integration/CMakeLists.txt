@@ -198,6 +198,7 @@ if (NOT WIN32 AND EXISTS "${BPNODE_FLAGS}")
   add_executable(demo_scheduler_regression demo_scheduler_regression.c)
   target_include_directories(demo_scheduler_regression PRIVATE "${CMAKE_CURRENT_LIST_DIR}" "${BPLIB_ROOT}/bpa/ct/src")
   add_executable(demo_delivery_regression demo_delivery_regression.c)
+  target_link_libraries(demo_delivery_regression PRIVATE z)
   target_link_options(demo_delivery_regression PRIVATE -Wl,--wrap=fsync -Wl,--wrap=fopen)
   target_include_directories(demo_delivery_regression PRIVATE "${CMAKE_CURRENT_LIST_DIR}" "${BPLIB_ROOT}/bpa/ct/src")
   add_executable(custody_db_regression custody_db_regression.c

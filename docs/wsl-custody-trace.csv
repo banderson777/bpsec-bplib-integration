@@ -1,0 +1,5 @@
+phase,mode,assignments,commits,after_commit,prior_boot,events
+before,live,4104,4104,822,0,35
+before,gap,4102,4100,663,1,2
+after,live,4100,4100,42,0,0
+after,gap,4102,4100,716,1,0

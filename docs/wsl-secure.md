@@ -2,6 +2,10 @@
 
 20 December 2026 | [Standard trials](wsl-secure.csv) | [Application bundle trials](wsl-secure-x25.csv)
 
+> **Follow-up** — The [custody investigation and rerun](wsl-custody-replay.md)
+> reproduced the late signals and recorded zero lookup errors after the fix.
+> The measurements below preserve the original baseline.
+
 **C had the highest median uninterrupted rate. Rust used substantially less
 CPU time per MiB.** The three observed throughput ranges overlap. With a
 ten-second interruption, median rates were within 2.3% of one another.

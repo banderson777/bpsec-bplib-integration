@@ -21,6 +21,10 @@ if [[ -n ${JANSSON_HEADER:-} ]]; then
 fi
 (
 cd "$S"
+# Keep timing builds free of tracing. Diagnostic builds also need BPLIB_ORBIT_PROBE=1 at runtime.
+if [[ ${CCS_TRACE:-0} == 1 ]]; then
+    echo 'add_compile_definitions(BPLIB_LUNAR_TRACE=1)' >>cfs-buildconfig/global_build_options.cmake
+fi
 sed -i 's/entry->RetransmitTimeout = 30000;/entry->RetransmitTimeout = 1000; printf("WSL retransmit_ms=%u\\n", (unsigned)entry->RetransmitTimeout);/; /if (!published && !result) printf("DEMO segment=%u persisted/d' bpnode/fsw/src/bpnode_demo.c
 sed -i 's/severity > LOG_DEBUG/severity > LOG_ERR/' BSL/src/bsl/dynamic/HostInterface.c
 grep -q 'entry->RetransmitTimeout = 1000;' bpnode/fsw/src/bpnode_demo.c

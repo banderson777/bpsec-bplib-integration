@@ -69,6 +69,13 @@ static void sequence_rollover(BPLib_Instance_t *inst)
     assert(!bundle.blocks.ExtBlocks[0].Header.RequiresEncode);
     allocator_status=BPLIB_SUCCESS;
 }
+static unsigned offers;
+static void observe(uint64_t stream, uint64_t number)
+{
+    assert(stream==7 && number==43);
+    ++offers;
+}
+
 /** Verify failed indexing does not publish new custody extension fields. */
 static void sequence_insert_failure(BPLib_Instance_t *inst)
 {
@@ -79,14 +86,20 @@ static void sequence_insert_failure(BPLib_Instance_t *inst)
     BPLib_CustodyBlockData_t before=*cteb;
     inst->Ct.SeqCounters[0].Id=7; inst->Ct.SeqCounters[0].Counter=42;
     entry.State=BPLib_CT_InCustody;
+    inst->Ct.ObserveOffer=observe;
     update_status=BPLIB_RBT_DUPLICATE;
     assert(BPLib_CT_UpdateBundle(inst,&bundle)==BPLIB_RBT_DUPLICATE);
+    assert(offers==0);
     assert(entry.State==BPLib_CT_InCustody && memcmp(cteb,&before,sizeof(before))==0);
     assert(!bundle.blocks.ExtBlocks[0].Header.RequiresEncode && inst->Ct.SeqCounters[0].Counter==43);
     update_status=BPLIB_SUCCESS;
     assert(BPLib_CT_UpdateBundle(inst,&bundle)==BPLIB_SUCCESS);
     assert(entry.State==BPLib_CT_Transmitted && entry.SeqId==7 && entry.SeqNum==43);
     assert(cteb->BundleSeqId==7 && cteb->BundleSeqNum==43 && bundle.blocks.ExtBlocks[0].Header.RequiresEncode);
+    assert(offers==1);
+    assert(BPLib_CT_UpdateBundle(inst,&bundle)==BPLIB_SUCCESS);
+    assert(entry.State==BPLib_CT_Retransmitted && offers==1);
+    inst->Ct.ObserveOffer=NULL;
     lookup_null=true;
     assert(BPLib_CT_UpdateBundle(inst,&bundle)==BPLIB_NOT_FOUND_ERR);
     lookup_null=false;

@@ -16,7 +16,7 @@ def check(ok, message):
         raise ValueError(message)
 
 
-def read(path, nested):
+def read(path, nested, require_clean_ccs=False):
     """Check trial identity, controller clocks, CPU accounting and CUDA counts."""
     with path.open(newline="") as stream:
         raw = list(csv.DictReader(stream))
@@ -46,6 +46,8 @@ def read(path, nested):
             check(math.isclose(r[key], expected, rel_tol=1e-5), f"bad {key}")
         if arm == "c":
             check(all(r[f"missing_seq{n}"].is_integer() for n in range(1, 6)), "C signal counters")
+            if require_clean_ccs:
+                check(not any(r[f"missing_seq{n}"] for n in range(1, 6)), "C custody lookup errors")
         else:
             check(r["archived_frames"] == r["segments"] + 1, "missing Rust archive evidence")
         if nested:
@@ -88,5 +90,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("--nested", action="store_true")
+    parser.add_argument("--require-clean-ccs", action="store_true",
+                        help="reject C sequence lookup errors in the measured trials")
     options = parser.parse_args()
-    tables(read(options.csv, options.nested), options.nested)
+    tables(read(options.csv, options.nested, options.require_clean_ccs), options.nested)

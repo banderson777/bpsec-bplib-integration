@@ -117,6 +117,41 @@ static void unchanged(const char *path, struct stat before)
     assert(after.st_ino == before.st_ino && after.st_size == before.st_size);
     assert(after.st_mtim.tv_sec == before.st_mtim.tv_sec && after.st_mtim.tv_nsec == before.st_mtim.tv_nsec);
 }
+/** Replay a prior process's offers without restoring any live custody. */
+static void offer_history(void)
+{
+    BPLib_CT_Context_t ct = {0};
+    sequence_id = 7;
+    restore_offers(&ct);
+    assert(offer_fd >= 0 && ct.ObserveOffer == remember_offer);
+    ct.ObserveOffer(7, 0);
+    ct.ObserveOffer(7, 63);
+    ct.ObserveOffer(7, 64);
+    ct.ObserveOffer(8, 0); /* Beyond the durable allocation watermark. */
+    assert(!BPLib_CT_WasRetired(&ct, 7, 0));
+    /* Damage a record and append an incomplete one. */
+    assert(pwrite(offer_fd, "x", 1, OFFER_BYTES + 15) == 1);
+    assert(pwrite(offer_fd, "x", 1, 4 * OFFER_BYTES) == 1);
+    restore_offers(&ct);
+    assert(BPLib_CT_WasRetired(&ct, 7, 0));
+    assert(BPLib_CT_WasRetired(&ct, 7, 64));
+    assert(!BPLib_CT_WasRetired(&ct, 7, 63));
+    assert(!BPLib_CT_WasRetired(&ct, 7, 1));
+    assert(!BPLib_CT_WasRetired(&ct, 8, 0));
+    assert(!ct.CurrDbSize && !ct.BundleCountInCustody && !ct.SeqTreeRoot.root);
+    for (unsigned i = 0; i <= OFFER_SLOTS; ++i) ct.ObserveOffer(7, 1000+i);
+    struct stat st;
+    assert(fstat(offer_fd, &st) == 0 && st.st_size == OFFER_SLOTS * OFFER_BYTES);
+    memset(&ct, 0, sizeof(ct));
+    restore_offers(&ct);
+    assert(!BPLib_CT_WasRetired(&ct, 7, 1000));
+    assert(BPLib_CT_WasRetired(&ct, 7, 1000+OFFER_SLOTS));
+    assert(close(offer_fd) == 0);
+    offer_fd = -1;
+    sequence_id = 0;
+    assert(unlink("custody-offers") == 0);
+}
+
 /** Exercise authenticated receipt and completion publication, injected sync failures, and
  * immutable replay. */
 int main(void)
@@ -125,6 +160,7 @@ int main(void)
     char directory[] = "/tmp/bpnode-demo-delivery-XXXXXX";
     int original = open(".", O_RDONLY | O_DIRECTORY); assert(original >= 0);
     assert(mkdtemp(directory) && chdir(directory) == 0);
+    offer_history();
     /* Simulate the producer publishing both files after the first gap probe. */
     assert(mkdir("input", 0700) == 0);
     assert(write_file("input/stream", "1", 1, "input") == 0);
