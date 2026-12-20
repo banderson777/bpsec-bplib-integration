@@ -192,12 +192,13 @@ def write_json_atomic(path, value):
     os.replace(temporary, path)
 
 
-def prepare(directory, build_dir, segments, chunk, *, durations=None):
+def prepare(directory, build_dir, segments, chunk, *, durations=None, large_mission=False):
     """Create a new finite recording with isolated nodes, keys, and queued ADUs."""
     files = sorted(segments.glob('segment-*.ts'))
     if not files: raise ValueError('no segment-*.ts input files')
     if len(files) > 100000: raise ValueError('at most 100000 segments are supported')
-    if not 1 <= chunk <= 4096: raise ValueError('chunk size must be 1..4096')
+    limit = 1048576 if large_mission else 4096
+    if not 1 <= chunk <= limit: raise ValueError(f'chunk size must be 1..{limit}')
     session, inputs = initialize_run(directory, build_dir)
     manifest = []; sequence = 0
     for segment, path in enumerate(files):

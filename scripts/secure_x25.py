@@ -86,6 +86,8 @@ def main():
     parser.add_argument("--port", type=int, default=29500)
     parser.add_argument("--scalar-control", action="store_true",
                         help="retain the same STCP window but run one CUDA launch per target")
+    parser.add_argument("--segment-kib", choices=(4, 16, 64, 256, 1024), type=int, default=4)
+    parser.add_argument("--batch-size", choices=(1, 2, 4, 8, 16), type=int, default=16)
     args = parser.parse_args()
     require(__debug__ and 1024 <= args.port <= 65530, "enable assertions and choose a valid port")
     require(not any(k.startswith("BPNODE_") for k in os.environ), "use a clean benchmark shell")
@@ -96,8 +98,8 @@ def main():
     binary = args.codecs.resolve() / args.arm
     gpu = args.arm == "gpu"
     warm, data, tx, tx_cpu, tx_count = codec(binary, root, gpu)
-    # full_endpoint requires a fixed 4096-byte segment. Only the last is padded.
-    padded = data + bytes(-len(data) % 4096)
+    # Only the last mission segment is padded.
+    padded = data + bytes(-len(data) % (args.segment_kib*1024))
     row = trial(args, root, padded)
     folder = root / "native/runtime/node5/output"
     actual = b"".join(p.read_bytes() for p in sorted(folder.glob("ground-*.ts")))

@@ -29,7 +29,7 @@ def cpu_seconds(proc):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def evidence(root, arm, count, cuda_gcm, batched, gap, window):
+def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size):
     """Check private runtime evidence and return only non-secret counters."""
     run = root / "native"
     if arm == "c":
@@ -46,25 +46,29 @@ def evidence(root, arm, count, cuda_gcm, batched, gap, window):
     counts = {"window": 16 if window else 1}
     for n, direction in ((1, "tx"), (5, "rx")):
         log = (run / f"node{n}.log").read_text(errors="replace")
+        if size != 4096 or batch_size != 16:
+            limit = batch_size if batched and cuda_gcm else 0
+            require(log.splitlines().count(f"MISSION segment_bytes={size} batch_size={limit}") == 1,
+                    "endpoint configuration mismatch")
         values = re.findall(rf"^CUDA_GCM {direction}=(\d+)$", log, re.MULTILINE)
         # Each authenticated record (including EOF) has two encrypted targets.
         expected = 2*(count+1) if cuda_gcm else 0
-        # The scheduled stop can sever the first ACK after publication.
-        # On replay the sink reauthenticates both targets. Require a matching
-        # lost-ACK log and still enforce unique archive size and exact output.
+        # A successful write does not guarantee relay 4 recorded the first ACK.
         if n == 5:
-            replay = (gap and cuda_gcm and values == [str(expected+2)] and
-                      log.count("Custody ACK lost for sequence 0:") == 1)
-            expected += 2 * int(replay)
+            replay = log.splitlines().count("CUDA_GCM replay=0")
+            require(replay <= int(gap and cuda_gcm), "unexpected first-record replay")
+            expected += 2 * replay
         require(values == ([str(expected)] if cuda_gcm else []), f"unexpected GCM {direction} evidence")
         counts[f"gcm_{direction}"] = int(values[0]) if values else 0
         kernels = re.findall(rf"^CUDA_LAUNCHES {direction}=(\d+)$", log, re.MULTILINE)
         require(len(kernels) == int(cuda_gcm), "missing or unexpected launch evidence")
         launches = int(kernels[0]) if kernels else 0
         if batched and cuda_gcm:
-            require((expected+31)//32 <= launches <= expected//2, "invalid CUDA batch count")
+            records = expected // 2
+            require((records+batch_size-1)//batch_size <= launches <= records,
+                    "invalid CUDA batch count")
             if direction == "tx":
-                groups = int(gap) + (count+16-int(gap))//16
+                groups = int(gap) + (count+batch_size-int(gap))//batch_size
                 require(launches == groups, "source did not group ready bundles")
         else:
             require(launches == expected, "unexpected CUDA batching")
@@ -91,16 +95,23 @@ def trial(args, root, data):
     window = rust and (args.build / "gpu/batch.enabled").is_file()
     require(not args.scalar_control or (window and cuda_gcm), "control requires a batched GPU build")
     batched = window and not args.scalar_control
-    count = len(data) // 4096
+    size = 1024 * getattr(args, "segment_kib", 4)
+    batch_size = getattr(args, "batch_size", 16)
+    require(batch_size in (1, 2, 4, 8, 16), "batch limit must divide the 16-frame window")
+    require(batch_size == 16 or (batched and cuda_gcm), "batch limit requires GPU_GCM=batch")
+    large = size != 4096
+    require(not large or (args.build / "large.enabled").is_file(), "use LARGE_SEGMENTS=1")
+    require(len(data) % size == 0 and 4096 <= size <= 1048576, "invalid segment layout")
+    count = len(data) // size
     port = args.port
     gap = args.mode == "gap"
     clock = time.monotonic
 
     def fixture(directory, build, segments, chunk):
-        """Use the normal encrypted mission's single-part 4096-byte segments."""
+        """Keep each mission segment in exactly one protected data record."""
         for i in range(count):
-            (segments / f"segment-{i:06}.ts").write_bytes(data[i*4096:(i+1)*4096])
-        prepare(directory, build, segments, chunk)
+            (segments / f"segment-{i:06}.ts").write_bytes(data[i*size:(i+1)*size])
+        prepare(directory, build, segments, size, large_mission=large)
 
     edges.prepare = fixture
     lab = edges.Lab(root / "native", args.build / "native", port, 180)
@@ -157,12 +168,15 @@ def trial(args, root, data):
             else:
                 cmd = [base / "custody_node", "run", "store.db", addr(n), addr(n+1)]
             env = os.environ.copy()
+            if large and n in (1, 5):
+                env["BPNODE_SEGMENT_BYTES"] = str(size)
             if window and n in (4, 5):
                 env["BPNODE_STCP_WINDOW"] = "16"
             if cuda_gcm and n in (1, 5):
                 env["BPNODE_CUDA_GCM"] = "1"
                 if batched:
                     env["BPNODE_GCM_BATCH"] = "1"
+                    env["BPNODE_GCM_BATCH_SIZE"] = str(batch_size)
             with log.open("ab") as stream:
                 lab.nodes[n] = subprocess.Popen(cmd, cwd=folder(n), env=env, stdout=stream,
                                                 stderr=subprocess.STDOUT)
@@ -257,11 +271,12 @@ def trial(args, root, data):
         elapsed = end - begin
         row = dict(trial=args.trial, arm=args.arm, mode=args.mode, segments=count,
                    sha256=hashlib.sha256(data).hexdigest(), seconds=elapsed,
-                   kib_s=4*count/elapsed, first_ms=1000*(first-begin), drain_s=quiet-begin,
+                   kib_s=len(data)/1024/elapsed, first_ms=1000*(first-begin), drain_s=quiet-begin,
                    offline_s=offline, survived=survived, recovery_s=end-restore if gap else "",
-                   cpu_pct=100*sum(totals)/elapsed, cpu_s_mib=sum(totals)*256/count,
+                   cpu_pct=100*sum(totals)/elapsed, cpu_s_mib=sum(totals)*1048576/len(data),
                    **{f"cpu{n}_s": totals[n] for n in range(1, 6)})
-        row.update(evidence(root, args.arm, count, cuda_gcm, batched, gap, window))
+        row.update(segment_bytes=size, batch_size=batch_size if batched and cuda_gcm else 0)
+        row.update(evidence(root, args.arm, count, cuda_gcm, batched, gap, window, batch_size, size))
         return {k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()}
     finally:
         for n in list(lab.nodes):
@@ -280,13 +295,20 @@ def main():
     parser.add_argument("--port", type=int, default=28500)
     parser.add_argument("--scalar-control", action="store_true",
                         help="retain the same STCP window but run one CUDA launch per target")
+    parser.add_argument("--segment-kib", choices=(4, 16, 64, 256, 1024), type=int, default=4)
+    parser.add_argument("--batch-size", choices=(1, 2, 4, 8, 16), type=int, default=16)
     args = parser.parse_args()
     args.build = args.build.resolve()
     require(8 <= args.segments <= 100000 and 1024 <= args.port <= 65530, "invalid trial limits")
     require(__debug__, "enable Python assertions")
     require(not any(k.startswith("BPNODE_") for k in os.environ), "use a clean benchmark shell")
     os.umask(0o077)
-    data = b"".join(hashlib.shake_256(str(i).encode()).digest(4096) for i in range(args.segments))
+    size = args.segment_kib*1024
+    require(size == 4096 or size*args.segments <= 128*1024**2, "large trial exceeds storage budget")
+    if size == 4096:
+        data = b"".join(hashlib.shake_256(str(i).encode()).digest(size) for i in range(args.segments))
+    else:
+        data = hashlib.shake_256(b"five-node-large-v1").digest(size*args.segments)
     root = Path(tempfile.mkdtemp(prefix="run-", dir=args.build))
     print(root, flush=True)
     row = trial(args, root, data)

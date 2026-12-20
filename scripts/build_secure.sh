@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 : "${MLIB:?set MLIB to the directory containing m-core.h}"
 [[ $OUT = /* && $RUST_REPO = /* && $QCBOR = /* && $MLIB = /* ]]
 [[ ${GPU_GCM:-0} =~ ^(0|1|batch)$ ]] || { echo "GPU_GCM must be 0, 1 or batch" >&2; exit 2; }
+[[ ${LARGE_SEGMENTS:-0} =~ ^[01]$ ]] || { echo "LARGE_SEGMENTS must be 0 or 1" >&2; exit 2; }
 S="$OUT/src"
 mkdir "$S"
 tar --exclude=.git --exclude=__pycache__ --exclude=BSL/build --exclude=BSL/testroot \
@@ -22,6 +23,11 @@ if [[ -n ${JANSSON_HEADER:-} ]]; then
 fi
 (
 cd "$S"
+# This disposable native mission accepts one 1 MiB record plus its 40-byte
+# header. Resize the pool and all tasks that can nest record-sized buffers.
+if [[ ${LARGE_SEGMENTS:-0} = 1 ]]; then
+    python3 scripts/large_mission.py
+fi
 # Keep timing builds free of tracing. Diagnostic builds also need BPLIB_ORBIT_PROBE=1 at runtime.
 if [[ ${CCS_TRACE:-0} == 1 ]]; then
     echo 'add_compile_definitions(BPLIB_LUNAR_TRACE=1)' >>cfs-buildconfig/global_build_options.cmake
@@ -40,6 +46,7 @@ cmake -S BSL -B BSL/build/default -DCMAKE_BUILD_TYPE=Release -DPROJECT_VERSION=0
 cmake --build BSL/build/default -j8
 GIT_DIR=/dev/null python3 demo/five_node.py build --build-dir "$OUT/native"
 )
+if [[ ${LARGE_SEGMENTS:-0} = 1 ]]; then touch "$OUT/large.enabled"; fi
 mkdir "$OUT/apps"
 cc -std=gnu99 -O3 -Wall -Wextra -Iintegration \
     -Ibplib/{inc,cla/inc,ci/{eid,qm,mem,crc,time,rbt,em}/inc,bpa/ct/inc,aa/arp/inc} \
