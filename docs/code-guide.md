@@ -463,6 +463,8 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/run_segment_sweep.py` runs the [encrypted segment and GPU batch comparison](wsl-gpu-segments.md) and [optimized CUDA follow-ups](wsl-gpu-optimized.md).
 - `scripts/compare_streams.py` alternates and verifies [one- versus two-stream CUDA controls](wsl-gpu-streams.md).
 - `scripts/compare_pipeline.py` measures [final-hop and four-hop custody on the same GPU build](wsl-gpu-pipeline.md).
+- `scripts/compare_application.py` runs and reports the [repeated checksummed application trials](wsl-gpu-application.md).
+- `scripts/test_compare_application.py` checks trial rotation, input bounds and measurement validation offline.
 - `scripts/report_segment_sweep.py` verifies the sweep CSVs and compares each build with Rust CPU.
 - `scripts/run_secure.sh` schedules the standard and nested comparisons.
 - `scripts/run_gcm_control.sh` measures one launch per target with the same [final-hop window as the batched GPU trials](wsl-gpu-gcm-batch.md).

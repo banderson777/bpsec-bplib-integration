@@ -9,13 +9,13 @@ from statistics import median
 from run_segment_sweep import add_confirmation_options, plan, read_rows, require
 
 
-def check_row(row, nested, *, single=False, final_only=False):
+def check_row(row, nested, *, single=False, final_only=False, app_mib=8, bundles=8):
     """Cross-check clocks, payload accounting, custody and both CUDA paths."""
     r = {k: float(v) for k, v in row.items() if v and k not in ("arm", "mode", "sha256")}
     require(all(math.isfinite(v) and v >= 0 for v in r.values()), "bad measurement")
     arm, gap = row["arm"], row["mode"] == "gap"
     size, count, cap = (int(row[k]) for k in ("segment_bytes", "segments", "batch_size"))
-    length = 8389064 if nested else 32 * 1048576
+    length = app_mib * 1048576 + 57 * bundles if nested else 32 * 1048576
     require(count == (length + size - 1)//size, "unexpected number of records")
     require(0 < r["first_ms"]/1000 <= r["seconds"] <= r["drain_s"], "milestone order")
     if gap:
@@ -28,9 +28,9 @@ def check_row(row, nested, *, single=False, final_only=False):
                     cpu_s_mib=cpu*1048576/(count*size))
     if nested:
         require(r["wire_bytes"] == length, "unexpected application length")
-        require((r["cuda_tx"], r["cuda_rx"]) == ((2, 8) if cap else (0, 0)), "CRC launches")
+        require((r["cuda_tx"], r["cuda_rx"]) == ((app_mib // 4, bundles) if cap else (0, 0)), "CRC launches")
         elapsed = r["seconds"] + (r["app_tx_ms"] + r["app_rx_ms"])/1000
-        expected.update(serial_s=elapsed, serial_kib_s=8192/elapsed)
+        expected.update(serial_s=elapsed, serial_kib_s=app_mib*1024/elapsed)
     for key, value in expected.items():
         require(math.isclose(r[key], value, rel_tol=1e-5, abs_tol=1e-6), f"bad {key}")
     if "pipeline_hops" in row:
