@@ -29,7 +29,7 @@ def cpu_seconds(proc):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size):
+def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size, dual):
     """Check private runtime evidence and return only non-secret counters."""
     run = root / "native"
     if arm == "c":
@@ -43,6 +43,7 @@ def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size)
                                             and "Status = -17" in line for line in log.splitlines())
         return dict(archived_frames="", window=0, gcm_tx=0, launches_tx=0, gcm_rx=0,
                     launches_rx=0, ack0_replays=0, **events)
+    splits = {}
     counts = {"window": 16 if window else 1}
     for n, direction in ((1, "tx"), (5, "rx")):
         log = (run / f"node{n}.log").read_text(errors="replace")
@@ -63,6 +64,16 @@ def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size)
         kernels = re.findall(rf"^CUDA_LAUNCHES {direction}=(\d+)$", log, re.MULTILINE)
         require(len(kernels) == int(cuda_gcm), "missing or unexpected launch evidence")
         launches = int(kernels[0]) if kernels else 0
+        split_log = re.findall(rf"^CUDA_SPLITS {direction}=(\d+)$", log, re.MULTILINE)
+        require(len(split_log) == int(dual) and log.splitlines().count("CUDA_STREAMS=2") == int(dual),
+                "incorrect stream configuration")
+        split = int(split_log[0]) if dual else 0
+        if dual:
+            splits[direction] = split
+        counts[f"launches_{direction}"] = launches
+        # A split batch launches once per stream but is still one logical group.
+        launches -= split
+        require(0 <= split <= launches, "invalid split count")
         if batched and cuda_gcm:
             records = expected // 2
             require((records+batch_size-1)//batch_size <= launches <= records,
@@ -72,7 +83,6 @@ def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size)
                 require(launches == groups, "source did not group ready bundles")
         else:
             require(launches == expected, "unexpected CUDA batching")
-        counts[f"launches_{direction}"] = launches
     counts["ack0_replays"] = int(replay)
     sink = run / "runtime/node5"
     session = (sink / "session").read_bytes()
@@ -85,7 +95,10 @@ def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size)
                     "plaintext record header visible in stored frame")
             frames += 1
     require(frames == count + 1, "archive size")
-    return dict(archived_frames=frames, **counts, **{f"missing_seq{n}": "" for n in range(1, 6)})
+    result = dict(archived_frames=frames, **counts, **{f"missing_seq{n}": "" for n in range(1, 6)})
+    if dual:
+        result.update(streams=2, splits_tx=splits["tx"], splits_rx=splits["rx"])
+    return result
 
 
 def trial(args, root, data):
@@ -95,6 +108,12 @@ def trial(args, root, data):
     window = rust and (args.build / "gpu/batch.enabled").is_file()
     require(not args.scalar_control or (window and cuda_gcm), "control requires a batched GPU build")
     batched = window and not args.scalar_control
+    stream_profile = (args.build / "gpu/streams.enabled").is_file()
+    single = getattr(args, "single_stream", False)
+    require(not single or (cuda_gcm and stream_profile and batched),
+            "single-stream control requires a GPU streams build")
+    dual = cuda_gcm and stream_profile and not single
+    require(not dual or batched, "two streams require batched GPU protection")
     size = 1024 * getattr(args, "segment_kib", 4)
     batch_size = getattr(args, "batch_size", 16)
     require(batch_size in (1, 2, 4, 8, 16), "batch limit must divide the 16-frame window")
@@ -175,6 +194,8 @@ def trial(args, root, data):
             if cuda_gcm and n in (1, 5):
                 env["BPNODE_CUDA_GCM"] = "1"
                 if batched:
+                    if dual:
+                        env["BPNODE_GCM_STREAMS"] = "2"
                     env["BPNODE_GCM_BATCH"] = "1"
                     env["BPNODE_GCM_BATCH_SIZE"] = str(batch_size)
             with log.open("ab") as stream:
@@ -276,7 +297,9 @@ def trial(args, root, data):
                    cpu_pct=100*sum(totals)/elapsed, cpu_s_mib=sum(totals)*1048576/len(data),
                    **{f"cpu{n}_s": totals[n] for n in range(1, 6)})
         row.update(segment_bytes=size, batch_size=batch_size if batched and cuda_gcm else 0)
-        row.update(evidence(root, args.arm, count, cuda_gcm, batched, gap, window, batch_size, size))
+        row.update(evidence(root, args.arm, count, cuda_gcm, batched, gap, window, batch_size, size, dual))
+        if stream_profile and not dual:
+            row.update(streams=int(single), splits_tx=0, splits_rx=0)
         return {k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()}
     finally:
         for n in list(lab.nodes):
@@ -293,6 +316,8 @@ def main():
     parser.add_argument("--segments", type=int, default=1024)
     parser.add_argument("--trial", type=int, default=1)
     parser.add_argument("--port", type=int, default=28500)
+    parser.add_argument("--single-stream", action="store_true",
+                        help="keep batching but disable the second CUDA stream")
     parser.add_argument("--scalar-control", action="store_true",
                         help="retain the same STCP window but run one CUDA launch per target")
     parser.add_argument("--segment-kib", choices=(4, 16, 64, 256, 1024), type=int, default=4)

@@ -9,7 +9,7 @@ from statistics import median
 from run_segment_sweep import add_confirmation_options, plan, read_rows, require
 
 
-def check_row(row, nested):
+def check_row(row, nested, *, single=False):
     """Cross-check clocks, payload accounting, custody and both CUDA paths."""
     r = {k: float(v) for k, v in row.items() if v and k not in ("arm", "mode", "sha256")}
     require(all(math.isfinite(v) and v >= 0 for v in r.values()), "bad measurement")
@@ -38,15 +38,42 @@ def check_row(row, nested):
                 "C custody evidence")
     else:
         require(r["window"] == 16 and r["archived_frames"] == count + 1, "archive or window")
+    stream_fields = {"streams", "splits_tx", "splits_rx"}
+    dual = bool(stream_fields.intersection(row)) and not single
+    tx_split = rx_split = 0
+    if single:
+        require(cap and int(row["streams"]) == 1 and r["splits_tx"] == r["splits_rx"] == 0,
+                "invalid single-stream control")
+    if dual:
+        require(stream_fields <= row.keys(), "incomplete stream evidence")
+        tx_split, rx_split = int(row["splits_tx"]), int(row["splits_rx"])
+        require(int(row["streams"]) == (2 if cap else 0), "unexpected stream count")
+        require(cap or tx_split == rx_split == 0, "non-GPU splits")
     if cap:
         replay = int(row["ack0_replays"])
         require(0 <= replay <= int(gap), "unexpected GCM replay")
         require(r["gcm_tx"] == 2*(count+1) and r["gcm_rx"] == 2*(count+1+replay), "GCM counts")
-        require(r["launches_tx"] == gap + (count+cap-gap)//cap, "source launch count")
+        tx_groups = int(row["launches_tx"]) - tx_split
+        require(tx_groups == gap + (count+cap-gap)//cap, "source group count")
         received = count + 1 + replay
-        launches = int(row["launches_rx"])
-        require(gap + (received-gap+cap-1)//cap <= launches <= received, "sink launch count")
-        r["fill"] = received/launches
+        rx_groups = int(row["launches_rx"]) - rx_split
+        require(gap + (received-gap+cap-1)//cap <= rx_groups <= received, "sink group count")
+        if dual:
+            # At the four fixture sizes, headers and the lone EOF cannot
+            # move a group with one fewer data record across 1 MiB.
+            threshold = 1048576 // size
+            full, tail = divmod(count - gap, cap)
+            expected_splits = (gap and threshold == 1) + full*(cap >= threshold) + (tail >= threshold)
+            require(tx_split == expected_splits, "source split count")
+            require(0 <= rx_split <= rx_groups, "sink split count")
+            # Split groups each hold threshold..cap data records. At most
+            # one unsplit group can contain only the EOF.
+            small = rx_groups - rx_split
+            minimum = rx_split*threshold + max(0, small-1)
+            maximum = rx_split*cap + small*min(cap, threshold-1)
+            require((not rx_split or cap >= threshold) and minimum <= received-1 <= maximum,
+                    "inconsistent sink split evidence")
+        r["fill"] = received/rx_groups
     else:
         require(all(r[key] == 0 for key in ("ack0_replays", "gcm_rx", "gcm_tx",
                                             "launches_rx", "launches_tx")), "unexpected GPU use")

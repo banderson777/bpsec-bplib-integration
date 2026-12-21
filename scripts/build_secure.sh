@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 : "${QCBOR:?set QCBOR to the QCBOR installation prefix}"
 : "${MLIB:?set MLIB to the directory containing m-core.h}"
 [[ $OUT = /* && $RUST_REPO = /* && $QCBOR = /* && $MLIB = /* ]]
-[[ ${GPU_GCM:-0} =~ ^(0|1|batch)$ ]] || { echo "GPU_GCM must be 0, 1 or batch" >&2; exit 2; }
+[[ ${GPU_GCM:-0} =~ ^(0|1|batch|streams)$ ]] || { echo "GPU_GCM must be 0, 1, batch or streams" >&2; exit 2; }
 [[ ${LARGE_SEGMENTS:-0} =~ ^[01]$ ]] || { echo "LARGE_SEGMENTS must be 0 or 1" >&2; exit 2; }
 S="$OUT/src"
 mkdir "$S"
@@ -68,6 +68,7 @@ for arm in cpu gpu; do
     cp "$CARGO_TARGET_DIR/release/examples/x25_node" "$OUT/apps/$arm"
     if [[ $arm = gpu && ${GPU_GCM:-0} != 0 ]]; then
         touch "$OUT/gpu/gcm.enabled"
-        if [[ $GPU_GCM = batch ]]; then touch "$OUT/gpu/batch.enabled"; fi
+        if [[ $GPU_GCM = streams ]]; then touch "$OUT/gpu/streams.enabled"; fi
+        if [[ $GPU_GCM = batch || $GPU_GCM = streams ]]; then touch "$OUT/gpu/batch.enabled"; fi
     fi
 done

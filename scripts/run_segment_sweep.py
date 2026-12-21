@@ -67,7 +67,11 @@ def main():
         nested = name == "sweep-x25.csv"
         path = build / name
         require(args.resume or not path.exists(), "use a fresh directory or --resume")
-        skip = len(read_rows(path, nested, args.confirm)) if path.exists() else 0
+        existing = read_rows(path, nested, args.confirm) if path.exists() else []
+        if existing:
+            require(("streams" in existing[0]) == (build / "gpu/streams.enabled").is_file(),
+                    "cannot resume across CUDA stream profiles")
+        skip = len(existing)
         driver = Path(__file__).with_name("secure_x25.py" if nested else "compare_secure.py")
         for index, (size, trial, mode, arm, batch) in enumerate(plan(nested, args.confirm)):
             port += 10
