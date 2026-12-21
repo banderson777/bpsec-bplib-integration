@@ -109,6 +109,11 @@ def trial(args, root, data):
     require(not args.scalar_control or (window and cuda_gcm), "control requires a batched GPU build")
     batched = window and not args.scalar_control
     stream_profile = (args.build / "gpu/streams.enabled").is_file()
+    pipeline_profile = (args.build / "gpu/pipeline.enabled").is_file()
+    final_only = getattr(args, "final_hop_only", False)
+    require(not final_only or (pipeline_profile and cuda_gcm), "control requires a GPU pipeline build")
+    pipeline = pipeline_profile and not final_only
+    require(not pipeline or stream_profile, "pipeline requires the streams build")
     single = getattr(args, "single_stream", False)
     require(not single or (cuda_gcm and stream_profile and batched),
             "single-stream control requires a GPU streams build")
@@ -189,7 +194,9 @@ def trial(args, root, data):
             env = os.environ.copy()
             if large and n in (1, 5):
                 env["BPNODE_SEGMENT_BYTES"] = str(size)
-            if window and n in (4, 5):
+            if pipeline:
+                env["BPNODE_STCP_PIPELINE"] = "1"
+            if window and (pipeline or n in (4, 5)):
                 env["BPNODE_STCP_WINDOW"] = "16"
             if cuda_gcm and n in (1, 5):
                 env["BPNODE_CUDA_GCM"] = "1"
@@ -300,6 +307,14 @@ def trial(args, root, data):
         row.update(evidence(root, args.arm, count, cuda_gcm, batched, gap, window, batch_size, size, dual))
         if stream_profile and not dual:
             row.update(streams=int(single), splits_tx=0, splits_rx=0)
+        if pipeline_profile:
+            if rust:
+                for n in range(1, 6):
+                    log = (lab.run / f"node{n}.log").read_text(errors="replace")
+                    generations = 2 if gap and n in (3, 4) else 1
+                    require(log.splitlines().count("STCP_PIPELINE=16") == (generations if pipeline else 0),
+                            f"node {n} did not confirm the pipeline")
+            row.update(pipeline_hops=(4 if pipeline else 1) if rust else 0)
         return {k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()}
     finally:
         for n in list(lab.nodes):
@@ -316,6 +331,8 @@ def main():
     parser.add_argument("--segments", type=int, default=1024)
     parser.add_argument("--trial", type=int, default=1)
     parser.add_argument("--port", type=int, default=28500)
+    parser.add_argument("--final-hop-only", action="store_true",
+                        help="control with only the last hop windowed and per-record publication")
     parser.add_argument("--single-stream", action="store_true",
                         help="keep batching but disable the second CUDA stream")
     parser.add_argument("--scalar-control", action="store_true",

@@ -9,7 +9,7 @@ from statistics import median
 from run_segment_sweep import add_confirmation_options, plan, read_rows, require
 
 
-def check_row(row, nested, *, single=False):
+def check_row(row, nested, *, single=False, final_only=False):
     """Cross-check clocks, payload accounting, custody and both CUDA paths."""
     r = {k: float(v) for k, v in row.items() if v and k not in ("arm", "mode", "sha256")}
     require(all(math.isfinite(v) and v >= 0 for v in r.values()), "bad measurement")
@@ -33,6 +33,10 @@ def check_row(row, nested, *, single=False):
         expected.update(serial_s=elapsed, serial_kib_s=8192/elapsed)
     for key, value in expected.items():
         require(math.isclose(r[key], value, rel_tol=1e-5, abs_tol=1e-6), f"bad {key}")
+    if "pipeline_hops" in row:
+        expected_hops = (1 if final_only else 4) if arm != "c" else 0
+        require("streams" in row and int(row["pipeline_hops"]) == expected_hops,
+                "incorrect pipeline settings")
     if arm == "c":
         require(r["window"] == 0 and all(r[f"missing_seq{n}"] == 0 for n in range(1, 6)),
                 "C custody evidence")

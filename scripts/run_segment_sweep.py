@@ -71,6 +71,8 @@ def main():
         if existing:
             require(("streams" in existing[0]) == (build / "gpu/streams.enabled").is_file(),
                     "cannot resume across CUDA stream profiles")
+            require(("pipeline_hops" in existing[0]) == (build / "gpu/pipeline.enabled").is_file(),
+                    "cannot resume across pipeline profiles")
         skip = len(existing)
         driver = Path(__file__).with_name("secure_x25.py" if nested else "compare_secure.py")
         for index, (size, trial, mode, arm, batch) in enumerate(plan(nested, args.confirm)):

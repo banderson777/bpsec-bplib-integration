@@ -462,6 +462,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/large_mission.py` resizes the temporary cFS build for up to 1 MiB of data per segment.
 - `scripts/run_segment_sweep.py` runs the [encrypted segment and GPU batch comparison](wsl-gpu-segments.md) and [optimized CUDA follow-ups](wsl-gpu-optimized.md).
 - `scripts/compare_streams.py` alternates and verifies [one- versus two-stream CUDA controls](wsl-gpu-streams.md).
+- `scripts/compare_pipeline.py` measures [final-hop and four-hop custody on the same GPU build](wsl-gpu-pipeline.md).
 - `scripts/report_segment_sweep.py` verifies the sweep CSVs and compares each build with Rust CPU.
 - `scripts/run_secure.sh` schedules the standard and nested comparisons.
 - `scripts/run_gcm_control.sh` measures one launch per target with the same [final-hop window as the batched GPU trials](wsl-gpu-gcm-batch.md).
