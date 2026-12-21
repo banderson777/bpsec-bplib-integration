@@ -464,6 +464,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/compare_streams.py` alternates and verifies [one- versus two-stream CUDA controls](wsl-gpu-streams.md).
 - `scripts/compare_pipeline.py` measures [final-hop and four-hop custody on the same GPU build](wsl-gpu-pipeline.md).
 - `scripts/compare_application.py` runs and reports the [repeated checksummed application trials](wsl-gpu-application.md).
+- `scripts/compare_recovery.py` alternates [GPU recovery controls](wsl-gpu-recovery.md) and compares recovery gaps across full application runs.
 - `scripts/test_compare_application.py` checks trial rotation, input bounds and measurement validation offline.
 - `scripts/report_segment_sweep.py` verifies the sweep CSVs and compares each build with Rust CPU.
 - `scripts/run_secure.sh` schedules the standard and nested comparisons.

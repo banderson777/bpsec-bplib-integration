@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from compare_application import ARMS, SIZES, plan, read
+from compare_recovery import read as read_controls
 from report_segment_sweep import check_row
 from secure_x25 import MIB, read_frames
 
@@ -41,6 +42,25 @@ class ApplicationComparison(unittest.TestCase):
         self.assertEqual(len(rows), 40)
         for row in rows:
             check_row(row, True)
+
+    def test_recovery_controls(self):
+        """Check build labels, matching inputs, timing and audit evidence in GPU pairs."""
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        controls = read_controls(docs / "wsl-gpu-recovery-pairs.csv")
+        self.assertEqual(len(read(docs / "wsl-gpu-recovery.csv")), 400)
+        self.assertEqual(len(controls), 32)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pair.csv"
+            for field, value in (("updated", "0"), ("sha256", "00"*32), ("mode", "live"),
+                                 ("recovery_s", "0"), ("offline_s", "5"), ("batch_size", "1"),
+                                 ("audited", "0"), ("cuda_rx", "0"), ("streams", "1")):
+                with self.subTest(field=field):
+                    with path.open("w", newline="") as stream:
+                        writer = csv.DictWriter(stream, fieldnames=controls[0])
+                        writer.writeheader()
+                        writer.writerows([controls[0], dict(controls[1], **{field: value})])
+                    with self.assertRaises(RuntimeError):
+                        read_controls(path, partial=True)
 
     def test_evidence(self):
         """Validate published trials and reject an incomplete or altered resume prefix."""
