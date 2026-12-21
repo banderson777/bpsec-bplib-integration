@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from statistics import median
 
-from run_segment_sweep import plan, read_rows, require
+from run_segment_sweep import add_confirmation_options, plan, read_rows, require
 
 
 def check_row(row, nested):
@@ -117,6 +117,6 @@ if __name__ == "__main__":
     parser.add_argument("csv", type=Path)
     kind = parser.add_mutually_exclusive_group()
     kind.add_argument("--nested", action="store_true")
-    kind.add_argument("--confirm", action="store_true")
+    add_confirmation_options(kind)
     args = parser.parse_args()
     report(read(args.csv, args.nested, args.confirm), args.nested)

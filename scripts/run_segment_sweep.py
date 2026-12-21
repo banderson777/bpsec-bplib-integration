@@ -12,7 +12,8 @@ def plan(nested, confirm=False):
     """Yield trial identity in fixed execution order for running and checking."""
     if confirm:
         require(not nested, "confirmation uses standard input")
-        pair = [("cpu", 0), ("gpu", 1)]
+        require(confirm in (1, 4, 16), "unexpected confirmation batch")
+        pair = [("cpu", 0), ("gpu", int(confirm))]
         for trial in range(1, 9):
             for arm, batch in pair:
                 yield 256, trial, "live", arm, batch
@@ -41,19 +42,27 @@ def read_rows(path, nested, confirm=False):
     return rows
 
 
+def add_confirmation_options(group):
+    """Keep the original cap-one command and allow other sweep configurations."""
+    group.add_argument("--confirm", action="store_const", const=1, help="repeat 256 KiB CPU vs GPU 1")
+    group.add_argument("--confirm-batch", dest="confirm", type=int, choices=(1, 4, 16),
+                       help="repeat 256 KiB live pairs with the selected GPU cap")
+
+
 def main():
     """Use a private fresh build directory and retain runtime evidence for audit."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--confirm", action="store_true", help="only repeat 256 KiB CPU vs GPU 1")
+    add_confirmation_options(parser.add_mutually_exclusive_group())
     parser.add_argument("--port", type=int)
     args = parser.parse_args()
     build = args.build.resolve()
     require(all((build / marker).is_file() for marker in
                 ("large.enabled", "gpu/gcm.enabled", "gpu/batch.enabled")), "wrong build profile")
     port = args.port if args.port is not None else (27000 if args.confirm else 25000)
-    files = ["confirm.csv"] if args.confirm else ["sweep.csv", "sweep-x25.csv"]
+    confirmation = "confirm.csv" if args.confirm == 1 else f"confirm-{args.confirm}.csv"
+    files = [confirmation] if args.confirm else ["sweep.csv", "sweep-x25.csv"]
     for name in files:
         nested = name == "sweep-x25.csv"
         path = build / name

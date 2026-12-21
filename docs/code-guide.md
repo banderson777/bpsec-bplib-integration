@@ -460,7 +460,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/report_x25.py` verifies the balanced matrix and prints median performance tables.
 - `scripts/build_secure.sh` prepares a disposable [encrypted WSL mission](wsl-secure.md) and three builds.
 - `scripts/large_mission.py` resizes the temporary cFS build for up to 1 MiB of data per segment.
-- `scripts/run_segment_sweep.py` runs the [encrypted segment and GPU batch comparison](wsl-gpu-segments.md).
+- `scripts/run_segment_sweep.py` runs the [encrypted segment and GPU batch comparison](wsl-gpu-segments.md) and [optimized CUDA follow-ups](wsl-gpu-optimized.md).
 - `scripts/report_segment_sweep.py` verifies the sweep CSVs and compares each build with Rust CPU.
 - `scripts/run_secure.sh` schedules the standard and nested comparisons.
 - `scripts/run_gcm_control.sh` measures one launch per target with the same [final-hop window as the batched GPU trials](wsl-gpu-gcm-batch.md).
