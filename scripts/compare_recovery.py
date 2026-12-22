@@ -92,13 +92,57 @@ def report(rows):
               f"{median(delta):.1f} | {sum(d>0 for d in delta)}/4 | {costs[0]:.4f} | {costs[1]:.4f} |")
 
 
-def matrix_report(reference, current, controls):
+def host_report(rows):
+    """Show mission CPU over the complete trial, including the offline period."""
+    print("| KiB | Previous CPU % | Updated CPU % | CPU s/MiB change | Lower CPU % | "
+          "Lower CPU s/MiB | Faster and lower cost |")
+    print("|" + " ---: |"*7)
+    for size in SIZES:
+        groups = [[r for r in rows if int(r["segment_bytes"]) == size*1024 and int(r["updated"]) == i]
+                  for i in (0, 1)]
+        usage, cost = [[median(float(r[k]) for r in group) for group in groups]
+                       for k in ("cpu_pct", "cpu_s_mib")]
+
+        def wins(*keys):
+            """Count strict improvements in every specified measure within each trial."""
+            return sum(all(float(a[k]) > float(b[k]) for k in keys) for a, b in zip(*groups))
+
+        print(f"| {size} | {usage[0]:.2f} | {usage[1]:.2f} | {100*(cost[1]/cost[0]-1):+.1f}% | "
+              f"{wins('cpu_pct')}/4 | {wins('cpu_s_mib')}/4 | {wins('cpu_s_mib', 'recovery_s')}/4 |")
+
+
+def application_cost(before, after):
+    """Compare complete GPU application trials across sweeps with equal inputs."""
+    from compare_application import combined_cpu
+    print("| KiB | Contact | Previous CPU % | Updated CPU % | Previous CPU s/MiB | "
+          "Updated CPU s/MiB | Lower cost | Median rate change | Median first change ms |")
+    print("|" + " ---: |"*9)
+    for size in SIZES:
+        for mode in ("live", "gap"):
+            groups = [[r for r in rows if r["arm"] == "gpu" and r["mode"] == mode and
+                       int(r["segment_bytes"]) == size*1024] for rows in (before, after)]
+            usage = [median(100*combined_cpu(r)/float(r["serial_s"]) for r in group)
+                     for group in groups]
+            cost = [median(combined_cpu(r)/32 for r in group) for group in groups]
+            pairs = list(zip(*groups))
+            lower = sum(combined_cpu(a) > combined_cpu(b) for a, b in pairs)
+            rate = median(100*(float(b["serial_kib_s"])/float(a["serial_kib_s"])-1) for a, b in pairs)
+            first = median(float(b["first_ms"])-float(a["first_ms"]) for a, b in pairs)
+            print(f"| {size} | {mode} | {usage[0]:.1f} | {usage[1]:.1f} | {cost[0]:.4f} | "
+                  f"{cost[1]:.4f} | {lower}/{len(pairs)} | {rate:+.1f}% | {first:+.1f} |")
+
+
+def matrix_report(reference, current, controls, *, host_cost=False):
     """Match GPU runs to their CPU peers and compare gaps across the two full sweeps."""
     from compare_application import read as read_matrix
     before, after = read_matrix(reference), read_matrix(current)
     require(all(a["sha256"] == b["sha256"] for a, b in zip(before, after)), "changed application inputs")
     digests = {r["segment_bytes"]: r["sha256"] for r in after if r["payload_mib"] == "2"}
     require(all(digests[r["segment_bytes"]] == r["sha256"] for r in controls), "changed control inputs")
+
+    if host_cost:
+        print()
+        application_cost(before, after)
 
     def pairs(rows, size):
         """Use one CPU measurement per payload, segment, contact and round."""
@@ -141,6 +185,7 @@ if __name__ == "__main__":
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--matrices", nargs=2, type=Path, metavar=("PRIOR", "UPDATED"),
                         help="also report CPU and GPU differences across two full application CSVs")
+    parser.add_argument("--host-cost", action="store_true", help="include paired mission and application CPU tables")
     args = parser.parse_args()
     if args.build:
         require(args.previous and args.rust, "supply --previous and --rust")
@@ -148,5 +193,8 @@ if __name__ == "__main__":
                        args.port, args.resume)
     controls = read(args.csv)
     report(controls)
+    if args.host_cost:
+        print()
+        host_report(controls)
     if args.matrices:
-        matrix_report(*args.matrices, controls)
+        matrix_report(*args.matrices, controls, host_cost=args.host_cost)

@@ -2,6 +2,8 @@
 
 21 December 2026 UTC · [400 application transfers](wsl-gpu-recovery.csv) · [32 GPU controls](wsl-gpu-recovery-pairs.csv) · [Previous study](wsl-gpu-application.md) · [Rust implementation and timings](https://github.com/banderson777/bpsec-bplib-rust/blob/fbfb87596ed2f5eb9480d6978f126c48809277ef/docs/gpu-recovery.md)
 
+See the [host CPU and recovery follow-up](wsl-gpu-host-cost.md) for the next comparison.
+
 **The updated Rust GPU build recovered sooner in all 16 matched
 old/new pairs.** Median recovery time fell by 39.3% at 16 KiB, 36.4%
 at 64 KiB, 29.3% at 256 KiB and 14.7% at 1 MiB. All one-second

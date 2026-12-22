@@ -53,7 +53,8 @@ class ApplicationComparison(unittest.TestCase):
             path = Path(tmp) / "pair.csv"
             for field, value in (("updated", "0"), ("sha256", "00"*32), ("mode", "live"),
                                  ("recovery_s", "0"), ("offline_s", "5"), ("batch_size", "1"),
-                                 ("audited", "0"), ("cuda_rx", "0"), ("streams", "1")):
+                                 ("audited", "0"), ("cuda_rx", "0"), ("streams", "1"),
+                                 ("cpu5_s", "99"), ("cpu_pct", "nan"), ("cpu_s_mib", "0")):
                 with self.subTest(field=field):
                     with path.open("w", newline="") as stream:
                         writer = csv.DictWriter(stream, fieldnames=controls[0])
@@ -61,6 +62,42 @@ class ApplicationComparison(unittest.TestCase):
                         writer.writerows([controls[0], dict(controls[1], **{field: value})])
                     with self.assertRaises(RuntimeError):
                         read_controls(path, partial=True)
+
+    def test_host_cost_study(self):
+        """Validate the published sweeps and reproduce all four comparison tables."""
+        from compare_recovery import host_report, matrix_report, report
+        from contextlib import redirect_stdout
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        controls = read_controls(docs / "wsl-gpu-host-cost-pairs.csv")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            report(controls)
+            print()
+            host_report(controls)
+            matrix_report(docs / "wsl-gpu-recovery.csv", docs / "wsl-gpu-host-cost.csv",
+                          controls, host_cost=True)
+        tables = out.getvalue().strip().split("\n\n")
+        self.assertEqual(len(tables), 4)
+        published = (docs / "wsl-gpu-host-cost.md").read_text()
+        for table in tables:
+            self.assertIn(table, published)
+
+    def test_host_cost(self):
+        """Check pair orientation, strict wins and separation of elapsed and CPU time."""
+        from compare_recovery import host_report
+        from contextlib import redirect_stdout
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        controls = read_controls(docs / "wsl-gpu-recovery-pairs.csv")
+        for row in controls:
+            updated = int(row["updated"])
+            row.update(cpu_pct=20+updated, cpu_s_mib=2-updated, recovery_s=2)
+            if int(row["trial"]) <= 2:
+                row["recovery_s"] -= updated
+        out = io.StringIO()
+        with redirect_stdout(out):
+            host_report(controls)
+        for size in SIZES:
+            self.assertIn(f"| {size} | 20.00 | 21.00 | -50.0% | 0/4 | 4/4 | 2/4 |", out.getvalue())
 
     def test_evidence(self):
         """Validate published trials and reject an incomplete or altered resume prefix."""
