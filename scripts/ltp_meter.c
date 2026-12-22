@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Linux-only measurement shim for the benchmark sender. Record successful
+ * sends on the two loopback LTP paths. Never log key or payload bytes.
+ */
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+
+static int output = -1, data_port;
+
+__attribute__((constructor)) static void init_meter(void)
+{
+    const char *port = getenv("METER_PORT");
+    if (!port) return;
+    data_port = atoi(port);
+    output = open("tx.bin", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (output < 0) _exit(93);
+}
+
+static void record(int fd, const struct sockaddr *addr, ssize_t sent, const unsigned char *bytes)
+{
+    if (sent <= 0 || output < 0) return;
+    int saved = errno;
+    struct sockaddr_in peer = {0}, local = {0};
+    socklen_t size = sizeof(peer);
+    if (addr && addr->sa_family == AF_INET) peer = *(const struct sockaddr_in *)addr;
+    else if (!addr) getpeername(fd, (struct sockaddr *)&peer, &size);
+    int dest = ntohs(peer.sin_port);
+    if (dest != data_port)
+    {
+        size = sizeof(local);
+        getsockname(fd, (struct sockaddr *)&local, &size);
+    }
+    if (peer.sin_addr.s_addr == htonl(INADDR_LOOPBACK) &&
+        (dest == data_port || ntohs(local.sin_port) == data_port + 10))
+    {
+        struct timespec ts;
+        if (!bytes || clock_gettime(CLOCK_MONOTONIC, &ts)) _exit(94);
+        uint64_t row[] = {ts.tv_sec * 1000000000ULL + ts.tv_nsec, sent, *bytes, dest};
+        if (write(output, row, sizeof(row)) != sizeof(row)) _exit(95);
+    }
+    errno = saved;
+}
+
+ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
+{
+    ssize_t n = syscall(SYS_sendmsg, fd, msg, flags);
+    if (n > 0)
+    {
+        const unsigned char *bytes = NULL;
+        for (size_t i = 0; i < msg->msg_iovlen; ++i)
+            if (msg->msg_iov[i].iov_len) { bytes = msg->msg_iov[i].iov_base; break; }
+        record(fd, msg->msg_name, n, bytes);
+    }
+    return n;
+}
+
+ssize_t sendto(int fd, const void *buf, size_t len, int flags, const struct sockaddr *addr, socklen_t size)
+{
+    ssize_t n = syscall(SYS_sendto, fd, buf, len, flags, addr, size);
+    record(fd, addr, n, buf);
+    return n;
+}
+
+ssize_t send(int fd, const void *buf, size_t len, int flags)
+{
+    return sendto(fd, buf, len, flags, NULL, 0);
+}

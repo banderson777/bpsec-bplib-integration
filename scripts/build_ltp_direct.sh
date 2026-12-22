@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Called from build_secure.sh after BSL setup, inside the disposable copy.
+set -euo pipefail
+[[ "$PWD" == "$OUT/src" && ! -e .git && ! -e "$OUT/rust" ]]
+[[ ${LARGE_SEGMENTS:-0} = 0 && ${GPU_GCM:-0} = 0 ]]
+mkdir "$OUT/rust"
+git -C "$RUST_REPO" archive HEAD | tar -xf - -C "$OUT/rust"
+git -C "$RUST_REPO" rev-parse HEAD > "$OUT/rust.commit"
+python3 - <<'PY'
+from pathlib import Path
+
+def change(path, old, new):
+    """Refuse to benchmark a changed fixture without reviewing it first."""
+    file = Path(path)
+    text = file.read_text()
+    if text.count(old) != 1:
+        raise SystemExit(f"review direct LTP fixture in {file}")
+    file.write_text(text.replace(old, new))
+
+# Replace the linear lab's adjacent-neighbor map with a reciprocal direct
+# route. Both CCS endpoints remain pinned and verification stays enabled.
+bridge = 'integration/bplib_bsl_security.c'
+change(bridge, 'wire_source = sign ? epp_node : epp_node + 10;',
+       'wire_source = sign ? epp_node : 50;')
+change(bridge, 'wire_source - 10, 0))', '10, 0))')
+demo = 'bpnode/fsw/src/bpnode_demo.c'
+change(demo, 'pattern((node - 1) * 10, (node - 1) * 10, 0, 0)', 'pattern(10, 10, 0, 0)')
+change(demo, 'entry->ClaInPort = base + node;', 'entry->ClaInPort = base + 2;')
+change('bpnode/fsw/src/bpnode_ltp.c', 'local = 2097152 + node;',
+       'local = 2097152 + (node == 5 ? 2 : node);')
+
+# Use the native Rust workers. Only expand the file fixture and give it
+# a release gate after startup, equivalent to the C demo feed gate.
+change('../rust/examples/support/secure_epp_tests.rs',
+       '        for i in 0..4 {\n            let bytes = fs::read(format!("input/',
+       '''        fs::write("source-ready", []).unwrap();
+        while !Path::new("input/release").exists() {
+            thread::sleep(Duration::from_micros(100));
+        }
+        for i in 0..129 {
+            let bytes = fs::read(format!("input/''')
+PY
+CFLAGS='-O2 -Wno-error=maybe-uninitialized -Wno-error=array-bounds -Wno-error=stringop-overread' \
+    GIT_DIR=/dev/null python3 demo/five_node.py build --ltp --build-dir "$OUT/native"
+cc -std=gnu11 -shared -fPIC -O2 -Wall -Wextra -Werror scripts/ltp_meter.c -o "$OUT/meter.so"
+cd "$OUT/rust"
+build_file_host()
+{
+cargo test --release --locked --no-default-features --features software,epp,ltp \
+    --example cfs_bpnode_app --no-run --message-format=json > "$OUT/rust-build.jsonl"
+python3 - "$1" <<'PY'
+import sys
+import json
+from pathlib import Path
+import shutil
+
+build = Path('..')
+with (build / 'rust-build.jsonl').open() as stream:
+    host, = [r['executable'] for r in map(json.loads, stream)
+             if r.get('executable') and r['target']['name'] == 'cfs_bpnode_app']
+shutil.copy2(host, build / sys.argv[1])
+PY
+
+}
+
+build_file_host rust-host
+# Secondary control only. Use the larger reply queue at the receiver
+# and continue to use the original worker binary for all Rust senders.
+python3 - <<'PY'
+from pathlib import Path
+p = Path('examples/support/secure_epp.rs')
+s = p.read_text()
+old = 'memory::Lease)>(8);'
+if s.count(old) != 1:
+    raise SystemExit('review custody reply queue control')
+p.write_text(s.replace(old, 'memory::Lease)>(256);'))
+PY
+build_file_host rust-wide

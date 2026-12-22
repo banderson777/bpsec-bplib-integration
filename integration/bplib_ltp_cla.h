@@ -42,6 +42,9 @@ void BP_LtpClose(BP_LtpRx *rx);
 /** Nonblocking. Returns bytes copied, zero for idle/control/replay or -1 for I/O failure.
  * After a positive result call BP_LtpFinish exactly once before polling again. */
 int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity);
+/** Nonblocking BP_LtpPoll variant. Consume at most 32 queued datagrams
+ * through the first complete block. The same BP_LtpFinish rule applies. */
+int BP_LtpPollBurst(BP_LtpRx *rx, void *wire, size_t capacity);
 /** Report only admitted blocks. A rejection permits the next checkpoint retry. */
 void BP_LtpFinish(BP_LtpRx *rx, int accepted);
 /** Send one block, retry twice, require a matching complete report and send its ACK.

@@ -307,8 +307,9 @@ static Block *lookup(BP_LtpRx *rx, uint64_t session, const struct sockaddr_in *f
 
 /* Poll on the owning thread. Keep ACK and retry processing independent of
  * application admission. Reassemble at most one datagram on each call. */
-int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity)
+static int poll_one(BP_LtpRx *rx, void *wire, size_t capacity, int *consumed)
 {
+    *consumed = 0;
     if (!rx || !wire || rx->pending) return -1;
     rx->started = 1;
     if (rx->paused) return 0;
@@ -334,6 +335,7 @@ int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity)
     socklen_t len = sizeof(src);
     ssize_t got = recvfrom(rx->fd, rx->data, sizeof(rx->data), MSG_TRUNC, (struct sockaddr *)&src, &len);
     if (got < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? 0 : -1;
+    *consumed = 1;
     if (!got || (size_t)got > sizeof(rx->data) || src.sin_addr.s_addr != rx->ip.s_addr) return 0;
     size_t n = segment(rx->epp, rx->data, (size_t)got);
     if (!n) return 0;
@@ -404,6 +406,25 @@ int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity)
     rx->pending = b;
     memcpy(wire, b->bytes, b->size);
     return (int)b->size;
+}
+
+int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity)
+{
+    int consumed;
+    return poll_one(rx, wire, capacity, &consumed);
+}
+
+int BP_LtpPollBurst(BP_LtpRx *rx, void *wire, size_t capacity)
+{
+    /* Charge every dequeued datagram, including control and rejected input.
+     * Stop immediately on pending admission, an error or an empty socket. */
+    for (unsigned i = 0; i < 32; ++i)
+    {
+        int consumed;
+        int n = poll_one(rx, wire, capacity, &consumed);
+        if (n || !consumed) return n;
+    }
+    return 0;
 }
 
 /* Commit the positive receipt only after the BPA accepted the entire ADU. */

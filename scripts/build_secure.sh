@@ -44,8 +44,14 @@ cmake -S BSL -B BSL/build/default -DCMAKE_BUILD_TYPE=Release -DPROJECT_VERSION=0
     -DBUILD_UNITTEST=OFF -DBUILD_MOCK_BPA=ON -DBUILD_DOCS_API=OFF \
     -DBUILD_DOCS_MAN=OFF -DBSL_LOG_PLAINTEXT_ENABLE=OFF
 cmake --build BSL/build/default -j8
-GIT_DIR=/dev/null python3 demo/five_node.py build --build-dir "$OUT/native"
+if [[ ${LTP_DIRECT:-0} = 1 ]]; then
+    # Apply the two-node lab fixture only inside the fresh benchmark copy.
+    bash scripts/build_ltp_direct.sh
+else
+    GIT_DIR=/dev/null python3 demo/five_node.py build --build-dir "$OUT/native"
+fi
 )
+if [[ ${LTP_DIRECT:-0} = 1 ]]; then exit 0; fi
 if [[ ${LARGE_SEGMENTS:-0} = 1 ]]; then touch "$OUT/large.enabled"; fi
 mkdir "$OUT/apps"
 cc -std=gnu99 -O3 -Wall -Wextra -Iintegration \

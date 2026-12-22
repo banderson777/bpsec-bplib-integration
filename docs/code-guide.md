@@ -58,6 +58,10 @@ databases are outside this inventory.
 | `integration/epp_test_peer.c` | Native C echo peer for direct Rust EPP |
 | `integration/epp_hdtn_compare.cpp` | Standalone HDTN encoder comparison |
 | `integration/test_epp.py` | Header, invalid packet, size and peer isolation tests |
+| `scripts/build_ltp_direct.sh` | Private two-node [LTP benchmark](wsl-ltp.md) build via `scripts/build_secure.sh` |
+| `scripts/ltp_meter.c` | Linux sender-side UDP length, type, port and timing measurements |
+| `scripts/compare_ltp.py` | LTP custody trial driver, validation and tables |
+| `scripts/test_compare_ltp.py` | Offline timing, rate and dataset regression checks |
 | `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |
 | `integration/bplib_ltp_cla.c` | Bounded all-red UDP exchange, checkpoint replay and report matching |
 | `integration/ltp_test_peer.c` | Loopback C peer for the native Rust Software Bus test |

@@ -17,6 +17,7 @@ lib.BP_LtpOpen.restype = ct.c_void_p
 lib.BP_LtpPort.argtypes = [ct.c_void_p]
 lib.BP_LtpPort.restype = ct.c_uint16
 lib.BP_LtpPoll.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_size_t]
+lib.BP_LtpPollBurst.argtypes = lib.BP_LtpPoll.argtypes
 lib.BP_LtpFinish.argtypes = [ct.c_void_p, ct.c_int]
 lib.BP_LtpClose.argtypes = [ct.c_void_p]
 lib.BP_LtpClose.restype = lib.BP_LtpFinish.restype = None
@@ -80,6 +81,47 @@ class Ltp(unittest.TestCase):
         self.sock.settimeout(.04)
         with self.assertRaises(socket.timeout):
             self.sock.recv(96)
+
+    def test_burst(self):
+        """Bound control and invalid traffic and stop at each admission decision."""
+        rx = lib.BP_LtpOpen(ip, 0, ip, 128)
+        self.assertTrue(rx)
+        self.addCleanup(lib.BP_LtpClose, rx)
+        dest = ('127.0.0.1', lib.BP_LtpPort(rx))
+        buf = ct.create_string_buffer(3)
+
+        def burst():
+            """Poll the induct once, allowing up to 32 receives."""
+            return lib.BP_LtpPollBurst(rx, buf, len(buf))
+
+        self.assertEqual(burst(), 0)
+        # Exactly 32 datagrams before the first checkpoint. A zero-length
+        # datagram is consumed too. None of these may trigger admission.
+        for data in [b''] + [b'x'] * 30 + [bytes.fromhex('00 8100 02 00 01 00 02') + b'ab']:
+            self.sock.sendto(data, dest)
+        checkpoint = bytes.fromhex('03 8100 02 00 01 02 01 04 00') + b'c'
+        self.sock.sendto(checkpoint, dest)
+        self.sock.sendto(checkpoint, dest)
+        self.assertEqual(burst(), 0)
+        self.assertEqual(burst(), 3)
+        self.assertEqual(buf.raw, b'abc')
+        self.assertEqual(burst(), -1)
+        lib.BP_LtpFinish(rx, 0)
+        self.assertEqual(burst(), 3)
+        self.sock.settimeout(.05)
+        with self.assertRaises(socket.timeout):
+            self.sock.recv(96)
+        lib.BP_LtpFinish(rx, 1)
+        report = self.sock.recv(96)
+        serial, _ = take(report[5:])
+        self.sock.sendto(b'\x09' + report[1:5] + serial, dest)
+        self.sock.sendto(bytes.fromhex('00 8100 03 00 01 00 02') + b'xy', dest)
+        self.sock.sendto(bytes.fromhex('03 8100 03 00 01 02 01 05 00') + b'z', dest)
+        self.assertEqual(burst(), 3)
+        self.assertEqual(buf.raw, b'xyz')
+        lib.BP_LtpFinish(rx, 1)
+        self.assertEqual(self.sock.recv(96)[3], 3)
+        self.assertEqual(burst(), 0)
 
     def test_report_matching(self):
         """Partial or stale claims cannot complete a send. The retry must be identical."""
