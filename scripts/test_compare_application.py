@@ -14,6 +14,51 @@ from secure_x25 import MIB, read_frames
 class ApplicationComparison(unittest.TestCase):
     """Exercise the matrix, old fixture, parser bounds and rejection of bad evidence."""
 
+    def test_pipeline_generations(self):
+        """A truncated diagnostic before a restart must not hide the next exact marker."""
+        from compare_secure import check_pipeline
+        marker = b"STCP_PIPELINE=16\n"
+        first = marker + b"forward to 127."
+        check_pipeline(first + marker, [0, len(first)], 2, True, 3)
+        check_pipeline(b"", [0], 1, False, 3)
+        for a, b in ((marker*2, b""), (marker, b""), (marker, b"x"+marker),
+                     (b"", marker*2), (marker, marker*2)):
+            with self.assertRaises(RuntimeError):
+                check_pipeline(a+b, [0, len(a)], 2, True, 3)
+        with self.assertRaises(RuntimeError):
+            check_pipeline(marker, [0], 2, True, 3)
+
+    def test_delayed_completions(self):
+        """Reproduce the paired and application results and reject inconsistent clock data."""
+        from contextlib import redirect_stdout
+        from compare_application import report
+        from compare_recovery import matrix_report, tail_report
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        current = docs / "wsl-gpu-delay.csv"
+        published = (docs / "wsl-gpu-delay.md").read_text()
+        controls = read_controls(docs / "wsl-gpu-delay-pairs.csv", tail=True)
+        self.assertEqual(len(controls), 48)
+        self.assertEqual(len(read_controls(docs / "wsl-gpu-delay-early.csv", tail=True)), 48)
+        with redirect_stdout(io.StringIO()) as output:
+            tail_report(controls)
+            matrix_report(docs / "wsl-gpu-host-cost.csv", current, controls, host_cost=True)
+        for table in output.getvalue().strip().split("\n\n"):
+            self.assertIn(table, published)
+        with redirect_stdout(io.StringIO()) as output:
+            report(read(current))
+        self.assertIn(output.getvalue().strip(), published)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pair.csv"
+            for key, value in (("batch_size", "16"), ("mode", "live"), ("updated", "0"),
+                               ("sink_open_s", ""), ("sink_sync_s", "42"), ("sink_main_s", "-1")):
+                with self.subTest(key=key), path.open("w", newline="") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=controls[0])
+                    writer.writeheader()
+                    writer.writerows([controls[0], dict(controls[1], **{key: value})])
+                    stream.flush()
+                    with self.assertRaises(RuntimeError):
+                        read_controls(path, partial=True, tail=True)
+
     def test_rotation(self):
         """Every build visits each position exactly once in each five-round cell."""
         steps = list(plan())

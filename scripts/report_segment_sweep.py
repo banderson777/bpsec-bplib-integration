@@ -33,6 +33,16 @@ def check_row(row, nested, *, single=False, final_only=False, app_mib=8, bundles
         expected.update(serial_s=elapsed, serial_kib_s=app_mib*1024/elapsed)
     for key, value in expected.items():
         require(math.isclose(r[key], value, rel_tol=1e-5, abs_tol=1e-6), f"bad {key}")
+    workers = {"sink_main_s", "sink_open_s", "sink_admit_s", "sink_sync_s"}
+    if workers.intersection(row):
+        require(workers <= row.keys(), "incomplete sink clocks")
+        if arm == "c":
+            require(not workers.intersection(r), "unexpected C worker data")
+        else:
+            # /proc reports user and system ticks per thread, sampled
+            # separately from the process. Driver threads are excluded.
+            require(workers <= r.keys() and all(r[k] <= r["cpu5_s"] + .04 for k in workers),
+                    "inconsistent sink worker clocks")
     if "pipeline_hops" in row:
         expected_hops = (1 if final_only else 4) if arm != "c" else 0
         require("streams" in row and int(row["pipeline_hops"]) == expected_hops,

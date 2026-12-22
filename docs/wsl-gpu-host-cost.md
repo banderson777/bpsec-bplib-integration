@@ -2,6 +2,8 @@
 
 22 December 2026 UTC · [400 application trials](wsl-gpu-host-cost.csv) · [32 alternating controls](wsl-gpu-host-cost-pairs.csv) · [Previous study](wsl-gpu-recovery.md) · [Rust implementation and profiles](https://github.com/banderson777/bpsec-bplib-rust/blob/2506fb2b2a7507b1ec2e94f7f292883f1fd74bb1/docs/gpu-host-cost.md)
 
+See the [delayed CUDA completion follow-up](wsl-gpu-delay.md) for the next comparison.
+
 **The updated GPU build recovered faster and used less host CPU in
 all 16 alternating pairs.** Depending on segment size, median restart
 latency fell 7.6–13.2% and CPU seconds per padded MiB fell 8.0–20.9%.

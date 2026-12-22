@@ -29,6 +29,23 @@ def cpu_seconds(proc):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
+def sink_cpu(proc):
+    """Sample Linux sink workers without tracing individual data or CUDA operations."""
+    fields = dict(sink_main_s=0, sink_open_s=0, sink_admit_s=0, sink_sync_s=0)
+    names = {"sink-open": "sink_open_s", "sink-admit": "sink_admit_s", "sink-sync": "sink_sync_s"}
+    for task in Path(f"/proc/{proc.pid}/task").iterdir():
+        try:
+            stat = (task / "stat").read_text()
+        except (ProcessLookupError, FileNotFoundError):
+            continue
+        prefix, rest = stat.rsplit(")", 1)
+        key = "sink_main_s" if task.name == str(proc.pid) else names.get(prefix.split("(", 1)[1])
+        if key:
+            ticks = rest.split()
+            fields[key] += int(ticks[11]) + int(ticks[12])
+    return {k: v / os.sysconf("SC_CLK_TCK") for k, v in fields.items()}
+
+
 def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size, dual):
     """Check private runtime evidence and return only non-secret counters."""
     run = root / "native"
@@ -99,6 +116,15 @@ def evidence(root, arm, count, cuda_gcm, batched, gap, window, batch_size, size,
     if dual:
         result.update(streams=2, splits_tx=splits["tx"], splits_rx=splits["rx"])
     return result
+
+
+def check_pipeline(log, offsets, generations, enabled, node):
+    """Validate each launch independently even if termination left a partial last line."""
+    require(len(offsets) == generations, f"wrong process count for node {node}")
+    for generation, (start, stop) in enumerate(zip(offsets, offsets[1:] + [len(log)]), 1):
+        lines = log[start:stop].splitlines()
+        require(lines.count(b"STCP_PIPELINE=16") == int(enabled),
+                f"node {node} generation {generation} did not confirm the pipeline")
 
 
 def trial(args, root, data):
@@ -178,6 +204,8 @@ def trial(args, root, data):
         """The Rust destination archives records and never forwards them."""
         return all(not held(n) for n in range(1, 5 if rust else 6))
 
+    offsets = {n: [] for n in range(1, 6)}
+
     def start(n):
         """Launch a single node with the same directory and key scope after restart."""
         log = lab.run / f"node{n}.log"
@@ -206,6 +234,7 @@ def trial(args, root, data):
                     env["BPNODE_GCM_BATCH"] = "1"
                     env["BPNODE_GCM_BATCH_SIZE"] = str(batch_size)
             with log.open("ab") as stream:
+                offsets[n].append(stream.tell())
                 lab.nodes[n] = subprocess.Popen(cmd, cwd=folder(n), env=env, stdout=stream,
                                                 stderr=subprocess.STDOUT)
             marker = folder(n) / ("ready" if n in (1, 5) else "store.db")
@@ -239,6 +268,8 @@ def trial(args, root, data):
             wait(lambda: all(any(f"contact={k} started" in (lab.run / f"node{n}.log").read_text(
                 errors="replace") for k in (0, 1)) for n in range(1, 6)), 30)
         time.sleep(1)
+        sample_sink = os.environ.get("DTN_SINK_CPU") == "1"
+        baseline = sink_cpu(lab.nodes[5]) if sample_sink and rust else {}
         bases = {n: cpu_seconds(proc) for n, proc in lab.nodes.items()}
         started = True
         begin = clock()
@@ -268,6 +299,7 @@ def trial(args, root, data):
         for n, proc in lab.nodes.items():
             totals[n] += cpu_seconds(proc) - bases[n]
         started = False
+        workers = sink_cpu(lab.nodes[5]) if baseline else {}
         quiet = None
         deadline = clock() + 90
         while clock() < deadline:
@@ -310,11 +342,13 @@ def trial(args, root, data):
         if pipeline_profile:
             if rust:
                 for n in range(1, 6):
-                    log = (lab.run / f"node{n}.log").read_text(errors="replace")
+                    log = (lab.run / f"node{n}.log").read_bytes()
                     generations = 2 if gap and n in (3, 4) else 1
-                    require(log.splitlines().count("STCP_PIPELINE=16") == (generations if pipeline else 0),
-                            f"node {n} did not confirm the pipeline")
+                    check_pipeline(log, offsets[n], generations, pipeline, n)
             row.update(pipeline_hops=(4 if pipeline else 1) if rust else 0)
+        if sample_sink:
+            for k in ("sink_main_s", "sink_open_s", "sink_admit_s", "sink_sync_s"):
+                row[k] = workers[k] - baseline[k] if rust else ""
         return {k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()}
     finally:
         for n in list(lab.nodes):
