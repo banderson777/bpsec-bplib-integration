@@ -2,6 +2,8 @@
 
 22 December 2026 UTC · [400 transfers](wsl-gpu-delay.csv) · [48 matched controls](wsl-gpu-delay-pairs.csv) · [Previous sweep](wsl-gpu-host-cost.md) · [Rust implementation and delay experiments](https://github.com/banderson777/bpsec-bplib-rust/blob/1a00ff495eae27870724db1298f35cd2c1a0863e/docs/gpu-delay.md)
 
+See the [sink publication and recovery follow-up](wsl-gpu-publication.md).
+
 **The 7.438 s recovery did not recur.** The same trial (2 MiB
 bundles, 16 KiB segments, batch cap 1, round 2) recovered in 2.216 s,
 using 0.98 sink CPU seconds. The five matching rounds ranged from

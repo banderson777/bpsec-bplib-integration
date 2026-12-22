@@ -32,7 +32,8 @@ def cpu_seconds(proc):
 def sink_cpu(proc):
     """Sample Linux sink workers without tracing individual data or CUDA operations."""
     fields = dict(sink_main_s=0, sink_open_s=0, sink_admit_s=0, sink_sync_s=0)
-    names = {"sink-open": "sink_open_s", "sink-admit": "sink_admit_s", "sink-sync": "sink_sync_s"}
+    names = {"sink-open": "sink_open_s", "sink-admit": "sink_admit_s",
+             "sink-sync": "sink_sync_s", "sink-stage": "sink_stage_s"}
     for task in Path(f"/proc/{proc.pid}/task").iterdir():
         try:
             stat = (task / "stat").read_text()
@@ -42,7 +43,7 @@ def sink_cpu(proc):
         key = "sink_main_s" if task.name == str(proc.pid) else names.get(prefix.split("(", 1)[1])
         if key:
             ticks = rest.split()
-            fields[key] += int(ticks[11]) + int(ticks[12])
+            fields[key] = fields.get(key, 0) + int(ticks[11]) + int(ticks[12])
     return {k: v / os.sysconf("SC_CLK_TCK") for k, v in fields.items()}
 
 
@@ -349,6 +350,15 @@ def trial(args, root, data):
         if sample_sink:
             for k in ("sink_main_s", "sink_open_s", "sink_admit_s", "sink_sync_s"):
                 row[k] = workers[k] - baseline[k] if rust else ""
+            # Distinguish absent stagers from active ones below tick resolution.
+            row["sink_stage_s"] = (workers["sink_stage_s"] - baseline.get("sink_stage_s", 0)
+                                   if "sink_stage_s" in workers else "")
+            row["sync_backoff"] = ""
+            if "sink_stage_s" in workers:
+                log = (lab.run / "node5.log").read_bytes()
+                limits = re.findall(rb"^SINK_SYNC_LIMIT=(\d+)$", log, re.MULTILINE)
+                require(limits in ([], [b"8"], [b"8", b"4"]), "unexpected sync limits")
+                row["sync_backoff"] = len(limits)
         return {k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()}
     finally:
         for n in list(lab.nodes):

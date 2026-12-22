@@ -1,4 +1,4 @@
-"""Alternate previous and updated Rust GPU builds during a five-node custody restart."""
+"""Alternate previous and updated Rust builds during a five-node custody restart."""
 import argparse
 import csv
 import os
@@ -29,11 +29,55 @@ def tail_plan():
                 yield size, trial, updated, mode, cap, payload
 
 
-def steps_for(tail):
+def publication_plan():
+    """Rotate all four arms through every position and balance carryover within each size."""
+    arms = (("cpu", 0), ("gpu", 0), ("cpu", 1), ("gpu", 1))
+    for size in SIZES:
+        for trial in range(1, 5):
+            for offset in (0, 1, 3, 2):
+                arm, updated = arms[(trial - 1 + offset) % 4]
+                yield size, trial, updated, "gap", 16 if arm == "gpu" else 0, 2, arm
+
+
+def publication_report(rows):
+    """Compare the same arm before and after the file changes, then compare GPU with CPU."""
+    print("| KiB | Arm | Prior s | Current s | Saving ms | Faster | Prior sink CPU s | Current sink CPU s | "
+          "Prior CPU s/MiB | Current CPU s/MiB |")
+    print("|" + " ---: |"*10)
+    for size in SIZES:
+        for arm in ("cpu", "gpu"):
+            old, new = [[r for r in rows if int(r["segment_bytes"]) == size*1024 and
+                         r["arm"] == arm and int(r["updated"]) == i] for i in (0, 1)]
+            a, b = [[float(r["recovery_s"]) for r in g] for g in (old, new)]
+            savings = [1000*(x-y) for x, y in zip(a, b)]
+            costs = [median(float(r[k]) for r in g) for k in ("cpu5_s", "cpu_s_mib") for g in (old, new)]
+            print(f"| {size} | {arm.upper()} | {median(a):.3f} | {median(b):.3f} | {median(savings):+.1f} | "
+                  f"{sum(v>0 for v in savings)}/4 | {costs[0]:.3f} | {costs[1]:.3f} | "
+                  f"{costs[2]:.4f} | {costs[3]:.4f} |")
+
+    print()
+    print("| KiB | Prior GPU delay ms | Current GPU delay ms | Prior GPU wins | Current GPU wins |")
+    print("|" + " ---: |"*5)
+    for size in (*SIZES, 0):
+        gaps = []
+        for updated in (0, 1):
+            cpu, gpu = [[float(r["recovery_s"]) for r in rows if r["arm"] == arm and
+                         int(r["updated"]) == updated and (not size or int(r["segment_bytes"]) == size*1024)]
+                        for arm in ("cpu", "gpu")]
+            gaps.append([1000*(g-c) for c, g in zip(cpu, gpu)])
+        wins = [sum(d < 0 for d in group) for group in gaps]
+        n = len(gaps[0])
+        print(f"| {size or 'All'} | {median(gaps[0]):.1f} | {median(gaps[1]):.1f} | "
+              f"{wins[0]}/{n} | {wins[1]}/{n} |")
+
+
+def steps_for(tail, publication=False):
     """Return all run parameters for one study in measurement order."""
+    if publication:
+        return list(publication_plan())
     if tail:
-        return list(tail_plan())
-    return [(size, trial, updated, "gap", 16, 2) for size, trial, updated in plan()]
+        return [(*step, "gpu") for step in tail_plan()]
+    return [(size, trial, updated, "gap", 16, 2, "gpu") for size, trial, updated in plan()]
 
 
 def tail_report(rows):
@@ -57,31 +101,34 @@ def tail_report(rows):
               f"{rate:.3f} | {cpu:.2f} | {cost:.5f} | {opened:.3f} | {sync:.3f} |")
 
 
-def read(path, *, partial=False, tail=False):
+def read(path, *, partial=False, tail=False, publication=False):
     """Cross-check matched data, timing, archive verification and actual CUDA use."""
     with path.open(newline="") as stream:
         rows = list(csv.DictReader(stream))
-    steps = steps_for(tail)
+    steps = steps_for(tail, publication)
     require(len(rows) == len(steps) or (partial and len(rows) < len(steps)), "trial count")
     digests = {}
-    for row, (size, trial, updated, mode, cap, payload) in zip(rows, steps):
+    for row, (size, trial, updated, mode, cap, payload, arm) in zip(rows, steps):
         require(None not in row and None not in row.values(), "incomplete trial")
         require((int(row["segment_bytes"]), int(row["trial"]), int(row["updated"]),
                  row["arm"], row["mode"], int(row["batch_size"]), int(row["pipeline_hops"]),
                  int(row["payload_mib"]), int(row["bundles"])) ==
-                (size*1024, trial, updated, "gpu", mode, cap, 4, payload, 32//payload), "unexpected trial")
+                (size*1024, trial, updated, arm, mode, cap, 4, payload, 32//payload), "unexpected trial")
         digest = row["sha256"]
         require(len(bytes.fromhex(digest)) == 32 and digests.setdefault((size, payload), digest) == digest,
                 "mismatched mission inputs")
         require(int(row["audited"]) == int(row["segments"]) + 1, "incomplete audit")
         check_row(row, True, app_mib=32, bundles=32//payload)
-        if tail:
+        if tail or publication:
             require(all(row.get(k) for k in ("sink_open_s", "sink_sync_s", "sink_admit_s", "sink_main_s")),
                     "missing sink clocks")
+        if publication:
+            require("sink_stage_s" in row and bool(row["sink_stage_s"]) == bool(updated),
+                    "unexpected staging worker")
     return rows
 
 
-def run(previous, build, rust, port, resume, *, tail=False):
+def run(previous, build, rust, port, resume, *, tail=False, publication=False):
     """Give each trial fresh private state while using matched application data."""
     require(previous != build and (rust / "examples/combined_reference_peer.py").is_file(),
             "supply distinct release trees and a trusted Rust checkout")
@@ -90,29 +137,31 @@ def run(previous, build, rust, port, resume, *, tail=False):
                     ("large.enabled", "gpu/gcm.enabled", "gpu/batch.enabled", "gpu/streams.enabled",
                      "gpu/pipeline.enabled")), "expected a large pipeline build")
     binaries = ["gpu/full_endpoint", "apps/gpu" if tail else "gpu/custody_node"]
+    if publication:
+        binaries = ["gpu/full_endpoint", "cpu/full_endpoint"]
     for binary in binaries:
         require((previous / binary).read_bytes() != (build / binary).read_bytes(),
                 f"identical {binary} controls")
-    label = "tail" if tail else "recovery"
+    label = "publication" if publication else "tail" if tail else "recovery"
     path = build / f"{label}-pairs.csv"
-    steps = steps_for(tail)
+    steps = steps_for(tail, publication)
     require(resume or not path.exists(), "select an unused build or --resume")
-    skip = len(read(path, partial=True, tail=tail)) if path.exists() else 0
+    skip = len(read(path, partial=True, tail=tail, publication=publication)) if path.exists() else 0
     require(1024 <= port and port + 10*len(steps) <= 65530, "invalid port range")
-    for index, (size, trial, updated, mode, cap, payload) in enumerate(steps, 1):
+    for index, (size, trial, updated, mode, cap, payload, arm) in enumerate(steps, 1):
         if index <= skip:
             continue
         root = build if updated else previous
-        print(index, size, trial, updated, flush=True)
+        print(index, size, trial, updated, arm, flush=True)
         trial_path = build / f"{label}-{index}.csv"
         require(not trial_path.exists(), "check incomplete trial before resuming")
         apps = (root if tail else build) / "apps"
         subprocess.run(["unshare", "--user", "--map-current-user", "--ipc", "--",
                         sys.executable, Path(__file__).with_name("secure_x25.py"), root, apps,
-                        "gpu", mode, trial_path, "--segment-kib", str(size), "--payload-mib", str(payload),
-                        "--total-mib", "32", "--batch-size", str(cap), "--trial", str(trial),
+                        arm, mode, trial_path, "--segment-kib", str(size), "--payload-mib", str(payload),
+                        "--total-mib", "32", "--batch-size", str(cap or 16), "--trial", str(trial),
                         "--port", str(port+10*index), "--audit-temporary", rust], check=True,
-                       env=dict(os.environ, DTN_SINK_CPU="1") if tail else None)
+                       env=dict(os.environ, DTN_SINK_CPU="1") if tail or publication else None)
         with trial_path.open(newline="") as stream:
             row, = csv.DictReader(stream)
         row["updated"] = updated
@@ -235,15 +284,20 @@ if __name__ == "__main__":
                         help="also report CPU and GPU differences across two full application CSVs")
     parser.add_argument("--host-cost", action="store_true", help="include paired mission and application CPU tables")
     parser.add_argument("--tail", action="store_true", help="pair batch-one restarts and live GPU controls")
+    parser.add_argument("--publication", action="store_true", help="match old and new CPU and GPU restarts")
     args = parser.parse_args()
+    if args.publication and (args.tail or args.host_cost):
+        parser.error("--publication uses a separate four-arm comparison")
     if args.tail and args.host_cost:
         parser.error("--tail already includes host cost")
     if args.build:
         require(args.previous and args.rust, "supply --previous and --rust")
         args.csv = run(args.previous.resolve(), args.build.resolve(), args.rust.resolve(),
-                       args.port, args.resume, tail=args.tail)
-    controls = read(args.csv, tail=args.tail)
-    if args.tail:
+                       args.port, args.resume, tail=args.tail, publication=args.publication)
+    controls = read(args.csv, tail=args.tail, publication=args.publication)
+    if args.publication:
+        publication_report(controls)
+    elif args.tail:
         tail_report(controls)
     else:
         report(controls)
@@ -251,4 +305,4 @@ if __name__ == "__main__":
         print()
         host_report(controls)
     if args.matrices:
-        matrix_report(*args.matrices, controls, host_cost=args.host_cost or args.tail)
+        matrix_report(*args.matrices, controls, host_cost=args.host_cost or args.tail or args.publication)
