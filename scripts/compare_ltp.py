@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 import csv
 import os
+from math import ceil
 from pathlib import Path
 import random
 from statistics import median
@@ -21,6 +22,7 @@ PAYLOAD = COUNT * CHUNK
 RECEIVERS = ("C", "Rust CPU", "Rust CPU enlarged reply queue")
 SOURCES = ("c", "rust")
 PHASES = ("first_send_ms", "checkpoint_ack_ms", "ack_next_ms")
+TAIL = ("ack_next_p95_ms", "ack_next_max_ms")
 
 
 def require(ok, message):
@@ -90,9 +92,12 @@ def phases(rows, begin):
             return {}
     if not len(first) == len(checkpoint) == len(ack) == COUNT+1:
         return {}
+    gaps = sorted(b-a for a, b in zip(ack, first[1:]))
     return dict(first_send_ms=(first[0]-begin)/1e6,
                 checkpoint_ack_ms=median(b-a for a, b in zip(checkpoint, ack))/1e6,
-                ack_next_ms=median(b-a for a, b in zip(ack, first[1:]))/1e6)
+                ack_next_ms=median(gaps)/1e6,
+                ack_next_p95_ms=gaps[ceil(len(gaps)*0.95)-1]/1e6,
+                ack_next_max_ms=gaps[-1]/1e6)
 
 
 def measurement(raw, port, begin, end, blocked, receiver, sender):
@@ -107,7 +112,7 @@ def measurement(raw, port, begin, end, blocked, receiver, sender):
     last = max(stamp for stamp, _, kind, _ in rows if kind in (0, 1, 3))
     data_time, total = (last-begin)/1e9, (end-begin)/1e9
     size = sum(length for _, length, _, _ in rows)
-    times = dict.fromkeys(PHASES, "")
+    times = dict.fromkeys(PHASES + TAIL, "")
     times.update(phases(rows, begin))
     return dict(receiver=receiver, sender=sender, file_bytes=PAYLOAD, record_bytes=CHUNK,
                 ltp_segment_max=1024, custody_ms=1000, udp_datagrams=len(rows), udp_payload_bytes=size,
@@ -247,6 +252,12 @@ def report(path):
                         and 0 <= float(r[PHASES[0]]) <= data*1000
                         and all(0 <= float(r[k]) <= seconds*1000 for k in PHASES[1:]),
                         "bad phase evidence")
+        if any(k in r for k in TAIL):
+            require(all(r.get(k) is not None for k in PHASES + TAIL), "missing timing column")
+            if any(r[k] for k in PHASES + TAIL):
+                require(all(r[k] for k in PHASES + TAIL)
+                        and float(r["ack_next_ms"]) <= float(r["ack_next_p95_ms"])
+                        <= float(r["ack_next_max_ms"]) <= data*1000, "bad inter-session tail")
         for key, n, elapsed in (("file_to_last_data_Mbps", PAYLOAD, data),
                                 ("file_through_drain_Mbps", PAYLOAD, seconds),
                                 ("udp_payload_through_drain_Mbps", size, seconds),
@@ -273,9 +284,11 @@ def compare(before, after):
     """Match the round and endpoint roles before comparing rates and phase medians."""
     for rows in (before, after):
         require([(r["receiver"], r["sender"]) for r in rows] == list(plan()), "bad trial order")
+    tail = all(k in rows[0] for rows in (before, after) for k in TAIL)
+    extra = " ACK to next p95 ms | ACK to next max ms |" if tail else ""
     print("| Receiver | Sender | File change | Faster pairs | First data ms | Checkpoint to ACK ms | "
-          "ACK to next data ms |")
-    print("| --- | --- |" + " ---: |"*5)
+          "ACK to next data ms |" + extra)
+    print("| --- | --- |" + " ---: |"*(7 if tail else 5))
     for peer in RECEIVERS:
         for sender in SOURCES:
             groups = [[r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
@@ -284,7 +297,7 @@ def compare(before, after):
             change = 100*(median(new)/median(old)-1)
             wins = sum(b > a for a, b in zip(old, new))
             intervals = []
-            for key in PHASES:
+            for key in PHASES + (TAIL if tail else ()):
                 # Avoid silently comparing different sets of trials after repairs.
                 if all(r.get(key) for group in groups for r in group):
                     intervals.append(" → ".join(f"{median(float(r[key]) for r in g):.2f}" for g in groups))

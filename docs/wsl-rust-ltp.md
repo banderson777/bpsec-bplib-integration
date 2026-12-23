@@ -15,6 +15,9 @@ control rose 17.2% by median while winning only one of three pairs.
 Scheduling and storage variability matter on this host. Comparing
 Rust to Rust against C to C alone would hide the sender gap.
 
+See the [source admission and session timing follow-up](wsl-ltp-source.md)
+for the next paired comparison with unchanged C code.
+
 ## What slowed Rust down
 
 * **Receive scheduling.** The native worker could sleep after each

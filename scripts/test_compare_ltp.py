@@ -41,20 +41,29 @@ class SenderMeasurement(unittest.TestCase):
         for n in range(COUNT+1):
             for offset, kind in ((1, 0), (2, 3), (3, 8), (6, 9)):
                 rows.append(((10*n+offset)*10**6, 64, kind, 1234))
-        self.assertEqual(phases(rows, 0), dict(first_send_ms=1, checkpoint_ack_ms=4, ack_next_ms=5))
+        self.assertEqual(phases(rows, 0), dict(first_send_ms=1, checkpoint_ack_ms=4,
+                                             ack_next_ms=5, ack_next_p95_ms=5, ack_next_max_ms=5))
+        # Six long pauses leave rank 122 of 128 unchanged. Seven move it up.
+        shifted = []
+        for i, (stamp, length, kind, port) in enumerate(rows):
+            shifted.append((stamp + min(i//4, 7)*10**6, length, kind, port))
+        self.assertEqual(phases(shifted, 0)["ack_next_p95_ms"], 6)
+        shifted = [(t - int(i//4 >= 7)*10**6, *other) for i, (t, *other) in enumerate(shifted)]
+        self.assertEqual(phases(shifted, 0)["ack_next_p95_ms"], 5)
+        self.assertEqual(phases(shifted, 0)["ack_next_max_ms"], 6)
         for kind in (0, 1, 3, 9):
             self.assertFalse(phases(rows[:2]+[(2500000, 64, kind, 1234)]+rows[2:], 0))
         self.assertFalse(phases(rows[:-1], 0))
 
-    def test_paired_tables(self):
-        """Regenerate the paired report and reject mismatched rounds and phase data."""
+    def check_paired(self, name, cases, message):
+        """Match each table to its heading and reject malformed trial sets and timings."""
         with redirect_stdout(StringIO()) as rendered:
-            before = report(DOCS / "wsl-rust-ltp-prior.csv")
+            before = report(DOCS / f"{name}-prior.csv")
             print()
-            after = report(DOCS / "wsl-rust-ltp.csv")
+            after = report(DOCS / f"{name}.csv")
             print()
             compare(before, after)
-        doc = (DOCS / "wsl-rust-ltp.md").read_text()
+        doc = (DOCS / f"{name}.md").read_text()
         prior, updated, timing = rendered.getvalue().strip().split("\n\n")
         for heading, table in (("Prior Rust build", prior), ("Updated Rust build", updated),
                                ("Paired timing", timing)):
@@ -63,15 +72,26 @@ class SenderMeasurement(unittest.TestCase):
             compare(before, after[::-1])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad.csv"
-            for changes in (dict(ack_next_ms=""), dict(checkpoint_ack_ms=-1),
-                            dict(first_send_ms=999999), dict(ack_next_ms="nan")):
+            for changes in cases:
                 with self.subTest(changes=changes):
                     with path.open("w", newline="") as stream:
                         writer = csv.DictWriter(stream, fieldnames=after[0])
                         writer.writeheader()
                         writer.writerows([dict(after[0], **changes), *after[1:]])
-                    with self.assertRaisesRegex(RuntimeError, "phase evidence"):
+                    with self.assertRaisesRegex(RuntimeError, message):
                         report(path)
+
+    def test_paired_tables(self):
+        """Regenerate the earlier paired report without tail columns."""
+        cases = (dict(ack_next_ms=""), dict(checkpoint_ack_ms=-1),
+                 dict(first_send_ms=999999), dict(ack_next_ms="nan"))
+        self.check_paired("wsl-rust-ltp", cases, "phase evidence")
+
+    def test_source_tables(self):
+        """Verify source timing tables and reject inconsistent or missing percentiles."""
+        cases = (dict(ack_next_p95_ms=""), dict(ack_next_p95_ms=-1),
+                 dict(ack_next_max_ms=999999), dict(ack_next_max_ms="nan"))
+        self.check_paired("wsl-ltp-source", cases, "inter-session tail")
 
     def test_tables(self):
         """Recreate both tables and reject missing or inconsistent measurements."""
