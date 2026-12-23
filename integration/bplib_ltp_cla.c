@@ -177,15 +177,24 @@ static size_t segment(int epp, uint8_t *data, size_t size)
  * A repair checkpoint can be below EOB (RFC 5326 section 6.11). */
 static int prepare_report(BP_LtpRx *rx, Block *b)
 {
-    unsigned count = 0;
-    for (size_t i = 0; i < b->size; ++i)
-        if (b->have[i] && (!i || !b->have[i-1])) ++count;
+    /* count tracks distinct bytes and no segment can extend past EOB.
+     * A complete block therefore has exactly one claim. */
+    int complete = b->size && b->count == b->size;
+    unsigned count = complete ? 1 : 0;
+    if (!complete)
+        for (size_t i = 0; i < b->size; ++i)
+            if (b->have[i] && (!i || !b->have[i-1])) ++count;
     uint64_t serial = b->reserved_serial ? b->reserved_serial : random_id();
     b->reserved_serial = 0;
     if (!serial || !count || count > CLAIMS) return -1;
     uint64_t fields[] = {rx->peer, b->session, serial, b->checkpoint, b->size, 0, count};
     size_t n = encode(b->report, REPORT, fields, 7);
-    for (size_t i = 0; i < b->size;)
+    if (complete)
+    {
+        n += put(b->report+n, 0);
+        n += put(b->report+n, b->size);
+    }
+    else for (size_t i = 0; i < b->size;)
     {
         if (!b->have[i]) { ++i; continue; }
         size_t start = i;
@@ -417,13 +426,24 @@ static int poll_one(BP_LtpRx *rx, void *wire, size_t capacity, int *consumed)
     }
     if (b->admitted || (type == RED && b->serial) ||
         (type == REPAIR && (!b->size || !b->serial || f[6] != b->serial))) return 0;
-    for (size_t i = start; i < end; ++i)
-        if (b->have[i] && b->bytes[i] != part[i-start]) return 0;
-    for (size_t i = start; i < end; ++i)
+    /* A range above the high-water mark cannot overlap prior data.
+     * For all other ranges check every overlap before changing any byte. */
+    if (start >= b->high)
     {
-        if (!b->have[i]) ++b->count;
-        b->have[i] = 1;
-        b->bytes[i] = part[i-start];
+        memcpy(b->bytes + start, part, end - start);
+        memset(b->have + start, 1, end - start);
+        b->count += end - start;
+    }
+    else
+    {
+        for (size_t i = start; i < end; ++i)
+            if (b->have[i] && b->bytes[i] != part[i-start]) return 0;
+        for (size_t i = start; i < end; ++i)
+        {
+            if (!b->have[i]) ++b->count;
+            b->have[i] = 1;
+            b->bytes[i] = part[i-start];
+        }
     }
     b->touched = now;
     if (end > b->high) b->high = end;

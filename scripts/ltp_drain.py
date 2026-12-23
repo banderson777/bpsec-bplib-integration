@@ -123,7 +123,7 @@ def worker_report(path):
 
 
 def pooled(directory, series_name="drain"):
-    """Recompute pooled medians and direction of paired changes from the five timed series."""
+    """Recompute pooled medians and direction of paired changes from the timed series."""
     print("| Sender | Receiver | Pairs | CCS to drain ms | Faster drains | Data to drain ms | File Mbit/s | Faster files | Aggregate Mbit/s |")
     print("| --- | --- |" + " ---: |"*7)
     cpu_rows = []
@@ -132,6 +132,8 @@ def pooled(directory, series_name="drain"):
             series = ["", "-check"]
             if receiver == "C":
                 series.extend(["-cc", "-confirm"] if sender == "c" else ["-focus"])
+            if series_name == "tail" and sender == "c" and receiver == "C":
+                series.extend(["-repeat", "-last"])
             samples = []
             for suffix in ("-prior", ""):
                 group = []
@@ -155,12 +157,44 @@ def pooled(directory, series_name="drain"):
                   f"{median(rates[0]):.3f} → {median(rates[1]):.3f} | {wins} | "
                   f"{aggregate[0]:.3f} → {aggregate[1]:.3f} |")
 
-            if series_name == "cpu":
+            if series_name == "tail" and receiver == "C" and sender == "c":
+                direct = samples
+            if series_name in ("cpu", "tail"):
                 cpu_rows.append(cpu_row(sender, receiver, samples))
     if cpu_rows:
         print("\n| Sender | Receiver | Sender ms | Sender % | Receiver ms | Receiver % | Drain p95 ms | Drain max ms |")
         print("| --- | --- |" + " ---: |"*6)
         print(*cpu_rows, sep="\n")
+    if series_name == "tail":
+        drain_tail(direct)
+
+
+def drain_tail(samples):
+    """Locate delay around the last LTP response and show CPU and latency by cohort."""
+    print("\n| C to C | Build | Files | Report p95 ms | After report p95 ms | Drain p95 ms | Over 5 ms | CPU ms/file | Sender % | Receiver % |")
+    print("| --- | --- |" + " ---: |"*8)
+    for cohort, part in (("Main", slice(36)), ("Extra", slice(36, None)), ("All", slice(None))):
+        for label, group in zip(("prior", "updated"), samples, strict=True):
+            rows = group[part]
+            require(len(group) == 66, "bad C tail count")
+            drain, response, combined, sender, receiver = [], [], [], [], []
+            for r in rows:
+                require(r.get("ccs_to_report_ms") and int(r["reverse_checkpoints"]) == int(r["reports"]),
+                        "missing C response")
+                total = 1000*(float(r["release_to_custody_drain_s"])-float(r["release_to_last_ccs_s"]))
+                report = float(r["ccs_to_report_ms"])
+                require(0 <= report <= total + 1e-6, "bad C response")
+                drain.append(total)
+                response.append(report)
+                combined.append(float(r["sender_cpu_ms"])+float(r["receiver_cpu_ms"]))
+                sender.append(float(r["sender_cpu_pct"]))
+                receiver.append(float(r["receiver_cpu_pct"]))
+            index = ceil(.95*len(rows))-1
+            after = [a-b for a, b in zip(drain, response)]
+            print(f"| {cohort} | {label} | {len(rows)} | {sorted(response)[index]:.3f} | "
+                  f"{sorted(after)[index]:.3f} | {sorted(drain)[index]:.3f} | "
+                  f"{sum(t > 5 for t in drain)} | {median(combined):.2f} | "
+                  f"{median(sender):.2f} | {median(receiver):.2f} |")
 
 
 def cpu_row(sender, receiver, samples):

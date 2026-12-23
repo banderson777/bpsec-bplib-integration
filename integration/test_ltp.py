@@ -127,6 +127,27 @@ class Ltp(unittest.TestCase):
         with self.assertRaises(socket.timeout):
             self.sock.recv(96)
 
+    def test_distinct_claim(self):
+        """Duplicates and gaps cannot turn a partial block into a complete claim."""
+        rx = lib.BP_LtpOpen(ip, 0, ip, 128)
+        self.assertTrue(rx)
+        self.addCleanup(lib.BP_LtpClose, rx)
+        dest = ("127.0.0.1", lib.BP_LtpPort(rx))
+        buf = ct.create_string_buffer(8)
+        for offset, data in ((0, b"ab"), (0, b"ab"), (4, b"ef"), (1, b"Xcd")):
+            self.sock.sendto(bytes.fromhex("00 8100 02 00 01") + bytes([offset, len(data)]) + data, dest)
+            self.assertEqual(lib.BP_LtpPollBurst(rx, buf, 8), 0)
+        self.sock.sendto(bytes.fromhex("03 8100 02 00 01 06 02 04 00") + b"gh", dest)
+        self.assertEqual(lib.BP_LtpPollBurst(rx, buf, 8), 0)
+        serial, claims = take(self.sock.recv(96)[5:])
+        self.assertEqual(claims, bytes.fromhex("04 08 00 02 00 02 04 04"))
+        self.sock.sendto(bytes.fromhex("01 8100 02 00 01 02 02 05") + serial + b"cd", dest)
+        self.assertEqual(lib.BP_LtpPollBurst(rx, buf, 8), 8)
+        self.assertEqual(buf.raw, b"abcdefgh")
+        lib.BP_LtpFinish(rx, 1)
+        _, claims = take(self.sock.recv(96)[5:])
+        self.assertEqual(claims, bytes.fromhex("05 08 00 01 00 08"))
+
     def test_burst(self):
         """Bound control and invalid traffic and stop at each admission decision."""
         rx = lib.BP_LtpOpen(ip, 0, ip, 128)

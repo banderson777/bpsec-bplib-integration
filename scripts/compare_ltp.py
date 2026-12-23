@@ -317,6 +317,7 @@ def run(build, port, previous=None, focus=False):
             require(not changed("rust-host") and not changed("rust-wide"),
                     "Rust controls differ at the same commit")
             modules = ("bpa/ct/src/bplib_ct_ccs.c", "bpa/ct/src/bplib_ct.c",
+                       "bpa/stor/src/bplib_stor.c", "bpa/stor/src/bplib_stor_sql_cust.c",
                        "ci/qm/src/bplib_qm.c",
                        "ci/qm/src/bplib_qm_waitqueue.c")
             library_changed = any(changed("src/bplib/" + name) for name in modules)

@@ -246,9 +246,13 @@ static void custody(void)
     assert(scalar("SELECT sum(egress_attempted) FROM bundle_data") == 0 && instance.BundleStorage.BundleCountNotEgressed == 2); idle();
     sql("DROP TRIGGER fail_commit;");
     assert(sqlite3_set_authorizer(instance.BundleStorage.db,deny_stop,NULL) == SQLITE_OK);
+    /* A denied operation fails the whole batch only when actually requested. */
+    batch.Ops[1] = BPLIB_CT_STOP_RETRANSMIT;
     assert(BPLib_SQL_UpdateCustodialBundles(&instance,&batch) != BPLIB_SUCCESS);
-    assert(sqlite3_set_authorizer(instance.BundleStorage.db,NULL,NULL) == SQLITE_OK); idle();
+    assert(scalar("SELECT sum(egress_attempted) FROM bundle_data") == 0); idle();
+    batch.Ops[1] = BPLIB_CT_START_RETRANSMIT;
     assert(BPLib_SQL_UpdateCustodialBundles(&instance,&batch) == BPLIB_SUCCESS);
+    assert(sqlite3_set_authorizer(instance.BundleStorage.db,NULL,NULL) == SQLITE_OK); idle();
     assert(scalar("SELECT sum(egress_attempted) FROM bundle_data") == 1 && instance.BundleStorage.BundleCountNotEgressed == 1);
     assert(scalar("SELECT retransmit_timestamp FROM bundle_data WHERE id=2") == 1000); idle();
     assert(BPLib_SQL_UpdateCustodialBundles(&instance,&batch) == BPLIB_SUCCESS && instance.BundleStorage.BundleCountNotEgressed == 1); idle();
@@ -712,11 +716,46 @@ static void refusal_retry(void)
     pthread_mutex_destroy(&instance.Ct.Lock);
     idle();
 }
+/** Count actual automatic database rewrites independently of the storage flag. */
+static int trace_compaction(unsigned kind, void *context, void *statement, void *text)
+{
+    (void)statement;
+    if (kind == SQLITE_TRACE_STMT && text && strcmp(text, "VACUUM;") == 0)
+        ++*(unsigned *)context;
+    return 0;
+}
 /** Released ownership is collected during active traffic; unrelated custody survives. */
 static void active_release(void)
 {
     /* The short pass must skip expiration even if the full pass would scan.
      * A failed deletion must remain retryable without changing accounting. */
+    unsigned rewrites = 0;
+    assert(sqlite3_trace_v2(instance.BundleStorage.db, SQLITE_TRACE_STMT, trace_compaction, &rewrites) == SQLITE_OK);
+    fixture(true, true);
+    instance.BundleStorage.BundleCountNotEgressed = 0;
+    assert(BPLib_STOR_ReclaimReleased(&instance) == BPLIB_SUCCESS);
+    assert(instance.BundleStorage.CompactPending && instance.BundleStorage.BundleCountStored == 0);
+    assert(scalar("SELECT count(*) FROM bundle_data") == 0 && custody_deleted == 2 && !premature_delete);
+    /* New arrivals postpone automatic compaction until empty again. */
+    fixture(false, true);
+    sql("UPDATE bundle_data SET action_timestamp=99999999;");
+    assert(BPLib_STOR_GarbageCollect(&instance) == BPLIB_SUCCESS);
+    assert(instance.BundleStorage.CompactPending && instance.BundleStorage.BundleCountStored == 2);
+    fixture(true, true);
+    instance.BundleStorage.BundleCountNotEgressed = 0;
+    assert(BPLib_STOR_ReclaimReleased(&instance) == BPLIB_SUCCESS);
+    assert(instance.BundleStorage.CompactPending && rewrites == 0);
+    assert(BPLib_STOR_GarbageCollect(&instance) == BPLIB_SUCCESS);
+    assert(!instance.BundleStorage.CompactPending && instance.BundleStorage.BundleCountStored == 0);
+    assert(rewrites == 1 && BPLib_STOR_GarbageCollect(&instance) == BPLIB_SUCCESS && rewrites == 1);
+    fixture(true, true);
+    instance.BundleStorage.BundleCountNotEgressed = 0;
+    assert(BPLib_STOR_ReclaimReleased(&instance) == BPLIB_SUCCESS && rewrites == 1);
+    assert(BPLib_STOR_Cleanup(&instance) == BPLIB_SUCCESS && !instance.BundleStorage.CompactPending);
+    assert(rewrites == 2 && BPLib_STOR_GarbageCollect(&instance) == BPLIB_SUCCESS && rewrites == 2);
+    assert(sqlite3_trace_v2(instance.BundleStorage.db, 0, NULL, NULL) == SQLITE_OK);
+    idle();
+
     fixture(false, true);
     request_custody_gc = true;
     assert(BPLib_STOR_ReclaimReleased(NULL)==BPLIB_NULL_PTR_ERROR);

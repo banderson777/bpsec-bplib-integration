@@ -66,7 +66,9 @@ class SenderMeasurement(unittest.TestCase):
             after = report(DOCS / f"{name}.csv", focus)
             print()
             compare(before, after, focus)
-        base = name.removesuffix("-confirm").removesuffix("-focus").removesuffix("-cc").removesuffix("-check")
+        base = name
+        for suffix in ("-last", "-repeat", "-confirm", "-focus", "-cc", "-check"):
+            base = base.removesuffix(suffix)
         doc = (DOCS / f"{base}.md").read_text()
         tables = rendered.getvalue().strip().split("\n\n")
         headings = ["Prior Rust build", "Updated Rust build", "Paired timing"]
@@ -79,6 +81,10 @@ class SenderMeasurement(unittest.TestCase):
             prefix = "C to C" if focus == "c" else "Rust to C"
         if name.endswith("-confirm"):
             prefix += " confirmation"
+        if name.endswith("-repeat"):
+            prefix += " repeat"
+        if name.endswith("-last"):
+            prefix += " final"
         if focus:
             headings = [prefix + ", " + title.lower() for title in headings]
         self.assertEqual(len(headings), len(tables))
@@ -198,6 +204,50 @@ class SenderMeasurement(unittest.TestCase):
                 ltp_syncs.measure(edges, bad, "updated")
         with self.assertRaisesRegex(RuntimeError, "checkpoint"):
             ltp_syncs.measure(edges[:-32], updated, "updated")
+
+    def test_tail_rank(self):
+        """Protect the 36/30 split, nearest rank, paired CPU sums and response checks."""
+        group = [dict(release_to_custody_drain_s=n/1000, release_to_last_ccs_s=0,
+                      ccs_to_report_ms="0.500", reverse_checkpoints=1, reports=1,
+                      sender_cpu_ms=n, receiver_cpu_ms=67-n, sender_cpu_pct=4, receiver_cpu_pct=3)
+                 for n in range(1, 67)]
+        with redirect_stdout(StringIO()) as text:
+            ltp_drain.drain_tail([group, group])
+        for cohort, count, p95 in (("Main", 36, 35), ("Extra", 30, 65), ("All", 66, 63)):
+            self.assertIn(f"| {cohort} | updated | {count} | 0.500 | {p95-.5:.3f} | {p95:.3f} |",
+                          text.getvalue())
+        self.assertEqual(text.getvalue().count("| 67.00 | 4.00 | 3.00 |"), 6)
+        with redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "bad C tail count"):
+                ltp_drain.drain_tail([group[:-1], group])
+            for change in (dict(reports=0), dict(ccs_to_report_ms=""), dict(ccs_to_report_ms="2.0")):
+                with self.assertRaisesRegex(RuntimeError, "C response"):
+                    ltp_drain.drain_tail([[dict(group[0], **change), *group[1:]], group])
+
+    def test_tail_tables(self):
+        """Verify all seven paired timing sets and the C drain cohorts."""
+        for root in (DOCS, DOCS / "ltp-tail-initial"):
+            with self.subTest(root=root):
+                self.check_tail_series(root)
+
+    def check_tail_series(self, root):
+        """Check both the first scheduling change and the complete fix."""
+        prefix = "" if root == DOCS else "ltp-tail-initial/"
+        cases = (dict(sender_cpu_ms="nan"), dict(receiver_cpu_pct=0))
+        for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"),
+                              ("-check", False), ("-confirm", "c"),
+                              ("-repeat", "c"), ("-last", "c")):
+            self.check_paired(prefix + "wsl-ltp-tail" + suffix, cases, "bad CPU evidence", focus)
+        self.check_paired(prefix + "wsl-ltp-tail-cc", (dict(ccs_to_report_ms=-1),), "bad report timing", "c")
+        doc = (root / "wsl-ltp-tail.md").read_text()
+        with redirect_stdout(StringIO()) as rendered:
+            ltp_drain.pooled(root, "tail")
+        self.assertIn(rendered.getvalue().strip(), doc)
+        for name in ("stages", "late", "workers"):
+            with redirect_stdout(StringIO()) as rendered:
+                func = ltp_drain.worker_report if name == "workers" else ltp_drain.report
+                func(root / f"wsl-ltp-tail-{name}.csv")
+            self.assertIn(rendered.getvalue().strip(), doc)
 
     def test_cpu_tables(self):
         """Rebuild both endpoint CPU tables, timing distributions and diagnostics."""
