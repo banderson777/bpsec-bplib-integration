@@ -132,6 +132,8 @@ def pooled(directory, series_name="drain"):
             series = ["", "-check"]
             if receiver == "C":
                 series.extend(["-cc", "-confirm"] if sender == "c" else ["-focus"])
+            if series_name == "mixed" and sender == "rust" and receiver == "C":
+                series.append("-focus-confirm")
             if series_name == "tail" and sender == "c" and receiver == "C":
                 series.extend(["-repeat", "-last"])
             samples = []
@@ -159,7 +161,7 @@ def pooled(directory, series_name="drain"):
 
             if series_name == "tail" and receiver == "C" and sender == "c":
                 direct = samples
-            if series_name in ("cpu", "tail"):
+            if series_name in ("cpu", "tail", "mixed"):
                 cpu_rows.append(cpu_row(sender, receiver, samples))
     if cpu_rows:
         print("\n| Sender | Receiver | Sender ms | Sender % | Receiver ms | Receiver % | Drain p95 ms | Drain max ms |")

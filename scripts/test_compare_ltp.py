@@ -205,6 +205,55 @@ class SenderMeasurement(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "checkpoint"):
             ltp_syncs.measure(edges[:-32], updated, "updated")
 
+    def test_mixed_sync_overlap(self):
+        """Count concurrent file and directory calls once, even if completed out of order."""
+        edges = b"".join(struct.pack("=QQQQ", 100*i + t, 1, kind, 1002)
+                         for i in range(COUNT+1) for t, kind in ((1, 3), (91, 9)))
+
+        def trace(records):
+            """Encode the same synthetic receiver sync pattern for each data session."""
+            return b"".join(struct.pack("=QQQ", tag, 100*i+a, 100*i+b)
+                            for i in range(COUNT) for tag, a, b in records)
+
+        calls = [(1, 10, 40), (2, 45, 52), (1, 15, 55), (2, 65, 73)]
+        self.assertEqual(ltp_syncs.measure(edges, trace(calls), "updated", True),
+                         [COUNT*v/1e6 for v in (70, 15, 32, 53, 90)])
+        with self.assertRaisesRegex(RuntimeError, "overlap"):
+            ltp_syncs.measure(edges, trace(calls), "prior", True)
+        for bad in (calls[:-1], calls[:-1]+[(2, 54, 73)], calls+[(1, 75, 79)]):
+            with self.assertRaisesRegex(RuntimeError, "sync"):
+                ltp_syncs.measure(edges, trace(bad), "updated", True)
+        serial = [(1, 10, 40), (2, 45, 52), (1, 53, 55), (2, 65, 73)]
+        self.assertEqual(ltp_syncs.measure(edges, trace(serial), "updated", True)[2], 0)
+
+    def test_mixed_tables(self):
+        """Rebuild the Rust-to-C experiments, both matrices and the receiver profiles."""
+        for root in (DOCS, DOCS / "ltp-mixed-initial"):
+            prefix = (root / "wsl-ltp-mixed").relative_to(DOCS).as_posix()
+            for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"),
+                                  ("-check", False), ("-confirm", "c"), ("-focus-confirm", True)):
+                self.check_paired(prefix + suffix, (dict(receiver_cpu_pct=0),), "bad CPU evidence", focus)
+            doc = (root / "wsl-ltp-mixed.md").read_text()
+            with redirect_stdout(StringIO()) as rendered:
+                ltp_drain.pooled(root, "mixed")
+            self.assertIn(rendered.getvalue().strip(), doc)
+            with redirect_stdout(StringIO()) as rendered:
+                ltp_syncs.mixed_pairs(root)
+            self.assertIn(rendered.getvalue().strip(), doc)
+            for suffix in ("a", "b"):
+                path = root / f"wsl-ltp-mixed-sync-{suffix}.csv"
+                with redirect_stdout(StringIO()) as rendered:
+                    ltp_syncs.report(path, True)
+                self.assertIn(rendered.getvalue().strip(), doc)
+            rows = path.read_text().splitlines()
+            with tempfile.TemporaryDirectory() as folder:
+                bad = Path(folder) / "bad.csv"
+                cells = rows[1].split(",")
+                cells[7] = "1.2"
+                bad.write_text("\n".join([rows[0], ",".join(cells), *rows[2:]]))
+                with self.assertRaisesRegex(RuntimeError, "bad mixed sync"):
+                    ltp_syncs.report(bad, True)
+
     def test_tail_rank(self):
         """Protect the 36/30 split, nearest rank, paired CPU sums and response checks."""
         group = [dict(release_to_custody_drain_s=n/1000, release_to_last_ccs_s=0,

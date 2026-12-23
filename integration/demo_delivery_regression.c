@@ -5,13 +5,29 @@
 
 /* Inject file and directory sync errors at selected points. File writes,
  * renames, reads and all other syncs still use the host filesystem. */
-static unsigned fail_file_at;
+static unsigned fail_file_at, starts, output_syncs;
+static pthread_t caller;
+static bool reject_start, reject_output;
+int __real_pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+/** Simulate an exhausted thread budget without skipping either required file sync. */
+int __wrap_pthread_create(pthread_t *id, const pthread_attr_t *attr, void *(*fn)(void *), void *arg)
+{
+    ++starts;
+    return reject_start ? EAGAIN : __real_pthread_create(id, attr, fn, arg);
+}
 static ino_t failing_directory;
 static unsigned failures_left, injected_failures, skip_matching_syncs;
 int __real_fsync(int fd);
 /** Inject an error at the selected directory sync while forwarding other calls unchanged. */
 int __wrap_fsync(int fd)
 {
+    /* Only the helper writes this counter. The caller observes it after sync completion. */
+    if (!pthread_equal(caller, pthread_self()))
+    {
+        ++output_syncs;
+        if (reject_output) { errno = EIO; return -1; }
+        return __real_fsync(fd);
+    }
     struct stat value;
     if (fail_file_at && fstat(fd, &value) == 0 && S_ISREG(value.st_mode) && --fail_file_at == 0)
     {
@@ -164,6 +180,8 @@ static void offer_history(void)
  * immutable replay. */
 int main(void)
 {
+    caller = pthread_self();
+    assert(unsetenv("BPNODE_DEMO_LTP") == 0);
     read_failures();
     char directory[] = "/tmp/bpnode-demo-delivery-XXXXXX";
     int original = open(".", O_RDONLY | O_DIRECTORY); assert(original >= 0);
@@ -303,6 +321,34 @@ int main(void)
     assert(deliver(large, 40 + 4097) != 0 && !fail_file_at);
     assert(access(single, F_OK) == 0 && access(destination, F_OK) != 0);
     assert(unlink(single) == 0 && unlink("output/ground-000000.ts.tmp") == 0);
+    /* Force failures on both sides of the overlap, independent of ordering. */
+    assert(setenv("BPNODE_DEMO_LTP", "1", 1) == 0);
+    reject_start = true;
+    fail_file_at = 2;
+    assert(deliver(large, 40 + 4097) != 0 && !fail_file_at && starts == 1);
+    assert(access(destination, F_OK) != 0 && unlink(single) == 0);
+    assert(deliver(large, 40 + 4097) == 0 && starts == 2 && output_syncs == 0);
+    assert(unlink(single) == 0 && unlink(destination) == 0);
+    reject_start = false;
+    const char *staged = "output/ground-000000.ts.tmp";
+    assert(symlink("../untouched", staged) == 0);
+    fail_file_at = 1;
+    assert(deliver(large, 40 + 4097) != 0 && !fail_file_at && output_syncs == 1);
+    assert(access("untouched", F_OK) != 0 && access(single, F_OK) != 0 && access(destination, F_OK) != 0);
+    reject_output = true;
+    assert(deliver(large, 40 + 4097) != 0 && output_syncs == 2);
+    assert(access(single, F_OK) == 0 && access(destination, F_OK) != 0);
+    reject_output = false;
+    receipt = stamp(single);
+    assert(deliver(large, 40 + 4097) == 0 && starts == 3);
+    unchanged(single, receipt);
+    assert(unlink(single) == 0 && unlink(destination) == 0);
+
+    assert(deliver(large, 40 + 4097) == 0 && starts == 3 && output_syncs == 3);
+    published = stamp(destination);
+    assert(deliver(large, 40 + 4097) == 0 && starts == 3);
+    unchanged(destination, published);
+    assert(unlink(single) == 0 && unlink(destination) == 0);
     /* Receipt barrier follows staging but precedes the final rename.
      * Neither failure path may be mistaken for successful delivery. */
     fail_directory("receipts");
@@ -373,5 +419,9 @@ int main(void)
     assert(rmdir("receipts") == 0 && rmdir("output") == 0);
     assert(fchdir(original) == 0 && close(original) == 0 && rmdir(directory) == 0);
     puts("PASS: EOF/read/close error handling, directory-sync retry, validated completion, and immutable replay");
+    assert(output_sync.started && starts == 3);
+    BPNode_DemoStopSync();
+    BPNode_DemoStopSync();
+    assert(!output_sync.started && !begin_output_sync(-1));
     return 0;
 }

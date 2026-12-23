@@ -64,7 +64,7 @@ databases are outside this inventory.
 | `scripts/build_cla_pairs.sh` | Build both transport adapters for the [AlmaLinux grid](alma-cla-pairs.md) in a private export |
 | `scripts/cla_pair.c` | C adapter bindings and loopback datagram control |
 | `scripts/cla_pair.rs` | Two logical endpoints with authenticated BP delivery and durable custody |
-| `scripts/ltp_syncs.py` | [C receiver sync timing](wsl-ltp-barriers.md) across three builds and all six run orders |
+| `scripts/ltp_syncs.py` | [C receiver sync timing](wsl-ltp-barriers.md) across three builds and all six run orders, plus [Rust-to-C sync overlap](wsl-ltp-mixed.md) |
 | `scripts/ltp_drain.py` | [C source custody drain](wsl-ltp-drain.md) from the last reverse signal to committed release and observed cleanup, plus [worker CPU and delayed replies](wsl-ltp-cpu.md) and [tail latency](wsl-ltp-tail.md) |
 | `scripts/ltp_stages.py` | [Trace final custody response](wsl-ltp-wakeup.md) from data send through collection, worker and egress |
 | `scripts/test_compare_ltp.py` | Offline timing, rate and dataset regression checks |

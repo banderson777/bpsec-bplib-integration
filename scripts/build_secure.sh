@@ -28,6 +28,12 @@ cd "$S"
 if [[ ${LARGE_SEGMENTS:-0} = 1 ]]; then
     python3 scripts/large_mission.py
 fi
+# Opt in only for the dedicated LTP receiver experiment.
+if [[ ${LTP_OVERLAP_SYNC:-0} == 1 ]]; then
+    [[ ${LTP_DIRECT:-0} == 1 ]]
+    grep -q 'option(BPNODE_LTP_OVERLAP_SYNC ' bpnode/CMakeLists.txt
+    echo 'set(BPNODE_LTP_OVERLAP_SYNC ON CACHE BOOL "Overlap LTP file syncs" FORCE)' >>cfs-buildconfig/global_build_options.cmake
+fi
 # Keep timing builds free of tracing. Diagnostic builds also need BPLIB_ORBIT_PROBE=1 at runtime.
 if [[ ${CCS_TRACE:-0} == 1 ]]; then
     echo 'add_compile_definitions(BPLIB_LUNAR_TRACE=1)' >>cfs-buildconfig/global_build_options.cmake
