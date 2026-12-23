@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 /* SPDX-License-Identifier: Apache-2.0
  * RFC 5326 sections 3 and 6. Bounded all-red BP profile.
  * No wire struct casts. Bound every SDNV and require exact datagram lengths.
@@ -9,6 +12,8 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <poll.h>
+#include <fcntl.h>
+#include <sys/epoll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/random.h>
@@ -34,6 +39,7 @@ typedef struct
 struct BP_LtpRx
 {
     int fd, epp, started, paused;
+    int watch;
     uint64_t peer, pause_start;
     struct in_addr ip;
     BP_LtpOptions options;
@@ -241,6 +247,7 @@ BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, ui
         inet_pton(AF_INET, peer_ip, &ip) != 1 || !ip.s_addr) return NULL;
     BP_LtpRx *rx = calloc(1, sizeof(*rx));
     if (!rx) return NULL;
+    rx->watch = -1;
     rx->fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (rx->fd < 0 || bind(rx->fd, (struct sockaddr *)&local, sizeof(local)) < 0)
     {
@@ -254,6 +261,40 @@ BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, ui
     return rx;
 }
 
+/* Borrow readiness, never ownership of the UDP socket. An epoll instance
+ * does not pin the bound port after a concurrent contact stop. Duplicating
+ * its descriptor under the caller's lock makes the wait safe across close. */
+int BP_LtpWatch(BP_LtpRx *rx, unsigned *wait_ms)
+{
+    if (!rx || !wait_ms || !*wait_ms || rx->pending || rx->paused) return -1;
+    if (rx->watch < 0)
+    {
+        int watch = epoll_create1(EPOLL_CLOEXEC);
+        struct epoll_event event = {.events = EPOLLIN};
+        if (watch < 0) return -1;
+        if (epoll_ctl(watch, EPOLL_CTL_ADD, rx->fd, &event))
+        {
+            close(watch);
+            return -1;
+        }
+        rx->watch = watch;
+    }
+    /* An idle wait must not suppress a pending report retry or expiry. */
+    uint64_t now = millis();
+    uint64_t ttl = (uint64_t)(rx->options.checkpoint_ms + rx->options.report_ms) *
+                   (rx->options.max_retries + 2);
+    for (unsigned i = 0; i < rx->options.sessions; ++i)
+    {
+        Block *b = &rx->slots[i];
+        if (!b->session) continue;
+        uint64_t due = b->admitted ? UINT64_MAX : b->touched + ttl;
+        if (b->remaining && b->retry < due) due = b->retry;
+        if (due <= now) { *wait_ms = 0; break; }
+        if (due - now < *wait_ms) *wait_ms = (unsigned)(due - now);
+    }
+    return fcntl(rx->watch, F_DUPFD_CLOEXEC, 0);
+}
+
 uint16_t BP_LtpPort(const BP_LtpRx *rx)
 {
     struct sockaddr_in addr;
@@ -265,6 +306,7 @@ void BP_LtpClose(BP_LtpRx *rx)
 {
     if (rx)
     {
+        if (rx->watch >= 0) close(rx->watch);
         if (rx->fd >= 0) close(rx->fd);
         free(rx->slots);
         free(rx);

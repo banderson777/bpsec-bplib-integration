@@ -4,6 +4,8 @@ No BPNode or peer process is required. Check the exact wire fields, retry
 identity, receiver admission boundary and complete-report requirement.
 """
 import ctypes as ct
+import os
+import select
 import socket
 import sys
 import time
@@ -14,6 +16,9 @@ lib = ct.CDLL(sys.argv.pop(1))
 ip = b'127.0.0.1'
 lib.BP_LtpOpen.argtypes = [ct.c_char_p, ct.c_uint16, ct.c_char_p, ct.c_uint64]
 lib.BP_LtpOpen.restype = ct.c_void_p
+lib.BP_LtpWatch.argtypes = [ct.c_void_p, ct.POINTER(ct.c_uint)]
+lib.BP_LtpAvailable.argtypes = [ct.c_void_p, ct.c_int]
+lib.BP_LtpAvailable.restype = None
 lib.BP_LtpPort.argtypes = [ct.c_void_p]
 lib.BP_LtpPort.restype = ct.c_uint16
 lib.BP_LtpPoll.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_size_t]
@@ -40,6 +45,46 @@ class Ltp(unittest.TestCase):
         self.sock.bind(('127.0.0.1', 0))
         self.port = self.sock.getsockname()[1]
         self.sock.settimeout(1)
+
+    def test_watch(self):
+        """Readiness preserves admission, report deadlines and immediate port reuse."""
+        rx = lib.BP_LtpOpen(ip, 0, ip, 128)
+        self.assertTrue(rx)
+        dest = ("127.0.0.1", lib.BP_LtpPort(rx))
+        window = ct.c_uint(0)
+        try:
+            self.assertLess(lib.BP_LtpWatch(rx, ct.byref(window)), 0)
+            window.value = 2000
+            lib.BP_LtpAvailable(rx, 0)
+            self.assertLess(lib.BP_LtpWatch(rx, ct.byref(window)), 0)
+            lib.BP_LtpAvailable(rx, 1)
+            fd = lib.BP_LtpWatch(rx, ct.byref(window))
+            self.assertGreaterEqual(fd, 0)
+            self.addCleanup(os.close, fd)
+            self.assertFalse(os.get_inheritable(fd))
+            watcher = select.poll()
+            watcher.register(fd, select.POLLIN)
+            self.assertFalse(watcher.poll(0))
+            packet = bytes.fromhex('03 8100 02 00 01 00 03 04 00') + b'abc'
+            self.sock.sendto(packet, dest)
+            self.assertTrue(watcher.poll(1000))
+            data = ct.create_string_buffer(3)
+            self.assertEqual(lib.BP_LtpPollBurst(rx, data, 3), 3)
+            self.assertEqual(data.raw, b'abc')
+            self.assertFalse(watcher.poll(0))
+            self.assertLess(lib.BP_LtpWatch(rx, ct.byref(window)), 0)
+            lib.BP_LtpFinish(rx, 1)
+            again = lib.BP_LtpWatch(rx, ct.byref(window))
+            self.assertGreaterEqual(again, 0)
+            os.close(again)
+            self.assertLessEqual(window.value, 1000)
+        finally:
+            lib.BP_LtpClose(rx)
+        # The old watch must neither pin the port nor follow a replacement.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as replacement:
+            replacement.bind(dest)
+            self.sock.sendto(b"x", dest)
+            self.assertFalse(watcher.poll(0))
 
     def test_receive(self):
         """Exercise invalid formats, refusal, replay, conflicting data and report ACK."""

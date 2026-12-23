@@ -35,6 +35,10 @@ int BP_LtpTransfer(int epp, const char *ip, uint16_t port, uint64_t engine,
 
 /** Bind an IPv4 induct for one sending engine and source IP. Returns NULL on error. */
 BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, uint64_t peer);
+/** Under the receive lock, obtain a pollable readiness descriptor and
+ * shorten wait_ms for pending deadlines. Close the returned fd after the
+ * wait. A negative result allows the caller to fall back to polling. */
+int BP_LtpWatch(BP_LtpRx *rx, unsigned *wait_ms);
 /** Bound UDP port (including a kernel allocation when opened with port zero). */
 uint16_t BP_LtpPort(const BP_LtpRx *rx);
 /** Release the induct and pending report. NULL is allowed. */

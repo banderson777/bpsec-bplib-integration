@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import csv
+import ctypes
 import os
 from math import ceil
 from pathlib import Path
@@ -164,7 +165,25 @@ def reverse_checkpoints(raw, port, begin, end):
     return replies
 
 
-def trial(build, root, receiver, sender, port):
+def process_clock(pid):
+    """Resolve a live Linux process CPU clock including all endpoint threads."""
+    clock = ctypes.c_int()
+    error = ctypes.CDLL(None).clock_getcpuclockid(pid, ctypes.byref(clock))
+    if error:
+        raise OSError(error, os.strerror(error))
+    return clock.value
+
+
+def rx_sample(pid):
+    """Snapshot the Linux scheduling statistics of the direct C input worker."""
+    tasks = Path(f"/proc/{pid}/task")
+    workers = [task for task in tasks.iterdir() if (task / "comm").read_text().strip() == "BPNODE.CLA_RX_0"]
+    require(len(workers) == 1, "expected one C contact zero input worker")
+    runtime, _, slices = map(int, (workers[0] / "schedstat").read_text().split())
+    return workers[0], runtime, slices
+
+
+def trial(build, root, receiver, sender, port, workers=False):
     """Run a single 512 KiB transfer with fresh encrypted, authenticated state."""
     sys.path.insert(0, str(build / "rust/examples"))
     from check_cfs_epp import drained
@@ -214,6 +233,11 @@ def trial(build, root, receiver, sender, port):
                 marker = "source-ready" if node == 1 else "endpoint-ready"
                 wait((directory / marker).exists)
         time.sleep(.2)
+        # Launch order is receiver, then sender. Exclude startup and verification.
+        clocks = [process_clock(p.pid) for p in reversed(children)]
+        if workers:
+            initial = [rx_sample(p.pid) for p in reversed(children)]
+        cpu = [time.clock_gettime_ns(clock) for clock in clocks]
         begin = time.monotonic_ns()
         gate.touch()
         trace = src / "tx.bin"
@@ -221,6 +245,9 @@ def trial(build, root, receiver, sender, port):
         wait(lambda: trace.stat().st_size >= (COUNT*5+1)*32, 90)
         wait(clear, 30, .001)
         end = time.monotonic_ns()
+        usage = [time.clock_gettime_ns(clock)-t for clock, t in zip(clocks, cpu)]
+        if workers:
+            final = [rx_sample(p.pid) for p in reversed(children)]
         if receiver == "C":
             wait(lambda: (sink / "output/complete").exists() and custody_count(runtime, 5) == 0)
             verify(runtime, 0)
@@ -237,9 +264,22 @@ def trial(build, root, receiver, sender, port):
         blocked = (sink / "log").read_bytes().count(b"operation would block")
         sync_file = src / "sync.bin"
         replies = reverse_checkpoints((sink / "tx.bin").read_bytes(), port, begin, end)
-        result = measurement(trace.read_bytes(), port, begin, end, blocked, receiver, sender,
+        raw = trace.read_bytes()
+        result = measurement(raw, port, begin, end, blocked, receiver, sender,
                              sync_file.read_bytes() if sync_file.exists() else None)
         result.update(reverse_checkpoints=len(replies), release_to_last_ccs_s=(max(replies)-begin)/1e9)
+        reports = [t for t, _, k, _ in struct.iter_unpack("=QQQQ", raw) if begin <= t <= end and k == 8]
+        result["ccs_to_report_ms"] = ((max(reports)-max(replies))/1e6
+                                      if len(reports) == len(replies) and max(reports) >= max(replies) else "")
+        for role, elapsed in zip(("sender", "receiver"), usage):
+            require(elapsed > 0, "missing CPU sample")
+            result[role + "_cpu_ms"] = elapsed/1e6
+            result[role + "_cpu_pct"] = 100*elapsed/(end-begin)
+        if workers:
+            for role, before, after in zip(("sender", "receiver"), initial, final):
+                require(before[0] == after[0], "worker replaced")
+                result[role + "_rx_ms"] = (after[1]-before[1])/1e6
+                result[role + "_slices"] = after[2]-before[2]
         return result
     finally:
         for child in children:
@@ -310,6 +350,12 @@ def report(path, focus=False):
         require([int(r[k]) for k in ("file_bytes", "record_bytes", "ltp_segment_max", "custody_ms")]
                 == [PAYLOAD, CHUNK, 1024, 1000], "unexpected workload")
         seconds = float(r["release_to_custody_drain_s"])
+        if any("_cpu_" in k for k in r):
+            for role in ("sender", "receiver"):
+                cpu = float(r.get(role + "_cpu_ms", "nan"))
+                pct = float(r.get(role + "_cpu_pct", "nan"))
+                require(0 < cpu < float("inf") and seconds > 0 and
+                        isclose(pct, cpu/(10*seconds)), "bad CPU evidence")
         data = float(r["release_to_last_data_s"])
         size, packets = int(r["udp_payload_bytes"]), int(r["udp_datagrams"])
         checks, acks, replies = [int(r[k]) for k in ("data_checkpoints", "report_acks", "reports")]
@@ -320,6 +366,10 @@ def report(path, focus=False):
         if "release_to_last_ccs_s" in r or "reverse_checkpoints" in r:
             require(0 < float(r["release_to_last_ccs_s"]) <= seconds
                     and int(r["reverse_checkpoints"]) > 0, "bad reverse evidence")
+        if r.get("ccs_to_report_ms"):
+            require(replies == int(r["reverse_checkpoints"]) and
+                    0 <= float(r["ccs_to_report_ms"]) <= 1000*(seconds-float(r["release_to_last_ccs_s"]))+1e-6,
+                    "bad report timing")
         if any(k in r for k in PHASES):
             require(all(r.get(k) is not None for k in PHASES), "missing phase column")
             if any(r[k] for k in PHASES):

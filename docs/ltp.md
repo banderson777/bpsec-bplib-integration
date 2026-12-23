@@ -6,8 +6,17 @@ For the [worker wakeup fix and response timing breakdown](wsl-ltp-wakeup.md), se
 For [C durable admission and custody aggregation](wsl-ltp-admission.md), see the burst timing results.
 For the [C throughput investigation and durable write ordering](wsl-ltp-barriers.md), see the three-build comparison.
 For [C source custody drain](wsl-ltp-drain.md), see the reply and storage wakeup measurements.
+For [C socket readiness, CPU use and delayed custody replies](wsl-ltp-cpu.md), see the paired timing and stress tests.
 For protected transfers and signed custody, see [C and Rust interoperability](ltp-interop.md).
 For one LTP segment per CCSDS packet, see [EPP configuration and tests](epp.md).
+
+When upgrading an LTP-enabled mission to BPNode 97f36c5, rebuild
+with the matching integration adapter. Its `BP_LtpWatch` helper lets
+the input worker sleep until UDP input is ready or a report or burst
+deadline arrives. A short custody timer (1–1000 ms) enables a 75 ms
+reply window after successful sends, with a 25 ms per-cycle budget.
+The burst budget defaults to 12 ms. The receive worker keeps the
+existing admission and signature checks.
 
 The Linux C and Rust builds leave Licklider Transmission Protocol (LTP)
 out by default. Compiling it in adds a transport choice. Existing TCPCL,

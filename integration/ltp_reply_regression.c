@@ -7,6 +7,16 @@ BPNode_AppData_t BPNode_AppData;
 static BPLib_CLA_ContactsTable_t table;
 static int64_t now_ms;
 static bool fail_send, restart;
+static int watch_fd = -1;
+static unsigned delays;
+
+/** Simulate a missing watch or a ready descriptor without binding an induct. */
+int BP_LtpWatch(BP_LtpRx *rx, unsigned *wait)
+{
+    assert(rx && *wait > 0);
+    return watch_fd;
+}
+int32 OS_TaskDelay(uint32 ms) { assert(ms == 1); delays++; return OS_SUCCESS; }
 struct BP_LtpRx { int token; };
 static BP_LtpRx fixture;
 static BP_LtpRx *const receiver = &fixture;
@@ -42,6 +52,16 @@ int main(void)
     contacts[0].rx = receiver;
     contacts[0].last_send_ms = -1;
     now_ms = 100;
+    assert(!BPNode_LtpWait(0, 0) && !BPNode_LtpWait(BPLIB_MAX_NUM_CONTACTS, 1));
+    assert(BPNode_LtpWait(0, 20) == 1 && delays == 1);
+    int ends[2];
+    assert(pipe(ends) == 0);
+    watch_fd = ends[0];
+    assert(write(ends[1], "x", 1) == 1);
+    assert(BPNode_LtpWait(0, 20) == 1 && delays == 1);
+    assert(close(ends[0]) == -1 && errno == EBADF);
+    assert(close(ends[1]) == 0);
+    watch_fd = -1;
     assert(!BPNode_LtpExpectReply(0) && !BPNode_LtpExpectReply(BPLIB_MAX_NUM_CONTACTS));
     assert(BPNode_LtpSend(0, "x", 1) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
     table.ContactSet[0].RetransmitTimeout = 1001;
@@ -56,7 +76,7 @@ int main(void)
     assert(BPNode_LtpSend(0, "x", 1) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(1));
     now_ms = 99;
     assert(!BPNode_LtpExpectReply(0));
-    now_ms = 100 + BPNODE_LTP_REPLY_RECHECKS - 1;
+    now_ms = 100 + BPNODE_LTP_REPLY_WINDOW_MS - 1;
     assert(BPNode_LtpExpectReply(0) == (BPNODE_LTP_REPLY_RECHECKS > 0));
     now_ms++;
     assert(!BPNode_LtpExpectReply(0));

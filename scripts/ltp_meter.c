@@ -16,7 +16,7 @@
 
 static int output = -1, sync_output = -1, data_port;
 static _Thread_local uint64_t last_ack;
-static int sink_profile;
+static int sink_profile, late_ccs;
 
 static uint64_t stamp(void)
 {
@@ -59,6 +59,7 @@ __attribute__((constructor)) static void init_meter(void)
     if (!port) return;
     data_port = atoi(port);
     const char *node = getenv("BPNODE_DEMO_NODE");
+    late_ccs = getenv("METER_LATE_CCS") && node && node[0] == '5' && !node[1];
     sink_profile = getenv("METER_SINK_SYNCS") && node && node[0] == '5' && !node[1];
     output = open("tx.bin", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     /* Keep optional sync probes off the filesystem being measured. */
@@ -96,6 +97,15 @@ static void record(int fd, const struct sockaddr *addr, ssize_t sent, const unsi
 
 ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
 {
+    /* Separate stress runs only. Delay the first reverse checkpoint after
+     * authenticated completion. Timestamp the actual send below as usual. */
+    if (late_ccs && msg->msg_iovlen && msg->msg_iov[0].iov_len &&
+        *(const unsigned char *)msg->msg_iov[0].iov_base == 3 && !access("output/complete", F_OK))
+    {
+        struct timespec wait = {.tv_nsec = 40000000};
+        while (nanosleep(&wait, &wait) && errno == EINTR) {}
+        late_ccs = 0;
+    }
     ssize_t n = syscall(SYS_sendmsg, fd, msg, flags);
     if (n > 0)
     {

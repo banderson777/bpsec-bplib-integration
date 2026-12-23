@@ -2,6 +2,7 @@
 import argparse
 import csv
 import os
+from math import ceil
 from pathlib import Path
 import re
 from statistics import median
@@ -14,6 +15,9 @@ from compare_ltp import COUNT, PAYLOAD, require, trial
 
 FIELDS = ("round", "version", "signals", "last_records", "to_ct_ms",
           "commit_ms", "reclaim_observation_ms", "source_ms", "to_report_ms")
+
+
+WORKERS = ("round", "version", "sender_rx_ms", "sender_slices", "receiver_rx_ms", "receiver_slices")
 
 
 def plan():
@@ -59,13 +63,20 @@ def collect(args):
         port = args.port + 20*args.index
         build = (args.previous if version == "prior" else args.build).resolve()
         with tempfile.TemporaryDirectory(dir=build) as tmp:
-            row = trial(build, Path(tmp), "C", "c", port)
-            values = split(Path(tmp) / "runtime", port, row)
+            os.environ.pop("METER_LATE_CCS", None)
+            if args.late:
+                os.environ["METER_LATE_CCS"] = "1"
+            row = trial(build, Path(tmp), "C", "c", port, workers=args.workers)
+            if args.late:
+                require(row["release_to_last_ccs_s"]-row["release_to_last_data_s"] >= .040,
+                        "missing delayed checkpoint")
+            values = ([row[k] for k in WORKERS[2:]] if args.workers else
+                      split(Path(tmp) / "runtime", port, row))
             with args.csv.open("a", newline="") as stream:
                 csv.writer(stream, lineterminator="\n").writerow([n, version, *values])
         return
     with args.csv.open("x", newline="") as stream:
-        csv.writer(stream, lineterminator="\n").writerow(FIELDS)
+        csv.writer(stream, lineterminator="\n").writerow(WORKERS if args.workers else FIELDS)
     for i, (_, version) in enumerate(plan()):
         build = args.previous if version == "prior" else args.build
         lib = build.resolve() / "src/BSL/build/default/src"
@@ -94,10 +105,28 @@ def report(path):
         print("| " + version + " | " + " | ".join(f"{median(col):.3f}" for col in zip(*group)) + " |")
 
 
-def pooled(directory):
+def worker_report(path):
+    """Print median contact zero thread cost in the separate paired probes."""
+    groups = {"prior": [], "updated": []}
+    with path.open(newline="") as stream:
+        rows = csv.DictReader(stream)
+        require(tuple(rows.fieldnames) == WORKERS, "bad worker fields")
+        for (n, version), row in zip(plan(), rows, strict=True):
+            require((int(row["round"]), row["version"]) == (n, version), "bad worker order")
+            values = [float(row[k]) if k.endswith("_ms") else int(row[k]) for k in WORKERS[2:]]
+            require(all(0 < x < float("inf") for x in values), "bad worker values")
+            groups[version].append(values)
+    print("| C build | Source RX ms | Source slices | Sink RX ms | Sink slices |")
+    print("| --- | ---: | ---: | ---: | ---: |")
+    for version, group in groups.items():
+        print("| " + version + " | " + " | ".join(f"{median(col):.3f}" for col in zip(*group)) + " |")
+
+
+def pooled(directory, series_name="drain"):
     """Recompute pooled medians and direction of paired changes from the five timed series."""
     print("| Sender | Receiver | Pairs | CCS to drain ms | Faster drains | Data to drain ms | File Mbit/s | Faster files | Aggregate Mbit/s |")
     print("| --- | --- |" + " ---: |"*7)
+    cpu_rows = []
     for sender in ("c", "rust"):
         for receiver in ("C", "Rust CPU", "Rust CPU enlarged reply queue"):
             series = ["", "-check"]
@@ -107,7 +136,7 @@ def pooled(directory):
             for suffix in ("-prior", ""):
                 group = []
                 for part in series:
-                    with (directory / f"wsl-ltp-drain{part}{suffix}.csv").open(newline="") as stream:
+                    with (directory / f"wsl-ltp-{series_name}{part}{suffix}.csv").open(newline="") as stream:
                         subset = [r for r in csv.DictReader(stream) if r["receiver"] == receiver and r["sender"] == sender]
                     require(len(subset) == (3 if part in ("", "-check") else 15), "bad drain count")
                     group.extend(subset)
@@ -126,6 +155,26 @@ def pooled(directory):
                   f"{median(rates[0]):.3f} → {median(rates[1]):.3f} | {wins} | "
                   f"{aggregate[0]:.3f} → {aggregate[1]:.3f} |")
 
+            if series_name == "cpu":
+                cpu_rows.append(cpu_row(sender, receiver, samples))
+    if cpu_rows:
+        print("\n| Sender | Receiver | Sender ms | Sender % | Receiver ms | Receiver % | Drain p95 ms | Drain max ms |")
+        print("| --- | --- |" + " ---: |"*6)
+        print(*cpu_rows, sep="\n")
+
+
+def cpu_row(sender, receiver, samples):
+    """Compare per-process medians and nearest-rank final custody drain tails."""
+    columns = []
+    for group in samples:
+        tail = sorted(1000*(float(r["release_to_custody_drain_s"])-float(r["release_to_last_ccs_s"]))
+                      for r in group)
+        row = [median(float(r[key]) for r in group) for key in
+               ("sender_cpu_ms", "sender_cpu_pct", "receiver_cpu_ms", "receiver_cpu_pct")]
+        columns.append([*row, tail[ceil(.95*len(tail))-1], tail[-1]])
+    values = " | ".join(f"{a:.2f} → {b:.2f}" for a, b in zip(*columns))
+    return f"| {'C' if sender == 'c' else 'Rust CPU'} | {receiver} | {values} |"
+
 
 def main():
     """Collect from two trace builds or render an archived CSV."""
@@ -135,6 +184,9 @@ def main():
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--build", type=Path)
     parser.add_argument("--port", type=int, default=28800)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--workers", action="store_true", help="sample C input worker CPU and timeslices")
+    mode.add_argument("--late", action="store_true", help="delay the final C checkpoint by 40 ms in the meter")
     parser.add_argument("--index", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.previous or args.build:
@@ -143,7 +195,7 @@ def main():
         require(1024 <= args.port <= 65535-20*12, "invalid port range")
         collect(args)
     if args.index is None:
-        report(args.csv)
+        (worker_report if args.workers else report)(args.csv)
 
 
 if __name__ == "__main__":

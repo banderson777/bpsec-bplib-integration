@@ -199,6 +199,23 @@ class SenderMeasurement(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "checkpoint"):
             ltp_syncs.measure(edges[:-32], updated, "updated")
 
+    def test_cpu_tables(self):
+        """Rebuild both endpoint CPU tables, timing distributions and diagnostics."""
+        cases = (dict(sender_cpu_ms="nan"), dict(receiver_cpu_pct=0))
+        for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"),
+                              ("-check", False), ("-confirm", "c")):
+            self.check_paired("wsl-ltp-cpu" + suffix, cases, "bad CPU evidence", focus)
+        self.check_paired("wsl-ltp-cpu-cc", (dict(ccs_to_report_ms=-1),), "bad report timing", "c")
+        doc = (DOCS / "wsl-ltp-cpu.md").read_text()
+        with redirect_stdout(StringIO()) as rendered:
+            ltp_drain.pooled(DOCS, "cpu")
+        self.assertIn(rendered.getvalue().strip(), doc)
+        for name in ("stages", "late", "workers"):
+            with redirect_stdout(StringIO()) as rendered:
+                func = ltp_drain.worker_report if name == "workers" else ltp_drain.report
+                func(DOCS / f"wsl-ltp-cpu-{name}.csv")
+            self.assertIn(rendered.getvalue().strip(), doc)
+
     def test_drain_tables(self):
         """Regenerate source timing, pooled rates, both matrices and focused runs."""
         cases = (dict(reverse_checkpoints=0), dict(release_to_last_ccs_s="nan"))
