@@ -6,9 +6,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from compare_relays import COUNT, cases, ltp_config
+from compare_relays import COUNT, cases, local_ltp, ltp_config, placement
 from report_relays import (burst_rates, check_ltp, cpu_report, cpu_totals, ltp_counters,
-                           read_attempts, report)
+                           concurrent_report, placement_report, read_attempts, report)
 
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -150,6 +150,40 @@ class RelayResults(unittest.TestCase):
                        dict(cpu_ns=[cpu[0], [cpu[1][0], 1, -1]])):
             with self.assertRaises(AssertionError):
                 cpu_totals({**row, **change})
+
+    def test_placement(self):
+        """Resolve sparse masks, siblings and invalid input without assuming CPU zero."""
+        topology = {2: '2-3', 3: '2-3', 7: '7'}
+        self.assertEqual(placement('paired', topology, topology.get), (7, 7, 2))
+        self.assertEqual(placement('paired', {2, 3}, topology.get), (3, 3, 2))
+        self.assertEqual(placement('paired', {7}), (None, None, None))
+        self.assertEqual(placement('inherit', topology), (None, None, None))
+        self.assertEqual(placement('3,7,-', topology), (3, 7, None))
+        self.assertEqual(placement('0,0,0', {0}), (0, 0, 0))
+        for value in ('', '3,3', '0,3,7', '2,2,+3', '3,3,-1', '1024,3,2', '2,3, 7'):
+            with self.subTest(value=value), self.assertRaises(AssertionError):
+                placement(value, {2, 3, 7, 1024})
+        self.assertEqual(sum(map(local_ltp, cases())), 8)
+
+    def test_multicore_publication(self):
+        """Recompute all three multicore tables and verify the scope of CPU placement."""
+        doc = (DOCS/'alma-ltp-multicore.md').read_text()
+        for label, summarize in [('grid', cpu_report), ('placements', placement_report),
+                                 ('concurrent', concurrent_report)]:
+            path = DOCS/f'alma-ltp-multicore-{label}.jsonl'
+            with redirect_stdout(StringIO()) as table:
+                summarize(path)
+            self.assertIn(table.getvalue().strip(), doc)
+        rows = list(map(json.loads, (DOCS/'alma-ltp-multicore-grid.jsonl').read_text().splitlines()))
+        self.assertEqual([r['case'] for r in rows if 'error' in r], [['tls', 'HDTN', 'Rust']])
+        for row in rows:
+            if local_ltp(row['case']):
+                self.assertEqual(row['plan'], [2, 2, 0])
+                self.assertEqual(len(row['sched']), 2)
+            else:
+                self.assertNotIn('plan', row)
+            if row['case'] == ['ltp', 'HDTN', 'ION']:
+                check_ltp(row['counters'])
 
     def test_bad_rows(self):
         """Reject incomplete coverage, duplicate passes and unusable durations."""

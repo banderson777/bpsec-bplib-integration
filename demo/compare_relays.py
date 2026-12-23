@@ -216,6 +216,54 @@ def hdtn_node(args, stack, folder, node, incoming, outgoing, base):
                   dict(os.environ, HDTN_SOURCE_ROOT=str(root)))
 
 
+def sibling_group(cpu):
+    """Return the Linux sibling-list identifier, if topology is exposed."""
+    try:
+        return Path(f'/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list').read_text().strip()
+    except OSError:
+        return None
+
+
+def placement(value, allowed, siblings=sibling_group):
+    """Resolve TX, RX and driver CPUs inside the inherited affinity mask."""
+    if value == 'inherit':
+        return (None, None, None)
+    if value == 'paired':
+        cpus = sorted(n for n in allowed if 0 <= n < 1024)
+        if len(cpus) < 2:
+            return (None, None, None)
+        driver = cpus[0]
+        group = siblings(driver)
+        peer = next((n for n in cpus[1:] if group and siblings(n) not in (None, group)), cpus[1])
+        return (peer, peer, driver)
+    fields = value.split(',')
+    require(len(fields) == 3 and all(f == '-' or (f.isascii() and f.isdecimal()
+            and len(f) <= 4 and int(f) < 1024 and int(f) in allowed) for f in fields),
+            'expected inherit, paired or three allowed CPU indices (use - to inherit)')
+    return tuple(None if f == '-' else int(f) for f in fields)
+
+
+def local_ltp(case):
+    """Only collocate the synchronous mixed peers, leaving external routers alone."""
+    mode, tx, rx = case
+    return mode in ('ltp', 'ltpepp') and tx in ('C', 'Rust') and rx in ('C', 'Rust')
+
+
+def scheduler_sample(pids):
+    """Read placement and switch counters for the two single-threaded test peers."""
+    result = []
+    for pid in pids:
+        path = Path('/proc')/str(pid)
+        fields = dict(line.split(':', 1) for line in (path/'sched').read_text().splitlines()
+                      if ':' in line)
+        stats = {k.strip(): v.strip() for k, v in fields.items()}
+        # Field 39 of /proc/PID/stat is the last logical CPU.
+        cpu = int((path/'stat').read_text().rsplit(')', 1)[1].split()[36])
+        result.append([cpu, int(stats['se.nr_migrations']), int(stats['nr_voluntary_switches']),
+                       int(stats['nr_involuntary_switches'])])
+    return result
+
+
 def relay_clocks(folder):
     """Find Linux process CPU clocks for both private working directories."""
     nodes = [folder/'16', folder/'17']
@@ -241,11 +289,15 @@ def cpu_snapshot(clocks):
     return [(start + time.monotonic_ns()) // 2, *totals]
 
 
-def batch(sock, base, count, clocks=None, cpu=None):
+def batch(sock, base, count, clocks=None, cpu=None, pids=None, sched=None, gate=None, starts=None):
     """Time a bounded burst and verify every creation tuple and original payload."""
     frames = [bundle(os.urandom(SIZE), crc=True) for _ in range(count)]
     expected = {tuple(b[0][6]): b[-1][4] for b in map(cbor2.loads, frames)}
     require(len(expected) == count, 'duplicate input')
+    if gate is not None:
+        gate.wait()
+    if pids:
+        prior = scheduler_sample(pids)
     if clocks:
         before = cpu_snapshot(clocks)
     start = time.monotonic_ns()
@@ -257,6 +309,10 @@ def batch(sock, base, count, clocks=None, cpu=None):
         delta = [b-a for a, b in zip(before, cpu_snapshot(clocks))]
         require(delta[0] >= elapsed and min(delta[1:]) >= 0, 'invalid CPU sample')
         cpu.append(delta)
+    if pids:
+        sched.append([prior, scheduler_sample(pids)])
+    if starts is not None:
+        starts.append(start)
     for frame in received:
         data = cbor2.loads(frame)
         require(data[0][3] == [2, [50, 1]] and data[0][4] == [2, [10, 1]]
@@ -269,6 +325,9 @@ def batch(sock, base, count, clocks=None, cpu=None):
 def trial(args, case, folder, base, row):
     """Start the receiver first, warm up the route and collect three bursts."""
     mode, source, sink = case
+    plan = args.plan if local_ltp(case) else (None, None, None)
+    if local_ltp(case):
+        row['plan'] = plan
     for node in (16, 17):
         (folder/str(node)).mkdir()
     if mode == 'tls':
@@ -302,6 +361,9 @@ def trial(args, case, folder, base, row):
                 environment = dict(os.environ, BPLTP_RX_BUDGET=str(args.rx_budget),
                                    BPLTP_RX_SESSIONS=str(args.rx_sessions),
                                    BPLTP_RX_WAIT_MS=str(args.rx_wait_ms))
+                environment.pop("BPLTP_CPU", None)
+                if plan[node-16] is not None:
+                    environment['BPLTP_CPU'] = str(plan[node-16])
                 environment.pop("LAB_ION_REPORT_PORT", None)
                 environment.pop("LAB_HDTN_V4", None)
                 if incoming == 'v4' and source == 'HDTN' and name == 'C':
@@ -313,14 +375,33 @@ def trial(args, case, folder, base, row):
                     environment["LAB_ION_REPORT_PORT"] = match[1]
                 procs.append(launch(stack, path, [exe, str(node), incoming, outgoing, str(base),
                                                     str(1+COUNT*ROUNDS), 'relay'], [b'ready\n'], environment))
+        pids = None
+        if local_ltp(case):
+            peers = [p.pid for p in reversed(procs)]
+            for pid, target in zip(peers, plan[:2]):
+                if target is not None:
+                    require(os.sched_getaffinity(pid) == {target}, 'unexpected peer affinity')
+            # Apply only after both children inherited the full allowed set.
+            if plan[2] is not None:
+                stack.callback(os.sched_setaffinity, 0, os.sched_getaffinity(0))
+                os.sched_setaffinity(0, {plan[2]})
+            if args.scheduler_stats:
+                pids = peers
         time.sleep(0.25)
         batch(sock, base, 1)
         # The peers can exit immediately on final delivery. Sample only
         # complete bursts while both endpoints still have work outstanding.
         clocks = relay_clocks(folder) if args.cpu else None
         cpu = []
-        results = [batch(sock, base, COUNT, clocks if i < ROUNDS-1 else None, cpu)
-                   for i in range(ROUNDS)]
+        sched = []
+        gate = getattr(args, 'gate', None)
+        starts = [] if gate is not None else None
+        results = [batch(sock, base, COUNT, clocks, cpu, pids, sched, gate, starts) for _ in range(ROUNDS-1)]
+        results.append(batch(sock, base, COUNT, gate=gate, starts=starts))
+        if starts is not None:
+            row['starts_ns'] = starts
+        if pids:
+            row['sched'] = sched
         if clocks:
             row['cpu_ns'] = cpu
             row['processes'] = list(map(len, clocks))
@@ -362,6 +443,31 @@ def run(args):
     return 0
 
 
+def concurrent(args):
+    """Run two independent LTP pairs with aligned measured bursts and disjoint ports."""
+    import multiprocessing
+    ctx = multiprocessing.get_context('fork')
+    gate = ctx.Barrier(2, timeout=15)
+    children = []
+    for name, plan in (('C', args.plan), ('Rust', args.second_plan)):
+        lane = argparse.Namespace(**vars(args))
+        lane.plan = plan
+        lane.select = [f'ltp-{name}-{name}']
+        lane.out = args.out/name
+        lane.out.mkdir()
+        lane.gate = gate
+        children.append((ctx.Process(target=run, args=(lane,)), lane.out/'results.jsonl'))
+    for child, _ in children:
+        child.start()
+    for child, _ in children:
+        child.join()
+    require(all(child.exitcode == 0 for child, _ in children), 'concurrent worker error')
+    with (args.out/'results.jsonl').open('x') as stream:
+        for _, path in children:
+            stream.write(path.read_text())
+    return 0
+
+
 def main():
     """Enter a private ION IPC and mount namespace before starting any peers."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -376,7 +482,17 @@ def main():
     parser.add_argument('--rx-budget', type=int, default=32, help='LTP datagrams per poll (1..32)')
     parser.add_argument('--rx-sessions', type=int, default=2, help='LTP receive slots (1..16)')
     parser.add_argument('--rx-wait-ms', type=int, default=1000, help='LTP maximum idle wait (1..30000 ms)')
+    parser.add_argument('--ltp-cpus', default='inherit', metavar='POLICY',
+                        help='C/Rust LTP pairs only: inherit, paired or TX,RX,DRIVER (use - to inherit)')
+    parser.add_argument('--scheduler-stats', action='store_true',
+                        help='sample Linux CPU IDs, migrations and context switches on C/Rust LTP pairs')
+    parser.add_argument('--concurrent-rust-cpus', metavar='POLICY',
+                        help='run synchronized C/C and Rust/Rust LTP pairs with this second placement')
     args = parser.parse_args()
+    if args.concurrent_rust_cpus is not None:
+        require(args.select is None, 'concurrent mode chooses its own cases')
+        args.second_plan = placement(args.concurrent_rust_cpus, os.sched_getaffinity(0))
+    args.plan = placement(args.ltp_cpus, os.sched_getaffinity(0))
     require(1 <= args.rx_budget <= 32 and 1 <= args.rx_sessions <= 16
             and 1 <= args.rx_wait_ms <= 30000, 'LTP receive settings')
     require(2 <= args.ion_backlog <= 2**32-1, 'ION delivery backlog range')
@@ -384,7 +500,7 @@ def main():
     require(not args.select or set(args.select) <= {'-'.join(c) for c in cases()}, 'unknown case')
     if not os.getenv("ION_LAB_PARENT"):
         args.out.mkdir(mode=0o700)
-    return isolated(run, args)
+    return isolated(concurrent if args.concurrent_rust_cpus is not None else run, args)
 
 
 if __name__ == '__main__':

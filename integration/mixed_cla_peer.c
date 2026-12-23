@@ -1,12 +1,16 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Loopback test process for demo/test_mixed_cla.py. The supervisor assigns
  * one ingress and one egress. Only the source and sink have BSL keys. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "bplib_tcp_cla.h"
 #include "bplib_ltp_cla.h"
 #include "bplib_epp_cla.h"
 #include "bplib_bsl_security.h"
 #include <arpa/inet.h>
 #include <poll.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +44,21 @@ static unsigned setting(const char *name, unsigned fallback, unsigned limit)
     return (unsigned)n;
 }
 
+/** Apply an optional CPU for this peer without escaping its inherited mask. */
+static void place_peer(void)
+{
+    const char *value = getenv("BPLTP_CPU");
+    if (!value) return;
+    CHECK(*value && strspn(value, "0123456789") == strlen(value));
+    unsigned long cpu = strtoul(value, NULL, 10);
+    cpu_set_t mask;
+    CHECK(cpu < CPU_SETSIZE);
+    CHECK(!sched_getaffinity(0, sizeof(mask), &mask) && CPU_ISSET(cpu, &mask));
+    CPU_ZERO(&mask);
+    CPU_SET(cpu, &mask);
+    CHECK(!sched_setaffinity(0, sizeof(mask), &mask));
+}
+
 static uint64_t monotonic_ms(void)
 {
     struct timespec now;
@@ -63,7 +82,7 @@ static void setup(Link *l, const char *mode, unsigned node, unsigned base, bool 
                                       .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
         l->fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
         CHECK(l->fd >= 0);
-        CHECK((active ? connect : bind)(l->fd, (struct sockaddr *)&address, sizeof(address)) == 0);
+        CHECK(__extension__ (active ? connect : bind)(l->fd, (struct sockaddr *)&address, sizeof(address)) == 0);
     } else if (l->stream) {
         char id[32];
         snprintf(id, sizeof(id), "ipn:%u.0", node);
@@ -183,6 +202,8 @@ int main(int argc, char **argv)
     CHECK(!relay || (!source && !sink));
     CHECK(source == (node == 10) && sink == (node == 50));
     uint8_t buf[LIMIT], transformed[LIMIT], key[64];
+    if (!strcmp(argv[2], "ltp") || !strcmp(argv[3], "ltp") ||
+        !strcmp(argv[2], "ltpepp") || !strcmp(argv[3], "ltpepp")) place_peer();
     Link in = {0}, out = {0};
     setup(&in, argv[2], node, base, false);
     setup(&out, argv[3], node, base, true);

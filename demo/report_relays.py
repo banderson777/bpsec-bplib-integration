@@ -137,6 +137,71 @@ def cpu_report(path, controls=False, single=False, affinity=False):
         print(cpu_row(label, group) if group else f'| {label} | Failed | — | — | — | — |')
 
 
+def placement_report(path):
+    """Summarize the balanced, four-launch placement study on the AlmaLinux guest."""
+    rows = list(map(json.loads, path.read_text().splitlines()))
+    plans = {'inherit': [None]*3, 'split': [2, 1, 0], 'sibling': [2, 3, 0],
+             'peers': [2, 2, None], 'paired': [2, 2, 0], 'small': [2, 2, 0], 'one': [2]*3}
+    require(len(rows) == 112, 'placement coverage')
+    print('| Link | Median Mbit/s | Range | Tx CPU % | Rx CPU % | CPU ms/MiB |')
+    print('| --- | ---: | ---: | ---: | ---: | ---: |')
+    for a in ('C', 'Rust'):
+        for b in ('C', 'Rust'):
+            for label, plan in plans.items():
+                group = [r for r in rows if r['case'] == ['ltp', a, b] and r['profile'] == label]
+                require(len(group) == 4 and len({r['run'] for r in group}) == 4, 'placement repeats')
+                for row in group:
+                    settings = [1, 1, 30000] if label == 'small' else [32, 2, 1000]
+                    require(row['rx'] == settings and row['plan'] == plan, 'placement settings')
+                    require(len(row['sched']) == ROUNDS-1, 'missing scheduler sample')
+                    for start, end in row['sched']:
+                        for i, target in enumerate(plan[:2]):
+                            if target is not None:
+                                require(start[i][0] == end[i][0] == target, 'wrong CPU')
+                            require(all(y >= x for x, y in zip(start[i][1:], end[i][1:])),
+                                    'scheduler counter reset')
+                print(cpu_row(f'{a} → {b} {label}', group))
+
+
+def concurrent_report(path):
+    """Count both payloads once over the union span, including any start skew."""
+    rows = list(map(json.loads, path.read_text().splitlines()))
+    require(len(rows) == 64, 'concurrent coverage')
+    print('| Layout | Median Mbit/s | Range | Four-peer CPU % | CPU ms/MiB |')
+    print('| --- | ---: | ---: | ---: | ---: |')
+    layouts = {'free': [[None]*3]*2, 'shared': [[2, 2, 0], [2, 2, 1]],
+               'split': [[2, 1, 0], [0, 3, 2]], 'pairs': [[2, 2, 0], [0, 0, 2]],
+               'repeat': [[None]*3]*2, 'local': [[2, 2, 2], [0, 0, 0]],
+               'lanes': [[2, 2, 3], [0, 0, 1]], 'spread': [[2, 2, 1], [0, 0, 3]]}
+    for label, plans in layouts.items():
+        group = [row for row in rows if row['profile'] == label]
+        runs = {r['run'] for r in group}
+        require(len(runs) == 4, 'concurrent repeats')
+        rates = []
+        work = elapsed = 0
+        for run in runs:
+            pair = [r for r in group if r['run'] == run]
+            require([r['case'] for r in pair] == [['ltp', name, name] for name in ('C', 'Rust')],
+                    'concurrent pair')
+            require([r['plan'] for r in pair] == plans, 'wrong concurrent layout')
+            for row in pair:
+                _, tx, rx = cpu_totals(row)
+                work += tx + rx
+                starts = row['starts_ns']
+                require(len(starts) == ROUNDS and all(type(t) is int and t > 0 for t in starts)
+                        and all(starts[i]+row['samples'][i][0] <= starts[i+1] for i in range(ROUNDS-1)),
+                        'invalid start times')
+            for i in range(ROUNDS):
+                first = min(r['starts_ns'][i] for r in pair)
+                last = max(r['starts_ns'][i] + r['samples'][i][0] for r in pair)
+                rates.append(2*COUNT*SIZE*8000/(last-first))
+                if i < ROUNDS-1:
+                    elapsed += last-first
+        mib = len(group)*(ROUNDS-1)*COUNT*SIZE/2**20
+        print(f'| {label} | {median(rates):.2f} | {min(rates):.2f}–{max(rates):.2f} | '
+              f'{100*work/elapsed:.1f} | {work/1e6/mib:.2f} |')
+
+
 def ltp_counters(folder):
     """Read one HDTN shutdown summary and one ION span snapshot from a fresh run."""
     hdtn = (folder/'16/console.log').read_text()
@@ -167,6 +232,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('results', type=Path)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--placements', action='store_true', help='report the LTP placement study')
+    modes.add_argument('--concurrent', action='store_true', help='report simultaneous C and Rust pairs')
     modes.add_argument('--cpu', action='store_true', help='report CPU for one complete grid')
     modes.add_argument('--affinity', action='store_true', help='report the self-pair affinity checks')
     modes.add_argument('--single', action='store_true', help='report the one-CPU LTP matrix')
@@ -174,7 +241,11 @@ if __name__ == '__main__':
     modes.add_argument('--check-hdtn-ion', action='store_true',
                         help='check one live LTP run using logs alongside results.jsonl')
     args = parser.parse_args()
-    if args.cpu or args.controls or args.single or args.affinity:
+    if args.placements:
+        placement_report(args.results)
+    elif args.concurrent:
+        concurrent_report(args.results)
+    elif args.cpu or args.controls or args.single or args.affinity:
         cpu_report(args.results, args.controls, args.single, args.affinity)
     elif args.check_hdtn_ion:
         rows = [json.loads(line) for line in args.results.read_text().splitlines()]
