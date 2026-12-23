@@ -64,6 +64,7 @@ databases are outside this inventory.
 | `scripts/build_cla_pairs.sh` | Build both transport adapters for the [AlmaLinux grid](alma-cla-pairs.md) in a private export |
 | `scripts/cla_pair.c` | C adapter bindings and loopback datagram control |
 | `scripts/cla_pair.rs` | Two logical endpoints with authenticated BP delivery and durable custody |
+| `scripts/ltp_stages.py` | [Trace final custody response](wsl-ltp-wakeup.md) from data send through collection, worker and egress |
 | `scripts/test_compare_ltp.py` | Offline timing, rate and dataset regression checks |
 | `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |
 | `integration/bplib_ltp_cla.c` | Bounded all-red UDP exchange, checkpoint replay and report matching |

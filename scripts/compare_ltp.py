@@ -276,7 +276,9 @@ def run(build, port, previous=None, focus=False):
                         "stale security adapter")
             require(not changed("rust-host") and not changed("rust-wide"),
                     "Rust controls differ at the same commit")
-            require(changed("src/bplib/bpa/ct/src/bplib_ct_ccs.c") and
+            modules = ("bpa/ct/src/bplib_ct_ccs.c", "ci/qm/src/bplib_qm.c",
+                       "ci/qm/src/bplib_qm_waitqueue.c")
+            require(any(changed("src/bplib/" + name) for name in modules) and
                     changed("native/install/cpu1/cf/bplib.so"), "identical custody controls")
     for index, _ in enumerate(plan(focus)):
         reverse = index % 2 if focus else index // 6 == 1

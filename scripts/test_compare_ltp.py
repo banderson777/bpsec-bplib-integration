@@ -7,6 +7,7 @@ import struct
 import tempfile
 import unittest
 
+import ltp_stages
 from compare_ltp import COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -63,7 +64,7 @@ class SenderMeasurement(unittest.TestCase):
             after = report(DOCS / f"{name}.csv", focus)
             print()
             compare(before, after, focus)
-        doc = (DOCS / f"{name.removesuffix('-focus').removesuffix('-cc')}.md").read_text()
+        doc = (DOCS / f"{name.removesuffix('-focus').removesuffix('-cc').removesuffix('-check')}.md").read_text()
         tables = rendered.getvalue().strip().split("\n\n")
         headings = ["Prior Rust build", "Updated Rust build", "Paired timing"]
         if "sync_gaps" in after[0]:
@@ -130,6 +131,53 @@ class SenderMeasurement(unittest.TestCase):
             with redirect_stdout(StringIO()):
                 compare(report(folder / f"{name}-prior.csv", focus),
                         report(folder / f"{name}.csv", focus), focus)
+
+    def test_wakeup_tables(self):
+        """Validate both matrices and the focused trials against the published timing tables."""
+        cases = (dict(reverse_checkpoints=0), dict(release_to_last_ccs_s="nan"))
+        for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"), ("-check", False)):
+            self.check_paired("wsl-ltp-wakeup" + suffix, cases, "reverse evidence", focus)
+
+    def test_stage_tables(self):
+        """Reproduce the measured stage medians and reject inconsistent trace data."""
+        path = DOCS / "wsl-ltp-wakeup-stages.csv"
+        with redirect_stdout(StringIO()) as rendered:
+            ltp_stages.report(path)
+        self.assertIn(rendered.getvalue().strip(), (DOCS / "wsl-ltp-wakeup.md").read_text())
+        rows = path.read_text().splitlines()
+        with tempfile.TemporaryDirectory() as folder:
+            bad = Path(folder) / "trace.csv"
+            for field, value in ((2, "other"), (3, "0"), (5, "nan"), (9, "1")):
+                cells = rows[1].split(",")
+                cells[field] = value
+                bad.write_text("\n".join([rows[0], ",".join(cells), *rows[2:]]))
+                with self.assertRaisesRegex(RuntimeError, "bad trace"):
+                    ltp_stages.report(bad)
+
+    def test_stage_correlation(self):
+        """Reject a mismatched egress identity even when packet counts and times agree."""
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = Path(folder)
+            src, sink = runtime / "node1", runtime / "node5"
+            src.mkdir()
+            sink.mkdir()
+            (src / "tx.bin").write_bytes(b"".join(
+                struct.pack("=QQQQ", i, 24, 3, 1202) for i in range(COUNT+1)))
+            (sink / "tx.bin").write_bytes(struct.pack("=QQQQ", 200, 24, 3, 1212))
+            events = [f"BPTRACE {i+2} signal_queue id={i} contact=0 seq={i} status=0"
+                      for i in range(COUNT+1)]
+            events.extend(["BPTRACE 140 signal_submit contact=0 status=0",
+                           "BPTRACE 150 orb_enqueue id=1 src=50 seq=2 admin=1 depth=1",
+                           "BPTRACE 160 orb_dequeue id=1 src=50 seq=2 admin=1 depth=0"])
+            row = dict(reverse_checkpoints=1, release_to_last_ccs_s=200e-9,
+                       release_to_last_data_s=COUNT*1e-9)
+            (sink / "log").write_text("\n".join(events))
+            self.assertEqual(ltp_stages.split(runtime, 1200, row)[1:],
+                             [v/1e6 for v in (2, 10, 10, 10, 40, 72)])
+            events[-1] = events[-1].replace("id=1 ", "id=3 ")
+            (sink / "log").write_text("\n".join(events))
+            with self.assertRaisesRegex(RuntimeError, "unmatched CCS"):
+                ltp_stages.split(runtime, 1200, row)
 
     def test_sync_attribution(self):
         """Correlate by ACK timestamp and count only complete calls inside each gap."""
