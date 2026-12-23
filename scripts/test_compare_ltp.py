@@ -6,10 +6,12 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import ltp_stages
 import ltp_drain
 import ltp_syncs
+from compare_ltp import cpu_plan, large_report, series_plan, validate_row
 from compare_ltp import overlap_enabled, COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -17,6 +19,62 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 class SenderMeasurement(unittest.TestCase):
     """Check metric boundaries, trial coverage and consistency with the report."""
+
+    def test_large_series(self):
+        """Regenerate the two large series and the below-128 verification series."""
+        text = (DOCS / "alma-ltp-secure.md").read_text()
+        for stem, count, layouts, trials in (("main", 500, ["inherit", "2,2,0", "2,1,0"], 3),
+                                             ("balanced", 250, ["inherit", "2,2,0", "2,1,0"], 3),
+                                             ("short", 64, ["2,2,0"], 1)):
+            path = DOCS / f"alma-ltp-secure-{stem}.csv"
+            with redirect_stdout(StringIO()) as table:
+                rows = large_report(path, layouts, trials, count, 8000)
+            self.assertEqual(len(rows), 6*trials*len(layouts))
+            self.assertIn(table.getvalue().strip(), text)
+            self.assertTrue(all(int(r["data_checkpoints"]) >= count+1 for r in rows))
+            if stem == "balanced":
+                self.assertEqual([(int(r["cycle"]), r["receiver"], r["sender"], r["layout"])
+                                  for r in rows], list(series_plan(layouts, trials)))
+        with (DOCS / "alma-ltp-secure-pilot.csv").open() as stream:
+            pilot = list(csv.DictReader(stream))
+        self.assertEqual(len(pilot), 5)
+        for row in pilot:
+            validate_row(row, 500, 8000)
+
+    def test_large_evidence(self):
+        """Reject incorrect file sizes, timers, CPU, missing sessions and wrong layouts."""
+        with (DOCS / "alma-ltp-secure-main.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"bad.csv"
+            for key, value in (("file_bytes", "524288"), ("record_bytes", "4096"),
+                               ("checkpoint_ms", "30000"), ("report_ms", "0"),
+                               ("custody_ms", "1001"), ("data_checkpoints", "500"),
+                               ("sender_cpu_pct", "-1"), ("receiver_cpu_ms", "0"),
+                               ("file_through_drain_Mbps", "0"), ("layout", "wrong")):
+                with self.subTest(column=key), self.assertRaises(RuntimeError):
+                    with path.open("w") as stream:
+                        out = csv.DictWriter(stream, fieldnames=rows[0])
+                        out.writeheader()
+                        out.writerow({**rows[0], key: value})
+                        out.writerows(rows[1:])
+                    large_report(path, ["inherit", "2,2,0", "2,1,0"], 3, 500, 8000)
+
+    def test_large_placement(self):
+        """Every link takes each position once and disallowed CPUs are rejected."""
+        layouts = ["inherit", "2,2,0", "2,1,0"]
+        jobs = list(series_plan(layouts, 3))
+        self.assertEqual(len(jobs), 54)
+        for receiver, sender in set((r, s) for _, r, s, _ in jobs):
+            group = [layout for _, r, s, layout in jobs if (r, s) == (receiver, sender)]
+            for i in range(3):
+                self.assertCountEqual(group[i::3], layouts)
+        with patch("os.sched_getaffinity", return_value={0, 2, 3}):
+            self.assertEqual(cpu_plan("inherit"), (None, None, None))
+            self.assertEqual(cpu_plan("2,2,0"), (2, 2, 0))
+            for bad in ("", "1,2,0", "2,2,-1", "0,0", "0,2,3,4", "2,+2,0"):
+                with self.subTest(layout=bad), self.assertRaises(RuntimeError):
+                    cpu_plan(bad)
 
     def test_interval(self):
         """Count outgoing controls and a repeated checkpoint only inside the release window."""

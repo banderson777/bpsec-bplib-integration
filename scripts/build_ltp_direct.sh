@@ -37,7 +37,10 @@ change('../rust/examples/support/secure_epp_tests.rs',
         while !Path::new("input/release").exists() {
             thread::sleep(Duration::from_micros(100));
         }
-        for i in 0..129 {
+        let count = env::var("TEST_MIXED_RECORDS").unwrap_or_else(|_| "129".into())
+            .parse::<usize>().unwrap();
+        assert!((2..=4096).contains(&count));
+        for i in 0..count {
             let bytes = fs::read(format!("input/''')
 PY
 CFLAGS='-O2 -Wno-error=maybe-uninitialized -Wno-error=array-bounds -Wno-error=stringop-overread' \

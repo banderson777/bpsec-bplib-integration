@@ -57,7 +57,7 @@ def plan(focus=False):
                 yield receiver, sender
 
 
-def start(build, runtime, node, kind, port, hop):
+def start(build, runtime, node, kind, port, hop, records=COUNT+1, cpu=None):
     """Meter the source and timestamp the separate custody response path."""
     directory = runtime / f"node{node}"
     source = node == 1
@@ -84,12 +84,21 @@ def start(build, runtime, node, kind, port, hop):
                    RUST_BPNODE_CUSTODY_RETRY_MS="1000")
         prefix = "RUST_BPNODE_LTP_"
     env[prefix + ("DOWNSTREAM" if source else "UPSTREAM") + "_BIB_KEY_FILE"] = str(hop)
+    timers = "BPNODE_LTP_" if kind == "C" else "RUST_BPNODE_LTP_"
+    env[timers + "CHECKPOINT_TIMEOUT_MS"] = "1000"
+    env[timers + "REPORT_TIMEOUT_MS"] = "1000"
+    if source and kind != "C":
+        env["TEST_MIXED_RECORDS"] = str(records)
+    placement = []
+    if cpu is not None:
+        require(cpu in os.sched_getaffinity(0), "CPU outside inherited mask")
+        placement = ["taskset", "-c", str(cpu)]
     with (directory / "log").open("wb") as log:
-        return subprocess.Popen(["stdbuf", "-oL", "-eL", *cmd], cwd=directory, env=env,
+        return subprocess.Popen([*placement, "stdbuf", "-oL", "-eL", *cmd], cwd=directory, env=env,
                                 stdout=log, stderr=subprocess.STDOUT)
 
 
-def phases(rows, begin, syncs=None):
+def phases(rows, begin, syncs=None, count=COUNT):
     """Split ordered, unrepeated data sessions at the type 3 and type 9 sends."""
     # Reverse custody reports (type 8) can interleave anywhere on this socket trace.
     first, checkpoint, ack = [], [], []
@@ -106,7 +115,7 @@ def phases(rows, begin, syncs=None):
             ack.append(stamp)
         if kind not in (0, 3, 9) or not len(ack) <= len(checkpoint) <= len(first) <= len(ack)+1:
             return {}
-    if not len(first) == len(checkpoint) == len(ack) == COUNT+1:
+    if not len(first) == len(checkpoint) == len(ack) == count+1:
         return {}
     gaps = sorted(b-a for a, b in zip(ack, first[1:]))
     times = dict(first_send_ms=(first[0]-begin)/1e6,
@@ -131,12 +140,12 @@ def phases(rows, begin, syncs=None):
     return times
 
 
-def measurement(raw, port, begin, end, blocked, receiver, sender, syncs=None):
+def measurement(raw, port, begin, end, blocked, receiver, sender, syncs=None, count=COUNT, chunk=CHUNK):
     """Account for actual UDP payloads between release and first observed drain."""
     rows = sorted(r for r in struct.iter_unpack("=QQQQ", raw) if begin <= r[0] <= end)
     types = Counter(r[2] for r in rows)
     require(set(types) <= {0, 1, 3, 8, 9}, "unexpected LTP control")
-    require(types[3] >= COUNT+1 and types[9] >= COUNT+1 and types[8], "missing LTP traffic")
+    require(types[3] >= count+1 and types[9] >= count+1 and types[8], "missing LTP traffic")
     require(all(dest == port+2 for _, _, kind, dest in rows if kind != 8), "wrong data path")
     checkpoints = [stamp for stamp, _, kind, _ in rows if kind == 3]
     gaps = [(b-a)/1e6 for a, b in zip(checkpoints, checkpoints[1:])]
@@ -146,14 +155,15 @@ def measurement(raw, port, begin, end, blocked, receiver, sender, syncs=None):
     times = dict.fromkeys(PHASES + TAIL, "")
     if syncs is not None:
         times.update(dict.fromkeys(SYNCS, ""))
-    times.update(phases(rows, begin, syncs))
-    return dict(receiver=receiver, sender=sender, file_bytes=PAYLOAD, record_bytes=CHUNK,
+    times.update(phases(rows, begin, syncs, count))
+    payload = count*chunk
+    return dict(receiver=receiver, sender=sender, file_bytes=payload, record_bytes=chunk,
                 ltp_segment_max=1024, custody_ms=1000, udp_datagrams=len(rows), udp_payload_bytes=size,
                 data_checkpoints=types[3], report_acks=types[9], reports=types[8],
                 median_checkpoint_gap_ms=median(gaps), gaps_over_950ms=sum(g > 950 for g in gaps),
                 receiver_would_block=blocked, release_to_last_data_s=data_time,
-                release_to_custody_drain_s=total, file_to_last_data_Mbps=8e-6*PAYLOAD/data_time,
-                file_through_drain_Mbps=8e-6*PAYLOAD/total, udp_payload_through_drain_Mbps=8e-6*size/total,
+                release_to_custody_drain_s=total, file_to_last_data_Mbps=8e-6*payload/data_time,
+                file_through_drain_Mbps=8e-6*payload/total, udp_payload_through_drain_Mbps=8e-6*size/total,
                 ipv4_estimate_through_drain_Mbps=8e-6*(size+28*len(rows))/total, **times)
 
 
@@ -183,16 +193,20 @@ def rx_sample(pid):
     return workers[0], runtime, slices
 
 
-def trial(build, root, receiver, sender, port, workers=False):
-    """Run a single 512 KiB transfer with fresh encrypted, authenticated state."""
+def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, chunk=CHUNK,
+          cpus=(None, None, None)):
+    """Run one bounded file transfer with fresh encrypted, authenticated state."""
+    require(1 <= count <= 4095 and 1 <= chunk <= 8192-40, "direct fixture bounds")
+    allowed = os.sched_getaffinity(0)
+    require(len(cpus) == 3 and all(c is None or c in allowed for c in cpus), "invalid CPU plan")
     sys.path.insert(0, str(build / "rust/examples"))
     from check_cfs_epp import drained
     runtime, files = root / "runtime", root / "files"
     files.mkdir()
     rng = random.Random(3245)
-    for i in range(COUNT):
-        (files / f"segment-{i:06d}.ts").write_bytes(rng.randbytes(CHUNK))
-    prepare(runtime, build / "native", files, CHUNK)
+    for i in range(count):
+        (files / f"segment-{i:06d}.ts").write_bytes(rng.randbytes(chunk))
+    prepare(runtime, build / "native", files, chunk, large_mission=chunk > CHUNK)
     src, sink = runtime / "node1", runtime / "node5"
     gate = src / "input/release"
     gate.unlink()
@@ -214,14 +228,15 @@ def trial(build, root, receiver, sender, port, workers=False):
     def clear():
         """Check signed custody release after submission of all records including EOF."""
         if sender == "rust":
-            return drained(src / "rust-bpnode.db", COUNT+1)
+            return drained(src / "rust-bpnode.db", count+1)
         log = (src / "log").read_bytes()
-        return (b"DEMO source queued 129 records" in log and b"DEMO LTP verified CCS" in log
+        return (f"DEMO source queued {count+1} records".encode() in log and b"DEMO LTP verified CCS" in log
                 and custody_count(runtime, 1) == 0)
 
     try:
         for node, kind in ((5, receiver), (1, "C" if sender == "c" else "Rust CPU")):
-            children.append(start(build, runtime, node, kind, port, hop))
+            target = cpus[0 if node == 1 else 1]
+            children.append(start(build, runtime, node, kind, port, hop, count+1, target))
             directory = runtime / f"node{node}"
             if kind == "C":
                 log = directory / "log"
@@ -232,7 +247,12 @@ def trial(build, root, receiver, sender, port, workers=False):
             else:
                 marker = "source-ready" if node == 1 else "endpoint-ready"
                 wait((directory / marker).exists)
+        if cpus[2] is not None:
+            os.sched_setaffinity(0, {cpus[2]})
         time.sleep(.2)
+        for proc, target in zip(reversed(children), cpus):
+            expected = allowed if target is None else {target}
+            require(os.sched_getaffinity(proc.pid) == expected, "endpoint affinity")
         # Launch order is receiver, then sender. Exclude startup and verification.
         clocks = [process_clock(p.pid) for p in reversed(children)]
         if workers:
@@ -241,8 +261,9 @@ def trial(build, root, receiver, sender, port, workers=False):
         begin = time.monotonic_ns()
         gate.touch()
         trace = src / "tx.bin"
-        # Five data segments per record plus EOF. Avoid querying the store during startup.
-        wait(lambda: trace.stat().st_size >= (COUNT*5+1)*32, 90)
+        # Lower bound from the record plus its application header, and EOF.
+        minimum = count * ceil((chunk+40)/1024) + 1
+        wait(lambda: trace.stat().st_size >= minimum*32, 90)
         wait(clear, 30, .001)
         end = time.monotonic_ns()
         usage = [time.clock_gettime_ns(clock)-t for clock, t in zip(clocks, cpu)]
@@ -253,9 +274,9 @@ def trial(build, root, receiver, sender, port, workers=False):
             verify(runtime, 0)
             require(b"DEMO LTP signed CCS" in (sink / "log").read_bytes(), "unsigned response")
         else:
-            wait(lambda: (sink / f"record-{COUNT}.adu").exists()
-                 and drained(sink / "rust-bpnode-in.db", COUNT+1))
-            for i in range(COUNT+1):
+            wait(lambda: (sink / f"record-{count}.adu").exists()
+                 and drained(sink / "rust-bpnode-in.db", count+1))
+            for i in range(count+1):
                 require((sink / f"record-{i}.adu").read_bytes() ==
                         (src / f"input/{i:08d}.adu").read_bytes(), "mismatched record")
         time.sleep(.1)
@@ -266,7 +287,7 @@ def trial(build, root, receiver, sender, port, workers=False):
         replies = reverse_checkpoints((sink / "tx.bin").read_bytes(), port, begin, end)
         raw = trace.read_bytes()
         result = measurement(raw, port, begin, end, blocked, receiver, sender,
-                             sync_file.read_bytes() if sync_file.exists() else None)
+                             sync_file.read_bytes() if sync_file.exists() else None, count, chunk)
         result.update(reverse_checkpoints=len(replies), release_to_last_ccs_s=(max(replies)-begin)/1e9)
         reports = [t for t, _, k, _ in struct.iter_unpack("=QQQQ", raw) if begin <= t <= end and k == 8]
         result["ccs_to_report_ms"] = ((max(reports)-max(replies))/1e6
@@ -291,6 +312,8 @@ def trial(build, root, receiver, sender, port, workers=False):
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
+        if cpus[2] is not None:
+            os.sched_setaffinity(0, allowed)
 
 
 def overlap_enabled(directory):
@@ -355,63 +378,69 @@ def run(build, port, previous=None, focus=False):
     return build / output
 
 
+def validate_row(r, count, chunk):
+    """Recompute rates and validate evidence with the actual file and record sizes."""
+    from math import isclose
+    payload = count*chunk
+    require([int(r[k]) for k in ("file_bytes", "record_bytes", "ltp_segment_max", "custody_ms")]
+            == [payload, chunk, 1024, 1000], "unexpected workload")
+    seconds = float(r["release_to_custody_drain_s"])
+    if any("_cpu_" in k for k in r):
+        for role in ("sender", "receiver"):
+            cpu = float(r.get(role + "_cpu_ms", "nan"))
+            pct = float(r.get(role + "_cpu_pct", "nan"))
+            require(0 < cpu < float("inf") and seconds > 0 and
+                    isclose(pct, cpu/(10*seconds)), "bad CPU evidence")
+    data = float(r["release_to_last_data_s"])
+    size, packets = int(r["udp_payload_bytes"]), int(r["udp_datagrams"])
+    checks, acks, replies = [int(r[k]) for k in ("data_checkpoints", "report_acks", "reports")]
+    require(0 < data <= seconds < 121 and checks >= acks >= count+1 and replies > 0 and
+            size > payload and packets >= count*((chunk+39)//1024) + checks + acks + replies, "bad counters")
+    require(0 <= int(r["gaps_over_950ms"]) < checks and int(r["receiver_would_block"]) >= 0
+            and 0 <= float(r["median_checkpoint_gap_ms"]) <= data*1000, "bad gap evidence")
+    if "release_to_last_ccs_s" in r or "reverse_checkpoints" in r:
+        require(0 < float(r["release_to_last_ccs_s"]) <= seconds
+                and int(r["reverse_checkpoints"]) > 0, "bad reverse evidence")
+    if r.get("ccs_to_report_ms"):
+        require(replies == int(r["reverse_checkpoints"]) and
+                0 <= float(r["ccs_to_report_ms"]) <= 1000*(seconds-float(r["release_to_last_ccs_s"]))+1e-6,
+                "bad report timing")
+    if any(k in r for k in PHASES):
+        require(all(r.get(k) is not None for k in PHASES), "missing phase column")
+        if any(r[k] for k in PHASES):
+            require(checks == acks == count+1 and all(r[k] for k in PHASES)
+                    and 0 <= float(r[PHASES[0]]) <= data*1000
+                    and all(0 <= float(r[k]) <= seconds*1000 for k in PHASES[1:]),
+                    "bad phase evidence")
+    if any(k in r for k in TAIL):
+        require(all(r.get(k) is not None for k in PHASES + TAIL), "missing timing column")
+        if any(r[k] for k in PHASES + TAIL):
+            require(all(r[k] for k in PHASES + TAIL)
+                    and float(r["ack_next_ms"]) <= float(r["ack_next_p95_ms"])
+                    <= float(r["ack_next_max_ms"]) <= data*1000, "bad inter-session tail")
+    if any(k in r for k in SYNCS):
+        require(all(r.get(k) is not None for k in SYNCS + TAIL), "missing sync column")
+        if any(r[k] for k in SYNCS + TAIL):
+            require(all(r[k] for k in SYNCS + TAIL), "incomplete sync timing")
+            used, calls = int(r["sync_gaps"]), int(r["sync_calls"])
+            longest, total = float(r["longest_gap_sync_ms"]), float(r["sync_total_ms"])
+            require(0 <= used <= min(count, calls) and bool(used) == bool(calls)
+                    and 0 <= longest <= min(total, float(r["ack_next_max_ms"]))
+                    and total <= data*1000 and (used or total == 0), "bad sync timing")
+    for key, n, elapsed in (("file_to_last_data_Mbps", payload, data),
+                            ("file_through_drain_Mbps", payload, seconds),
+                            ("udp_payload_through_drain_Mbps", size, seconds),
+                            ("ipv4_estimate_through_drain_Mbps", size+28*packets, seconds)):
+        require(isclose(float(r[key]), 8e-6*n/elapsed), "bad rate " + key)
+
+
 def report(path, focus=False):
     """Validate counters and rates before printing the matched medians."""
-    from math import isclose
     with path.open(newline="") as stream:
         rows = list(csv.DictReader(stream))
     require(Counter((r["receiver"], r["sender"]) for r in rows) == Counter(plan(focus)), "bad trial set")
     for r in rows:
-        require([int(r[k]) for k in ("file_bytes", "record_bytes", "ltp_segment_max", "custody_ms")]
-                == [PAYLOAD, CHUNK, 1024, 1000], "unexpected workload")
-        seconds = float(r["release_to_custody_drain_s"])
-        if any("_cpu_" in k for k in r):
-            for role in ("sender", "receiver"):
-                cpu = float(r.get(role + "_cpu_ms", "nan"))
-                pct = float(r.get(role + "_cpu_pct", "nan"))
-                require(0 < cpu < float("inf") and seconds > 0 and
-                        isclose(pct, cpu/(10*seconds)), "bad CPU evidence")
-        data = float(r["release_to_last_data_s"])
-        size, packets = int(r["udp_payload_bytes"]), int(r["udp_datagrams"])
-        checks, acks, replies = [int(r[k]) for k in ("data_checkpoints", "report_acks", "reports")]
-        require(0 < data <= seconds < 121 and checks >= acks >= COUNT+1 and replies > 0 and
-                size > PAYLOAD and packets >= COUNT*4 + checks + acks + replies, "bad counters")
-        require(0 <= int(r["gaps_over_950ms"]) < checks and int(r["receiver_would_block"]) >= 0
-                and 0 <= float(r["median_checkpoint_gap_ms"]) <= data*1000, "bad gap evidence")
-        if "release_to_last_ccs_s" in r or "reverse_checkpoints" in r:
-            require(0 < float(r["release_to_last_ccs_s"]) <= seconds
-                    and int(r["reverse_checkpoints"]) > 0, "bad reverse evidence")
-        if r.get("ccs_to_report_ms"):
-            require(replies == int(r["reverse_checkpoints"]) and
-                    0 <= float(r["ccs_to_report_ms"]) <= 1000*(seconds-float(r["release_to_last_ccs_s"]))+1e-6,
-                    "bad report timing")
-        if any(k in r for k in PHASES):
-            require(all(r.get(k) is not None for k in PHASES), "missing phase column")
-            if any(r[k] for k in PHASES):
-                require(checks == acks == COUNT+1 and all(r[k] for k in PHASES)
-                        and 0 <= float(r[PHASES[0]]) <= data*1000
-                        and all(0 <= float(r[k]) <= seconds*1000 for k in PHASES[1:]),
-                        "bad phase evidence")
-        if any(k in r for k in TAIL):
-            require(all(r.get(k) is not None for k in PHASES + TAIL), "missing timing column")
-            if any(r[k] for k in PHASES + TAIL):
-                require(all(r[k] for k in PHASES + TAIL)
-                        and float(r["ack_next_ms"]) <= float(r["ack_next_p95_ms"])
-                        <= float(r["ack_next_max_ms"]) <= data*1000, "bad inter-session tail")
-        if any(k in r for k in SYNCS):
-            require(all(r.get(k) is not None for k in SYNCS + TAIL), "missing sync column")
-            if any(r[k] for k in SYNCS + TAIL):
-                require(all(r[k] for k in SYNCS + TAIL), "incomplete sync timing")
-                used, calls = int(r["sync_gaps"]), int(r["sync_calls"])
-                longest, total = float(r["longest_gap_sync_ms"]), float(r["sync_total_ms"])
-                require(0 <= used <= min(COUNT, calls) and bool(used) == bool(calls)
-                        and 0 <= longest <= min(total, float(r["ack_next_max_ms"]))
-                        and total <= data*1000 and (used or total == 0), "bad sync timing")
-        for key, n, elapsed in (("file_to_last_data_Mbps", PAYLOAD, data),
-                                ("file_through_drain_Mbps", PAYLOAD, seconds),
-                                ("udp_payload_through_drain_Mbps", size, seconds),
-                                ("ipv4_estimate_through_drain_Mbps", size+28*packets, seconds)):
-            require(isclose(float(r[key]), 8e-6*n/elapsed), "bad rate " + key)
+        validate_row(r, COUNT, CHUNK)
     print("| Receiver | Sender | UDP Mbit/s | File Mbit/s | File range | Last data s | Drain s | "
           "Checkpoint gap ms | Extra checkpoints |")
     print("| --- | --- |" + " ---: |"*7)
@@ -493,6 +522,102 @@ def compare(before, after, focus=False):
                 print(f"| {peer} | {'C' if sender == 'c' else 'Rust CPU'} | " + " | ".join(cells) + " |")
 
 
+def large_report(path, layouts, trials, count, chunk):
+    """Check the entire series, then report file goodput and time-weighted CPU percentages."""
+    with path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    require(1 <= count <= 4095 and 1 <= chunk <= 8152 and 1 <= trials <= 30
+            and 1 <= len(layouts) <= 8 and len(set(layouts)) == len(layouts), "series bounds")
+    # Preserve launch order in the CSV, but allow historical and rotated plans.
+    actual = Counter((int(r["cycle"]), r["receiver"], r["sender"], r["layout"]) for r in rows)
+    require(actual == Counter(series_plan(layouts, trials)), "incomplete or duplicate large series")
+    for r in rows:
+        require(int(r["checkpoint_ms"]) == int(r["report_ms"]) == 1000
+                and float(r["load1"]) >= 0 and int(r["reverse_checkpoints"]) > 0
+                and "sender_cpu_ms" in r, "missing large series evidence")
+        validate_row(r, count, chunk)
+    print("| Sender | Receiver | CPUs | Median Mbit/s | Range | Drain s | Tx CPU % | Rx CPU % | "
+          "CPU ms/MiB | Extra CP | Blocked |")
+    print("| --- | --- | --- |" + " ---: |"*8)
+    for receiver in RECEIVERS:
+        for sender in SOURCES:
+            for layout in layouts:
+                group = [r for r in rows if (r["receiver"], r["sender"], r["layout"])
+                         == (receiver, sender, layout)]
+                rates = [float(r["file_through_drain_Mbps"]) for r in group]
+                seconds = [float(r["release_to_custody_drain_s"]) for r in group]
+                tx, rx = (sum(float(r[k+"_cpu_ms"]) for r in group) for k in ("sender", "receiver"))
+                extra = sum(int(r["data_checkpoints"])-count-1 for r in group)
+                blocked = sum(int(r["receiver_would_block"]) for r in group)
+                cost = (tx+rx)*2**20/(trials*count*chunk)
+                print(f"| {sender} | {receiver} | {layout} | {median(rates):.2f} | "
+                      f"{min(rates):.2f}–{max(rates):.2f} | {median(seconds):.3f} | "
+                      f"{tx/(10*sum(seconds)):.1f} | {rx/(10*sum(seconds)):.1f} | "
+                      f"{cost:.2f} | {extra} | {blocked} |")
+    return rows
+
+
+def cpu_plan(layout):
+    """Parse sender, receiver and controller CPUs within the current Linux mask."""
+    if layout == "inherit":
+        return (None, None, None)
+    allowed = os.sched_getaffinity(0)
+    fields = layout.split(",")
+    require(len(fields) == 3 and all(s.isascii() and s.isdecimal() and len(s) <= 5
+                                    and int(s) in allowed for s in fields), "invalid CPU layout")
+    return tuple(map(int, fields))
+
+
+def series_plan(layouts, trials):
+    """Rotate layouts independently of the receiver position in each round."""
+    for cycle in range(trials):
+        for pos in range(len(RECEIVERS)):
+            peer = (cycle+pos) % len(RECEIVERS)
+            receiver = RECEIVERS[peer]
+            for sender in SOURCES[::(-1 if (cycle+pos) % 2 else 1)]:
+                shift = (cycle+peer+(sender == "rust")) % len(layouts)
+                for layout in layouts[shift:]+layouts[:shift]:
+                    yield cycle+1, receiver, sender, layout
+
+
+def large_series(args):
+    """Run the direct protected workload in separate IPC namespaces, one file at a time."""
+    build = args.build.resolve()
+    require(overlap_enabled(build), "enable LTP_OVERLAP_SYNC for this series")
+    require(1 <= args.trials <= 30 and 1 <= args.records <= 4095
+            and 1 <= args.record_bytes <= 8152, "workload bounds")
+    require(1 <= len(args.layouts) <= 8 and len(set(args.layouts)) == len(args.layouts),
+            "expected distinct layouts")
+    for layout in args.layouts:
+        cpu_plan(layout)
+    jobs = list(series_plan(args.layouts, args.trials))
+    require(1024 <= args.port <= 65535-20*len(jobs), "invalid port range")
+    output = build/"large.csv"
+    if args.index is None:
+        require(not output.exists(), "select a fresh build directory")
+        paths = os.pathsep.join([str(build/"src/BSL/build/default/src"),
+                                 os.environ.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
+        for i in range(len(jobs)):
+            subprocess.run(["unshare", "--user", "--map-current-user", "--ipc", "--", sys.executable,
+                            str(Path(__file__).resolve()), *sys.argv[1:], "--index", str(i)],
+                           check=True, env=dict(os.environ, LD_LIBRARY_PATH=paths))
+        return output
+    require(0 <= args.index < len(jobs), "bad trial index")
+    cycle, receiver, sender, layout = jobs[args.index]
+    load = os.getloadavg()[0]
+    with tempfile.TemporaryDirectory(dir=build) as directory:
+        row = trial(build, Path(directory), receiver, sender, args.port+20*args.index,
+                    count=args.records, chunk=args.record_bytes, cpus=cpu_plan(layout))
+    row.update(cycle=cycle, layout=layout, load1=load, checkpoint_ms=1000, report_ms=1000)
+    with output.open("a", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=row, lineterminator="\n")
+        if stream.tell() == 0:
+            writer.writeheader()
+        writer.writerow(row)
+    print(args.index+1, sender, receiver, layout, round(row["file_through_drain_Mbps"], 3),
+          row["data_checkpoints"], row["receiver_would_block"], flush=True)
+
+
 def main():
     """Execute the matrix or an isolated child trial, or report an existing CSV."""
     os.umask(0o077)
@@ -505,11 +630,34 @@ def main():
     direction = parser.add_mutually_exclusive_group()
     direction.add_argument("--c-to-c", action="store_true", help="15 C source trials to C per build")
     direction.add_argument("--rust-to-c", action="store_true", help="15 Rust source trials to C per build")
-    parser.add_argument("--index", type=int, choices=range(18), help=argparse.SUPPRESS)
+    parser.add_argument("--index", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--large", action="store_true", help="protected file and CPU placement series")
+    parser.add_argument("--records", type=int, help="1..4095 data records for --large (default 500)")
+    parser.add_argument("--record-bytes", type=int, help="1..8152 payload bytes for --large (default 8000)")
+    parser.add_argument("--trials", type=int, help="repetitions per configuration for --large (default 3)")
+    parser.add_argument("--layouts", nargs="+",
+                        help="inherit or sender,receiver,controller CPU indices")
     args = parser.parse_args()
+    if not args.large and any(x is not None for x in
+                              (args.records, args.record_bytes, args.trials, args.layouts)):
+        parser.error("workload and placement options require --large")
+    if args.large:
+        args.records = 500 if args.records is None else args.records
+        args.record_bytes = 8000 if args.record_bytes is None else args.record_bytes
+        args.trials = 3 if args.trials is None else args.trials
+        args.layouts = args.layouts or ["inherit", "2,2,0", "2,1,0"]
+        require(not (args.previous or args.c_to_c or args.rust_to_c), "incompatible large series flags")
+        if args.csv:
+            require(args.index is None, "index requires a build")
+            large_report(args.csv, args.layouts, args.trials, args.records, args.record_bytes)
+        else:
+            path = large_series(args)
+            if path:
+                large_report(path, args.layouts, args.trials, args.records, args.record_bytes)
+        return
     focus = "c" if args.c_to_c else args.rust_to_c
     output = dataset(focus)
-    if args.index is not None and args.index >= len(list(plan(focus))):
+    if args.index is not None and not 0 <= args.index < len(list(plan(focus))):
         parser.error("invalid trial index")
     if args.index is not None and (args.csv or args.previous):
         parser.error("--index requires --build without --previous")
