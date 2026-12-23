@@ -1,4 +1,4 @@
-"""Offline checks for the direct LTP sender measurement and its two datasets."""
+"""Offline checks for the direct LTP sender measurement and its datasets."""
 from contextlib import redirect_stdout
 import csv
 from io import StringIO
@@ -7,7 +7,7 @@ import struct
 import tempfile
 import unittest
 
-from compare_ltp import COUNT, PAYLOAD, measurement, report
+from compare_ltp import COUNT, PAYLOAD, compare, measurement, phases, report
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
@@ -26,6 +26,7 @@ class SenderMeasurement(unittest.TestCase):
         data = measurement(raw, port, 50, 1000, 0, "C", "c")
         self.assertEqual(data["data_checkpoints"], COUNT+2)
         self.assertEqual(data["reports"], 1)
+        self.assertEqual(data["ack_next_ms"], "")
         self.assertEqual(data["udp_payload_bytes"], (COUNT+1)*720+740)
         self.assertAlmostEqual(data["file_through_drain_Mbps"], PAYLOAD*8e3/950)
         self.assertAlmostEqual(data["file_to_last_data_Mbps"], PAYLOAD*8e3/850)
@@ -33,6 +34,44 @@ class SenderMeasurement(unittest.TestCase):
             measurement(raw, port+20, 50, 1000, 0, "C", "c")
         with self.assertRaises(RuntimeError):
             measurement(raw, port, 50, 950, 0, "C", "c")
+
+    def test_phases(self):
+        """Keep reverse reports out of the split and omit ambiguous session boundaries."""
+        rows = []
+        for n in range(COUNT+1):
+            for offset, kind in ((1, 0), (2, 3), (3, 8), (6, 9)):
+                rows.append(((10*n+offset)*10**6, 64, kind, 1234))
+        self.assertEqual(phases(rows, 0), dict(first_send_ms=1, checkpoint_ack_ms=4, ack_next_ms=5))
+        for kind in (0, 1, 3, 9):
+            self.assertFalse(phases(rows[:2]+[(2500000, 64, kind, 1234)]+rows[2:], 0))
+        self.assertFalse(phases(rows[:-1], 0))
+
+    def test_paired_tables(self):
+        """Regenerate the paired report and reject mismatched rounds and phase data."""
+        with redirect_stdout(StringIO()) as rendered:
+            before = report(DOCS / "wsl-rust-ltp-prior.csv")
+            print()
+            after = report(DOCS / "wsl-rust-ltp.csv")
+            print()
+            compare(before, after)
+        doc = (DOCS / "wsl-rust-ltp.md").read_text()
+        prior, updated, timing = rendered.getvalue().strip().split("\n\n")
+        for heading, table in (("Prior Rust build", prior), ("Updated Rust build", updated),
+                               ("Paired timing", timing)):
+            self.assertIn(f"### {heading}\n\n{table}", doc)
+        with self.assertRaisesRegex(RuntimeError, "trial order"):
+            compare(before, after[::-1])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bad.csv"
+            for changes in (dict(ack_next_ms=""), dict(checkpoint_ack_ms=-1),
+                            dict(first_send_ms=999999), dict(ack_next_ms="nan")):
+                with self.subTest(changes=changes):
+                    with path.open("w", newline="") as stream:
+                        writer = csv.DictWriter(stream, fieldnames=after[0])
+                        writer.writeheader()
+                        writer.writerows([dict(after[0], **changes), *after[1:]])
+                    with self.assertRaisesRegex(RuntimeError, "phase evidence"):
+                        report(path)
 
     def test_tables(self):
         """Recreate both tables and reject missing or inconsistent measurements."""

@@ -20,6 +20,7 @@ COUNT, CHUNK = 128, 4096
 PAYLOAD = COUNT * CHUNK
 RECEIVERS = ("C", "Rust CPU", "Rust CPU enlarged reply queue")
 SOURCES = ("c", "rust")
+PHASES = ("first_send_ms", "checkpoint_ack_ms", "ack_next_ms")
 
 
 def require(ok, message):
@@ -70,6 +71,30 @@ def start(build, runtime, node, kind, port, hop):
                                 stdout=log, stderr=subprocess.STDOUT)
 
 
+def phases(rows, begin):
+    """Split ordered, unrepeated data sessions at the type 3 and type 9 sends."""
+    # Reverse custody reports (type 8) can interleave anywhere on this socket trace.
+    first, checkpoint, ack = [], [], []
+    for stamp, _, kind, _ in rows:
+        if kind == 8:
+            continue
+        if kind in (0, 3) and len(checkpoint) != len(ack):
+            return {}
+        if kind in (0, 3) and len(first) == len(ack):
+            first.append(stamp)
+        if kind == 3:
+            checkpoint.append(stamp)
+        elif kind == 9:
+            ack.append(stamp)
+        if kind not in (0, 3, 9) or not len(ack) <= len(checkpoint) <= len(first) <= len(ack)+1:
+            return {}
+    if not len(first) == len(checkpoint) == len(ack) == COUNT+1:
+        return {}
+    return dict(first_send_ms=(first[0]-begin)/1e6,
+                checkpoint_ack_ms=median(b-a for a, b in zip(checkpoint, ack))/1e6,
+                ack_next_ms=median(b-a for a, b in zip(ack, first[1:]))/1e6)
+
+
 def measurement(raw, port, begin, end, blocked, receiver, sender):
     """Account for actual UDP payloads between release and first observed drain."""
     rows = sorted(r for r in struct.iter_unpack("=QQQQ", raw) if begin <= r[0] <= end)
@@ -82,6 +107,8 @@ def measurement(raw, port, begin, end, blocked, receiver, sender):
     last = max(stamp for stamp, _, kind, _ in rows if kind in (0, 1, 3))
     data_time, total = (last-begin)/1e9, (end-begin)/1e9
     size = sum(length for _, length, _, _ in rows)
+    times = dict.fromkeys(PHASES, "")
+    times.update(phases(rows, begin))
     return dict(receiver=receiver, sender=sender, file_bytes=PAYLOAD, record_bytes=CHUNK,
                 ltp_segment_max=1024, custody_ms=1000, udp_datagrams=len(rows), udp_payload_bytes=size,
                 data_checkpoints=types[3], report_acks=types[9], reports=types[8],
@@ -89,7 +116,7 @@ def measurement(raw, port, begin, end, blocked, receiver, sender):
                 receiver_would_block=blocked, release_to_last_data_s=data_time,
                 release_to_custody_drain_s=total, file_to_last_data_Mbps=8e-6*PAYLOAD/data_time,
                 file_through_drain_Mbps=8e-6*PAYLOAD/total, udp_payload_through_drain_Mbps=8e-6*size/total,
-                ipv4_estimate_through_drain_Mbps=8e-6*(size+28*len(rows))/total)
+                ipv4_estimate_through_drain_Mbps=8e-6*(size+28*len(rows))/total, **times)
 
 
 def trial(build, root, receiver, sender, port):
@@ -176,15 +203,24 @@ def trial(build, root, receiver, sender, port):
                 child.wait()
 
 
-def run(build, port):
-    """Use independent Linux IPC namespaces and never export private run state."""
-    path = build / "ltp.csv"
-    require(1024 <= port <= 65000 and not path.exists(), "choose a free base and fresh build")
-    for i, _ in enumerate(plan()):
-        subprocess.run(["unshare", "--user", "--map-current-user", "--ipc", "--", sys.executable,
-                        str(Path(__file__).resolve()), "--build", str(build), "--index", str(i),
-                        "--port", str(port + 20*i)], check=True)
-    return path
+def run(build, port, previous=None):
+    """Run one build or interleave two release trees, switching first build by round."""
+    builds = (previous.resolve(), build) if previous else (build,)
+    require(1024 <= port <= 65535 - 20*18*len(builds), "invalid port range")
+    require(all(not (d / "ltp.csv").exists() for d in builds), "select fresh builds")
+    if previous:
+        for name in ("rust.commit", "rust-host", "rust-wide"):
+            require((builds[0] / name).read_bytes() != (build / name).read_bytes(),
+                    "identical Rust controls")
+    for index, _ in enumerate(plan()):
+        for directory in (builds if index // 6 != 1 else builds[::-1]):
+            lib = directory / "src/BSL/build/default/src"
+            paths = os.pathsep.join([str(lib), os.environ.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
+            subprocess.run(["unshare", "--user", "--map-current-user", "--ipc", "--", sys.executable,
+                            str(Path(__file__).resolve()), "--build", str(directory), "--index", str(index),
+                            "--port", str(port)], check=True, env=dict(os.environ, LD_LIBRARY_PATH=paths))
+            port += 20
+    return build / "ltp.csv"
 
 
 def report(path):
@@ -204,6 +240,13 @@ def report(path):
                 size > PAYLOAD and packets >= COUNT*4 + checks + acks + replies, "bad counters")
         require(0 <= int(r["gaps_over_950ms"]) < checks and int(r["receiver_would_block"]) >= 0
                 and 0 <= float(r["median_checkpoint_gap_ms"]) <= data*1000, "bad gap evidence")
+        if any(k in r for k in PHASES):
+            require(all(r.get(k) is not None for k in PHASES), "missing phase column")
+            if any(r[k] for k in PHASES):
+                require(checks == acks == COUNT+1 and all(r[k] for k in PHASES)
+                        and 0 <= float(r[PHASES[0]]) <= data*1000
+                        and all(0 <= float(r[k]) <= seconds*1000 for k in PHASES[1:]),
+                        "bad phase evidence")
         for key, n, elapsed in (("file_to_last_data_Mbps", PAYLOAD, data),
                                 ("file_through_drain_Mbps", PAYLOAD, seconds),
                                 ("udp_payload_through_drain_Mbps", size, seconds),
@@ -223,6 +266,32 @@ def report(path):
             print(f"| {peer} | {'C' if sender == 'c' else 'Rust CPU'} | {udp:.3f} | "
                   f"{median(rate):.3f} | {min(rate):.3f}–{max(rate):.3f} | {last:.3f} | {drain:.3f} | "
                   f"{gap:.2f} | {int(cp)-COUNT-1} |")
+    return rows
+
+
+def compare(before, after):
+    """Match the round and endpoint roles before comparing rates and phase medians."""
+    for rows in (before, after):
+        require([(r["receiver"], r["sender"]) for r in rows] == list(plan()), "bad trial order")
+    print("| Receiver | Sender | File change | Faster pairs | First data ms | Checkpoint to ACK ms | "
+          "ACK to next data ms |")
+    print("| --- | --- |" + " ---: |"*5)
+    for peer in RECEIVERS:
+        for sender in SOURCES:
+            groups = [[r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
+                      for rows in (before, after)]
+            old, new = [[float(r["file_through_drain_Mbps"]) for r in group] for group in groups]
+            change = 100*(median(new)/median(old)-1)
+            wins = sum(b > a for a, b in zip(old, new))
+            intervals = []
+            for key in PHASES:
+                # Avoid silently comparing different sets of trials after repairs.
+                if all(r.get(key) for group in groups for r in group):
+                    intervals.append(" → ".join(f"{median(float(r[key]) for r in g):.2f}" for g in groups))
+                else:
+                    intervals.append("—")
+            print(f"| {peer} | {'C' if sender == 'c' else 'Rust CPU'} | {change:+.1f}% | "
+                  f"{wins}/{len(old)} | " + " | ".join(intervals) + " |")
 
 
 def main():
@@ -232,9 +301,12 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--build", type=Path)
     group.add_argument("--csv", type=Path)
+    parser.add_argument("--previous", type=Path, help="prior build to interleave or prior CSV to compare")
     parser.add_argument("--port", type=int, default=21400)
     parser.add_argument("--index", type=int, choices=range(18), help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.index is not None and (args.csv or args.previous):
+        parser.error("--index requires --build without --previous")
     if args.index is not None:
         build = args.build.resolve()
         receiver, sender = list(plan())[args.index]
@@ -247,7 +319,15 @@ def main():
             writer.writerow(row)
         print(args.index+1, sender, receiver, round(row["file_through_drain_Mbps"], 3), flush=True)
     else:
-        report(args.csv or run(args.build.resolve(), args.port))
+        path = args.csv or run(args.build.resolve(), args.port, args.previous)
+        if args.previous:
+            before = report(args.previous if args.csv else args.previous / "ltp.csv")
+            print()
+            after = report(path)
+            print()
+            compare(before, after)
+        else:
+            report(path)
 
 
 if __name__ == "__main__":

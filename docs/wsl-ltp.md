@@ -9,6 +9,9 @@ Mbit/s versus 2.467 previously. Compare senders against the same peer.
 These are small, warm-start loopback transfers with one sender and
 one receiver. They do not establish a network interface limit.
 
+See the [paired Rust follow-up](wsl-rust-ltp.md) for the subsequent
+sender and receiver changes with the same C pin.
+
 ## Reading the rates
 
 The clock starts when the controller releases prepared files after
