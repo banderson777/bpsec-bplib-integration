@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 
 #define HOST "127.0.0.1"
 #define LIMIT BP_LTP_MAX
@@ -21,11 +22,30 @@ typedef struct {
     BPLib_TCPCLA_t tcp;
     BP_EppLink *packet;
     BP_LtpRx *rx;
+    unsigned budget, wait_ms;
     bool stream, v4, wrapped, active, udp;
     int fd;
     uint16_t port;
     unsigned node;
 } Link;
+
+/** Require a bounded decimal setting before announcing the induct. */
+static unsigned setting(const char *name, unsigned fallback, unsigned limit)
+{
+    const char *value = getenv(name);
+    if (!value) return fallback;
+    CHECK(*value && strspn(value, "0123456789") == strlen(value));
+    unsigned long n = strtoul(value, NULL, 10);
+    CHECK(n && n <= limit);
+    return (unsigned)n;
+}
+
+static uint64_t monotonic_ms(void)
+{
+    struct timespec now;
+    CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+    return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
 
 /** Bind each induct before announcing readiness. The adjacent port belongs
  * to the upstream sender on a managed EPP channel. */
@@ -57,6 +77,11 @@ static void setup(Link *l, const char *mode, unsigned node, unsigned base, bool 
         if (!active) {
             l->rx = (l->wrapped ? BP_LtpOpenEpp : BP_LtpOpen)(HOST, l->port, HOST, node - 1);
             CHECK(l->rx);
+            l->budget = setting("BPLTP_RX_BUDGET", 32, 32);
+            l->wait_ms = setting("BPLTP_RX_WAIT_MS", 1000, WAIT_MS);
+            BP_LtpOptions options = BP_LTP_DEFAULTS;
+            options.sessions = setting("BPLTP_RX_SESSIONS", 2, 16);
+            if (options.sessions != 2) CHECK(!BP_LtpConfigure(l->rx, &options));
         }
     } else CHECK(!strcmp(mode, "file"));
 }
@@ -87,14 +112,23 @@ static size_t receive_link(Link *l, uint8_t *buf)
         CHECK(status == BPLIB_SUCCESS);
         return size;
     }
-    for (unsigned i = 0; i < WAIT_MS; i++) {
-        int n = l->packet ? BP_EppPoll(l->packet, buf, LIMIT) : BP_LtpPoll(l->rx, buf, LIMIT);
+    const uint64_t end = monotonic_ms() + WAIT_MS;
+    while (monotonic_ms() < end) {
+        int n = l->packet ? BP_EppPoll(l->packet, buf, LIMIT) :
+                            BP_LtpPollLimited(l->rx, buf, LIMIT, l->budget);
         CHECK(n >= 0);
         if (n) {
             if (l->rx) BP_LtpFinish(l->rx, 1);
             return (size_t)n;
         }
-        usleep(1000);
+        if (l->rx) {
+            uint64_t now = monotonic_ms();
+            if (now >= end) break;
+            unsigned left = (unsigned)(end - now);
+            CHECK(BP_LtpWait(l->rx, left < l->wait_ms ? left : l->wait_ms) >= 0);
+        } else {
+            usleep(1000);
+        }
     }
     CHECK(0);
     return 0;

@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 from compare_relays import COUNT, cases, ltp_config
-from report_relays import burst_rates, check_ltp, ltp_counters, read_attempts, report
+from report_relays import (burst_rates, check_ltp, cpu_report, cpu_totals, ltp_counters,
+                           read_attempts, report)
 
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -118,6 +119,37 @@ class RelayResults(unittest.TestCase):
                 self.assertEqual(row['wait_us'], delay)
                 key = 'post_warmup_sleeps' if run < 9 else 'within_burst_sleeps'
                 self.assertGreaterEqual(row[key], 0)
+
+    def test_cpu_publication(self):
+        """Regenerate the default, small-platform and paired CPU tables."""
+        doc = (DOCS/"alma-ltp-events.md").read_text()
+        for name in ('matrix', 'controls', 'single', 'affinity'):
+            path = DOCS/f"alma-ltp-events-{name}.jsonl"
+            with redirect_stdout(StringIO()) as table:
+                cpu_report(path, controls=name == 'controls', single=name == 'single',
+                           affinity=name == 'affinity')
+            self.assertIn(table.getvalue().strip(), doc)
+            if name in ('controls', 'affinity'):
+                continue
+            rows = list(map(json.loads, path.read_text().splitlines()))
+            self.assertEqual([row['case'] for row in rows if 'error' in row],
+                             [] if name == 'single' else [['tls', 'HDTN', 'Rust']])
+            for row in rows:
+                if row['case'] == ['ltp', 'HDTN', 'ION']:
+                    check_ltp(row['counters'])
+                if row['case'][0] in ('ltp', 'ltpepp') and row['case'][2] in ('C', 'Rust'):
+                    self.assertEqual(row['rx'], [1, 1, 30000] if name == 'single' else [32, 2, 1000])
+
+    def test_cpu_sampling(self):
+        """Reject missing processes, short intervals, negative CPU and missing bursts."""
+        row = json.loads((DOCS/"alma-ltp-events-matrix.jsonl").read_text().splitlines()[0])
+        cpu = row['cpu_ns']
+        self.assertEqual(cpu_totals(row), tuple(map(sum, zip(*cpu))))
+        for change in (dict(processes=[0, 1]), dict(cpu_ns=cpu[:1]),
+                       dict(cpu_ns=[[1, 1, 1], cpu[1]]),
+                       dict(cpu_ns=[cpu[0], [cpu[1][0], 1, -1]])):
+            with self.assertRaises(AssertionError):
+                cpu_totals({**row, **change})
 
     def test_bad_rows(self):
         """Reject incomplete coverage, duplicate passes and unusable durations."""

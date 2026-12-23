@@ -23,6 +23,8 @@ lib.BP_LtpPort.argtypes = [ct.c_void_p]
 lib.BP_LtpPort.restype = ct.c_uint16
 lib.BP_LtpPoll.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_size_t]
 lib.BP_LtpPollBurst.argtypes = lib.BP_LtpPoll.argtypes
+lib.BP_LtpPollLimited.argtypes = lib.BP_LtpPoll.argtypes + [ct.c_uint]
+lib.BP_LtpWait.argtypes = [ct.c_void_p, ct.c_uint]
 lib.BP_LtpFinish.argtypes = [ct.c_void_p, ct.c_int]
 lib.BP_LtpClose.argtypes = [ct.c_void_p]
 lib.BP_LtpClose.restype = lib.BP_LtpFinish.restype = None
@@ -45,6 +47,35 @@ class Ltp(unittest.TestCase):
         self.sock.bind(('127.0.0.1', 0))
         self.port = self.sock.getsockname()[1]
         self.sock.settimeout(1)
+
+    def test_limited_wait(self):
+        """Invalid budgets leave data queued and readiness never admits a block."""
+        rx = lib.BP_LtpOpen(ip, 0, ip, 128)
+        self.assertTrue(rx)
+        self.addCleanup(lib.BP_LtpClose, rx)
+        dst = ('127.0.0.1', lib.BP_LtpPort(rx))
+        data = ct.create_string_buffer(3)
+        self.assertEqual(lib.BP_LtpWait(rx, 2), 0)
+        lib.BP_LtpAvailable(rx, 0)
+        self.assertLess(lib.BP_LtpWait(rx, 0), 0)
+        lib.BP_LtpAvailable(rx, 1)
+        self.sock.sendto(b'', dst)
+        self.sock.sendto(bytes.fromhex('03 8100 02 00 01 00 03 04 00') + b'abc', dst)
+        for budget in (0, 33):
+            self.assertLess(lib.BP_LtpPollLimited(rx, data, 3, budget), 0)
+        self.assertEqual(lib.BP_LtpPollLimited(rx, data, 3, 1), 0)
+        self.assertEqual(lib.BP_LtpWait(rx, 1000), 1)
+        self.assertEqual(lib.BP_LtpPollLimited(rx, data, 3, 1), 3)
+        self.assertEqual(data.raw, b'abc')
+        self.assertLess(lib.BP_LtpWait(rx, 0), 0)
+        lib.BP_LtpFinish(rx, 1)
+        report = self.sock.recv(100)
+        # With no further arrivals, the pending report must shorten this wait.
+        start = time.monotonic()
+        self.assertEqual(lib.BP_LtpWait(rx, 5000), 0)
+        self.assertLess(time.monotonic()-start, 4)
+        self.assertEqual(lib.BP_LtpPollLimited(rx, data, 3, 4), 0)
+        self.assertEqual(self.sock.recv(100), report)
 
     def test_watch(self):
         """Readiness preserves admission, report deadlines and immediate port reuse."""

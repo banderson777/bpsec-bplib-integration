@@ -216,16 +216,47 @@ def hdtn_node(args, stack, folder, node, incoming, outgoing, base):
                   dict(os.environ, HDTN_SOURCE_ROOT=str(root)))
 
 
-def batch(sock, base, count):
+def relay_clocks(folder):
+    """Find Linux process CPU clocks for both private working directories."""
+    nodes = [folder/'16', folder/'17']
+    clocks = [[], []]
+    for entry in Path('/proc').iterdir():
+        if not entry.name.isdecimal():
+            continue
+        try:
+            cwd = (entry/'cwd').readlink()
+        except OSError:
+            continue
+        if cwd in nodes:
+            # Linux MAKE_PROCESS_CPUCLOCK(pid, CPUCLOCK_SCHED) includes all threads.
+            clocks[nodes.index(cwd)].append((~int(entry.name) << 3) | 2)
+    require(all(clocks), 'missing node CPU clocks')
+    return clocks
+
+
+def cpu_snapshot(clocks):
+    """Use midpoint timestamps to bound the effect of multi-process sampling."""
+    start = time.monotonic_ns()
+    totals = [sum(time.clock_gettime_ns(clock) for clock in group) for group in clocks]
+    return [(start + time.monotonic_ns()) // 2, *totals]
+
+
+def batch(sock, base, count, clocks=None, cpu=None):
     """Time a bounded burst and verify every creation tuple and original payload."""
     frames = [bundle(os.urandom(SIZE), crc=True) for _ in range(count)]
     expected = {tuple(b[0][6]): b[-1][4] for b in map(cbor2.loads, frames)}
     require(len(expected) == count, 'duplicate input')
+    if clocks:
+        before = cpu_snapshot(clocks)
     start = time.monotonic_ns()
     for frame in frames:
         require(sock.sendto(frame, (HOST, base+32)) == len(frame), 'short send')
     received = [sock.recv(65535) for _ in frames]
     elapsed = time.monotonic_ns() - start
+    if clocks:
+        delta = [b-a for a, b in zip(before, cpu_snapshot(clocks))]
+        require(delta[0] >= elapsed and min(delta[1:]) >= 0, 'invalid CPU sample')
+        cpu.append(delta)
     for frame in received:
         data = cbor2.loads(frame)
         require(data[0][3] == [2, [50, 1]] and data[0][4] == [2, [10, 1]]
@@ -235,7 +266,7 @@ def batch(sock, base, count):
     return [elapsed, hashlib.sha256(b''.join(frames)).hexdigest()]
 
 
-def trial(args, case, folder, base):
+def trial(args, case, folder, base, row):
     """Start the receiver first, warm up the route and collect three bursts."""
     mode, source, sink = case
     for node in (16, 17):
@@ -268,7 +299,9 @@ def trial(args, case, folder, base):
                 procs.append(hdtn_node(args, stack, path, node, incoming, outgoing, base))
             else:
                 exe = args.c_peer if name == 'C' else args.rust_peer
-                environment = os.environ.copy()
+                environment = dict(os.environ, BPLTP_RX_BUDGET=str(args.rx_budget),
+                                   BPLTP_RX_SESSIONS=str(args.rx_sessions),
+                                   BPLTP_RX_WAIT_MS=str(args.rx_wait_ms))
                 environment.pop("LAB_ION_REPORT_PORT", None)
                 environment.pop("LAB_HDTN_V4", None)
                 if incoming == 'v4' and source == 'HDTN' and name == 'C':
@@ -282,7 +315,15 @@ def trial(args, case, folder, base):
                                                     str(1+COUNT*ROUNDS), 'relay'], [b'ready\n'], environment))
         time.sleep(0.25)
         batch(sock, base, 1)
-        results = [batch(sock, base, COUNT) for _ in range(ROUNDS)]
+        # The peers can exit immediately on final delivery. Sample only
+        # complete bursts while both endpoints still have work outstanding.
+        clocks = relay_clocks(folder) if args.cpu else None
+        cpu = []
+        results = [batch(sock, base, COUNT, clocks if i < ROUNDS-1 else None, cpu)
+                   for i in range(ROUNDS)]
+        if clocks:
+            row['cpu_ns'] = cpu
+            row['processes'] = list(map(len, clocks))
         for proc in procs:
             if proc.args[0] in (args.c_peer, args.rust_peer):
                 require(proc.wait(5) == 0, 'peer exit')
@@ -308,7 +349,11 @@ def run(args):
         if case[0] == 'ltp' and case[2] == 'ION':
             row['ion_backlog'] = args.ion_backlog
         try:
-            row['samples'] = trial(args, case, folder, args.port + 110*i)
+            if args.cpu:
+                row['load1'] = os.getloadavg()[0]
+            if case[0] in ('ltp', 'ltpepp') and case[2] in ('C', 'Rust'):
+                row['rx'] = [args.rx_budget, args.rx_sessions, args.rx_wait_ms]
+            row['samples'] = trial(args, case, folder, args.port + 110*i, row)
         except (AssertionError, RuntimeError, OSError, subprocess.SubprocessError, ValueError) as error:
             row['error'] = type(error).__name__ + ' ' + str(error)
         with (args.out/'results.jsonl').open('a') as stream:
@@ -327,7 +372,13 @@ def main():
     parser.add_argument('--select', nargs='*')
     parser.add_argument('--ion-backlog', type=int, default=COUNT,
                         help='pending LTP blocks at the ION receiver (default one burst)')
+    parser.add_argument('--cpu', action='store_true', help='measure live Linux node CPU on all but the last burst')
+    parser.add_argument('--rx-budget', type=int, default=32, help='LTP datagrams per poll (1..32)')
+    parser.add_argument('--rx-sessions', type=int, default=2, help='LTP receive slots (1..16)')
+    parser.add_argument('--rx-wait-ms', type=int, default=1000, help='LTP maximum idle wait (1..30000 ms)')
     args = parser.parse_args()
+    require(1 <= args.rx_budget <= 32 and 1 <= args.rx_sessions <= 16
+            and 1 <= args.rx_wait_ms <= 30000, 'LTP receive settings')
     require(2 <= args.ion_backlog <= 2**32-1, 'ION delivery backlog range')
     require(1024 <= args.port <= 55000, 'port range')
     require(not args.select or set(args.select) <= {'-'.join(c) for c in cases()}, 'unknown case')

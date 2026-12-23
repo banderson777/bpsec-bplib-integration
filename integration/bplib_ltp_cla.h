@@ -39,6 +39,11 @@ BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, ui
  * shorten wait_ms for pending deadlines. Close the returned fd after the
  * wait. A negative result allows the caller to fall back to polling. */
 int BP_LtpWatch(BP_LtpRx *rx, unsigned *wait_ms);
+/** Single owner only. Wait at most wait_ms (0..INT_MAX) for input,
+ * shortened for report and expiry deadlines. Return 1 for data, 0 for
+ * timeout or interrupt (poll again), -1 for errors, pending or paused.
+ * Do not hold a shared lock during this wait. See BP_LtpWatch for shared use. */
+int BP_LtpWait(BP_LtpRx *rx, unsigned wait_ms);
 /** Bound UDP port (including a kernel allocation when opened with port zero). */
 uint16_t BP_LtpPort(const BP_LtpRx *rx);
 /** Release the induct and pending report. NULL is allowed. */
@@ -46,6 +51,10 @@ void BP_LtpClose(BP_LtpRx *rx);
 /** Nonblocking. Returns bytes copied, zero for idle/control/replay or -1 for I/O failure.
  * After a positive result call BP_LtpFinish exactly once before polling again. */
 int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity);
+/** Charge each received datagram against budget (1..32), including
+ * rejected and control packets. Stop at first delivery, empty queue or
+ * error. Call BP_LtpFinish once for each positive result. */
+int BP_LtpPollLimited(BP_LtpRx *rx, void *wire, size_t capacity, unsigned budget);
 /** Nonblocking BP_LtpPoll variant. Consume at most 32 queued datagrams
  * through the first complete block. The same BP_LtpFinish rule applies. */
 int BP_LtpPollBurst(BP_LtpRx *rx, void *wire, size_t capacity);

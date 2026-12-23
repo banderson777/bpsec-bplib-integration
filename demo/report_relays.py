@@ -54,6 +54,89 @@ def report(path):
             print('| ' + source + ' | ' + ' | '.join(cells) + ' |')
 
 
+def cpu_totals(row):
+    """Return live wall, sender and receiver CPU nanoseconds for equal-sized bursts."""
+    samples = row['samples']
+    burst_rates(samples)
+    cpu = row['cpu_ns']
+    require(len(cpu) == ROUNDS-1 and len(row['processes']) == 2
+            and all(type(n) is int and n > 0 for n in row['processes']), 'CPU coverage')
+    for record, (elapsed, _) in zip(cpu, samples):
+        require(len(record) == 3 and all(type(n) is int and n >= 0 for n in record)
+                and record[0] >= elapsed, 'CPU interval')
+    return tuple(map(sum, zip(*cpu)))
+
+
+def cpu_row(label, group):
+    """Combine equal-work runs by total elapsed time and by measured bytes."""
+    rates = [rate for row in group for rate in burst_rates(row['samples'])]
+    wall, tx, rx = map(sum, zip(*(cpu_totals(row) for row in group)))
+    mib = len(group)*(ROUNDS-1)*COUNT*SIZE/2**20
+    return (f'| {label} | {median(rates):.2f} | {min(rates):.2f}–{max(rates):.2f} | '
+            f'{100*tx/wall:.1f} | {100*rx/wall:.1f} | {(tx+rx)/1e6/mib:.2f} |')
+
+
+def cpu_report(path, controls=False, single=False, affinity=False):
+    """Report full-grid CPU or interleaved LTP comparisons without mixing profiles."""
+    rows = list(map(json.loads, path.read_text().splitlines()))
+    if affinity:
+        order = ('single-small', 'single-default', 'free-default', 'free-small',
+                 'free-small', 'free-default', 'single-default', 'single-small')
+        accepted = {}
+        failed = set()
+        for row in rows:
+            key = (row['run'], tuple(row['case']))
+            require(key not in accepted and 1 <= row['run'] <= len(order)
+                    and row['profile'] == order[row['run']-1], 'unexpected affinity attempt')
+            if 'error' in row:
+                require(row['error'] and 'samples' not in row, 'invalid affinity failure')
+                failed.add(key)
+            else:
+                accepted[key] = row
+        require(failed <= accepted.keys() and len(accepted) == 32, 'affinity coverage')
+        rows = [accepted[(i, ('ltp', name, name))] for i in range(1, 9) for name in MODES['ltp']]
+        for i, row in enumerate(rows):
+            trial, peer = divmod(i, 4)
+            name = MODES['ltp'][peer]
+            require(row['case'] == ['ltp', name, name] and row['profile'] == order[trial]
+                    and row['run'] == trial+1 and 'error' not in row, 'affinity case')
+            if name in ('C', 'Rust'):
+                expected = [1, 1, 30000] if order[trial].endswith('small') else [32, 2, 1000]
+                require(row['rx'] == expected, 'affinity receiver settings')
+        groups = [(f'{name} {profile}', [r for r in rows if r['case'][1] == name
+                                        and r['profile'] == profile])
+                  for name in MODES['ltp'] for profile in sorted(set(order))]
+    elif controls:
+        order = ('old', 'event', 'small', 'small', 'event', 'old',
+                 'event', 'old', 'small', 'small', 'old', 'event')
+        settings = {'old': None, 'event': [32, 2, 1000], 'small': [1, 1, 30000]}
+        pairs = [('ltp', a, b) for a in ('C', 'Rust') for b in ('C', 'Rust')]
+        require(len(rows) == len(pairs)*len(order), 'control coverage')
+        for i, row in enumerate(rows):
+            trial, pair = divmod(i, len(pairs))
+            require(row['run'] == trial+1 and row['profile'] == order[trial]
+                    and row.get('rx') == settings[order[trial]] and tuple(row['case']) == pairs[pair]
+                    and 'error' not in row, 'invalid control')
+        groups = [(f'{a} → {b} {profile}', [r for r in rows if r['profile'] == profile
+                                            and r['case'][1:] == [a, b]])
+                  for _, a, b in pairs for profile in settings]
+    else:
+        if single:
+            require([tuple(r['case']) for r in rows] == [c for c in cases() if c[0] == 'ltp'],
+                    'expected the 16 ordered LTP links')
+        else:
+            results, attempts = read_attempts(path)
+            require(attempts == len(results), 'expected one attempt per cell')
+        groups = []
+        for row in rows:
+            mode, a, b = row['case']
+            groups.append((f'{mode} {a} → {b}', [] if 'error' in row else [row]))
+    print('| Link | Median Mbit/s | Range | Tx CPU % | Rx CPU % | CPU ms/MiB |')
+    print('| --- | ---: | ---: | ---: | ---: | ---: |')
+    for label, group in groups:
+        print(cpu_row(label, group) if group else f'| {label} | Failed | — | — | — | — |')
+
+
 def ltp_counters(folder):
     """Read one HDTN shutdown summary and one ION span snapshot from a fresh run."""
     hdtn = (folder/'16/console.log').read_text()
@@ -83,10 +166,17 @@ def check_ltp(counters):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('results', type=Path)
-    parser.add_argument('--check-hdtn-ion', action='store_true',
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--cpu', action='store_true', help='report CPU for one complete grid')
+    modes.add_argument('--affinity', action='store_true', help='report the self-pair affinity checks')
+    modes.add_argument('--single', action='store_true', help='report the one-CPU LTP matrix')
+    modes.add_argument('--controls', action='store_true', help='report the 12-run LTP profile comparison')
+    modes.add_argument('--check-hdtn-ion', action='store_true',
                         help='check one live LTP run using logs alongside results.jsonl')
     args = parser.parse_args()
-    if args.check_hdtn_ion:
+    if args.cpu or args.controls or args.single or args.affinity:
+        cpu_report(args.results, args.controls, args.single, args.affinity)
+    elif args.check_hdtn_ion:
         rows = [json.loads(line) for line in args.results.read_text().splitlines()]
         matches = [row for row in rows if row['case'] == ['ltp', 'HDTN', 'ION']]
         require(len(matches) == 1 and 'error' not in matches[0],

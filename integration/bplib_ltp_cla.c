@@ -11,6 +11,7 @@
 #endif
 #include <arpa/inet.h>
 #include <errno.h>
+#include <limits.h>
 #include <poll.h>
 #include <fcntl.h>
 #include <sys/epoll.h>
@@ -270,6 +271,34 @@ BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, ui
     return rx;
 }
 
+static void limit_wait(const BP_LtpRx *rx, unsigned *wait_ms)
+{
+    /* An idle wait must not suppress a pending report retry or expiry. */
+    uint64_t now = millis();
+    uint64_t ttl = (uint64_t)(rx->options.checkpoint_ms + rx->options.report_ms) *
+                   (rx->options.max_retries + 2);
+    for (unsigned i = 0; i < rx->options.sessions; ++i)
+    {
+        const Block *b = &rx->slots[i];
+        if (!b->session) continue;
+        uint64_t due = b->admitted ? UINT64_MAX : b->touched + ttl;
+        if (b->remaining && b->retry < due) due = b->retry;
+        if (due <= now) { *wait_ms = 0; break; }
+        if (due - now < *wait_ms) *wait_ms = (unsigned)(due - now);
+    }
+}
+
+int BP_LtpWait(BP_LtpRx *rx, unsigned wait_ms)
+{
+    if (!rx || rx->pending || rx->paused || wait_ms > INT_MAX) return -1;
+    limit_wait(rx, &wait_ms);
+    struct pollfd pfd = {.fd = rx->fd, .events = POLLIN};
+    int result = poll(&pfd, 1, (int)wait_ms);
+    if (result < 0) return errno == EINTR ? 0 : -1;
+    if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
+    return (pfd.revents & POLLIN) != 0;
+}
+
 /* Borrow readiness, never ownership of the UDP socket. An epoll instance
  * does not pin the bound port after a concurrent contact stop. Duplicating
  * its descriptor under the caller's lock makes the wait safe across close. */
@@ -288,19 +317,7 @@ int BP_LtpWatch(BP_LtpRx *rx, unsigned *wait_ms)
         }
         rx->watch = watch;
     }
-    /* An idle wait must not suppress a pending report retry or expiry. */
-    uint64_t now = millis();
-    uint64_t ttl = (uint64_t)(rx->options.checkpoint_ms + rx->options.report_ms) *
-                   (rx->options.max_retries + 2);
-    for (unsigned i = 0; i < rx->options.sessions; ++i)
-    {
-        Block *b = &rx->slots[i];
-        if (!b->session) continue;
-        uint64_t due = b->admitted ? UINT64_MAX : b->touched + ttl;
-        if (b->remaining && b->retry < due) due = b->retry;
-        if (due <= now) { *wait_ms = 0; break; }
-        if (due - now < *wait_ms) *wait_ms = (unsigned)(due - now);
-    }
+    limit_wait(rx, wait_ms);
     return fcntl(rx->watch, F_DUPFD_CLOEXEC, 0);
 }
 
@@ -478,9 +495,15 @@ int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity)
 
 int BP_LtpPollBurst(BP_LtpRx *rx, void *wire, size_t capacity)
 {
+    return BP_LtpPollLimited(rx, wire, capacity, 32);
+}
+
+int BP_LtpPollLimited(BP_LtpRx *rx, void *wire, size_t capacity, unsigned budget)
+{
+    if (!budget || budget > 32) return -1;
     /* Charge every dequeued datagram, including control and rejected input.
      * Stop immediately on pending admission, an error or an empty socket. */
-    for (unsigned i = 0; i < 32; ++i)
+    for (unsigned i = 0; i < budget; ++i)
     {
         int consumed;
         int n = poll_one(rx, wire, capacity, &consumed);
