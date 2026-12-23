@@ -23,6 +23,7 @@ RECEIVERS = ("C", "Rust CPU", "Rust CPU enlarged reply queue")
 SOURCES = ("c", "rust")
 PHASES = ("first_send_ms", "checkpoint_ack_ms", "ack_next_ms")
 TAIL = ("ack_next_p95_ms", "ack_next_max_ms")
+SYNCS = ("sync_gaps", "sync_calls", "sync_total_ms", "longest_gap_sync_ms")
 
 
 def require(ok, message):
@@ -31,8 +32,11 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def plan():
+def plan(focus=False):
     """Alternate senders and rotate the receiving configuration each round."""
+    if focus:
+        yield from [("C", "rust")]*15
+        return
     for index in range(3):
         for pos in range(3):
             receiver = RECEIVERS[(index + pos) % 3]
@@ -73,7 +77,7 @@ def start(build, runtime, node, kind, port, hop):
                                 stdout=log, stderr=subprocess.STDOUT)
 
 
-def phases(rows, begin):
+def phases(rows, begin, syncs=None):
     """Split ordered, unrepeated data sessions at the type 3 and type 9 sends."""
     # Reverse custody reports (type 8) can interleave anywhere on this socket trace.
     first, checkpoint, ack = [], [], []
@@ -93,14 +97,29 @@ def phases(rows, begin):
     if not len(first) == len(checkpoint) == len(ack) == COUNT+1:
         return {}
     gaps = sorted(b-a for a, b in zip(ack, first[1:]))
-    return dict(first_send_ms=(first[0]-begin)/1e6,
+    times = dict(first_send_ms=(first[0]-begin)/1e6,
                 checkpoint_ack_ms=median(b-a for a, b in zip(checkpoint, ack))/1e6,
                 ack_next_ms=median(gaps)/1e6,
                 ack_next_p95_ms=gaps[ceil(len(gaps)*0.95)-1]/1e6,
                 ack_next_max_ms=gaps[-1]/1e6)
+    if syncs is not None:
+        # Exclude syncs after the last ACK and calls spanning different sessions.
+        ends = dict(zip(ack, first[1:]))
+        longest = max(ends, key=lambda a: ends[a]-a)
+        elapsed = Counter()
+        calls = 0
+        for a, start, stop in struct.iter_unpack("=QQQ", syncs):
+            require(a <= start <= stop, "invalid sync interval")
+            if a in ends and stop <= ends[a]:
+                calls += 1
+                elapsed[a] += stop-start
+        require(all(t <= ends[a]-a for a, t in elapsed.items()), "overlapping sync durations")
+        times.update(sync_gaps=len(elapsed), sync_calls=calls,
+                     sync_total_ms=sum(elapsed.values())/1e6, longest_gap_sync_ms=elapsed[longest]/1e6)
+    return times
 
 
-def measurement(raw, port, begin, end, blocked, receiver, sender):
+def measurement(raw, port, begin, end, blocked, receiver, sender, syncs=None):
     """Account for actual UDP payloads between release and first observed drain."""
     rows = sorted(r for r in struct.iter_unpack("=QQQQ", raw) if begin <= r[0] <= end)
     types = Counter(r[2] for r in rows)
@@ -113,7 +132,9 @@ def measurement(raw, port, begin, end, blocked, receiver, sender):
     data_time, total = (last-begin)/1e9, (end-begin)/1e9
     size = sum(length for _, length, _, _ in rows)
     times = dict.fromkeys(PHASES + TAIL, "")
-    times.update(phases(rows, begin))
+    if syncs is not None:
+        times.update(dict.fromkeys(SYNCS, ""))
+    times.update(phases(rows, begin, syncs))
     return dict(receiver=receiver, sender=sender, file_bytes=PAYLOAD, record_bytes=CHUNK,
                 ltp_segment_max=1024, custody_ms=1000, udp_datagrams=len(rows), udp_payload_bytes=size,
                 data_checkpoints=types[3], report_acks=types[9], reports=types[8],
@@ -195,7 +216,9 @@ def trial(build, root, receiver, sender, port):
         require(clear() and not (sink / "file-delivery-error").exists(), "unstable drain")
         require(all(p.poll() is None for p in children), "premature shutdown")
         blocked = (sink / "log").read_bytes().count(b"operation would block")
-        return measurement(trace.read_bytes(), port, begin, end, blocked, receiver, sender)
+        sync_file = src / "sync.bin"
+        return measurement(trace.read_bytes(), port, begin, end, blocked, receiver, sender,
+                           sync_file.read_bytes() if sync_file.exists() else None)
     finally:
         for child in children:
             if child.poll() is None:
@@ -208,32 +231,35 @@ def trial(build, root, receiver, sender, port):
                 child.wait()
 
 
-def run(build, port, previous=None):
+def run(build, port, previous=None, focus=False):
     """Run one build or interleave two release trees, switching first build by round."""
+    output = "rust-c.csv" if focus else "ltp.csv"
     builds = (previous.resolve(), build) if previous else (build,)
     require(1024 <= port <= 65535 - 20*18*len(builds), "invalid port range")
-    require(all(not (d / "ltp.csv").exists() for d in builds), "select fresh builds")
+    require(all(not (d / output).exists() for d in builds), "select fresh builds")
     if previous:
         for name in ("rust.commit", "rust-host", "rust-wide"):
             require((builds[0] / name).read_bytes() != (build / name).read_bytes(),
                     "identical Rust controls")
-    for index, _ in enumerate(plan()):
-        for directory in (builds if index // 6 != 1 else builds[::-1]):
+    for index, _ in enumerate(plan(focus)):
+        reverse = index % 2 if focus else index // 6 == 1
+        for directory in (builds[::-1] if reverse else builds):
             lib = directory / "src/BSL/build/default/src"
             paths = os.pathsep.join([str(lib), os.environ.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
             subprocess.run(["unshare", "--user", "--map-current-user", "--ipc", "--", sys.executable,
                             str(Path(__file__).resolve()), "--build", str(directory), "--index", str(index),
-                            "--port", str(port)], check=True, env=dict(os.environ, LD_LIBRARY_PATH=paths))
+                            "--port", str(port)] + (["--rust-to-c"] if focus else []),
+                            check=True, env=dict(os.environ, LD_LIBRARY_PATH=paths))
             port += 20
-    return build / "ltp.csv"
+    return build / output
 
 
-def report(path):
+def report(path, focus=False):
     """Validate counters and rates before printing the matched medians."""
     from math import isclose
     with path.open(newline="") as stream:
         rows = list(csv.DictReader(stream))
-    require(Counter((r["receiver"], r["sender"]) for r in rows) == Counter(plan()), "bad trial set")
+    require(Counter((r["receiver"], r["sender"]) for r in rows) == Counter(plan(focus)), "bad trial set")
     for r in rows:
         require([int(r[k]) for k in ("file_bytes", "record_bytes", "ltp_segment_max", "custody_ms")]
                 == [PAYLOAD, CHUNK, 1024, 1000], "unexpected workload")
@@ -258,6 +284,15 @@ def report(path):
                 require(all(r[k] for k in PHASES + TAIL)
                         and float(r["ack_next_ms"]) <= float(r["ack_next_p95_ms"])
                         <= float(r["ack_next_max_ms"]) <= data*1000, "bad inter-session tail")
+        if any(k in r for k in SYNCS):
+            require(all(r.get(k) is not None for k in SYNCS + TAIL), "missing sync column")
+            if any(r[k] for k in SYNCS + TAIL):
+                require(all(r[k] for k in SYNCS + TAIL), "incomplete sync timing")
+                used, calls = int(r["sync_gaps"]), int(r["sync_calls"])
+                longest, total = float(r["longest_gap_sync_ms"]), float(r["sync_total_ms"])
+                require(0 <= used <= min(COUNT, calls) and bool(used) == bool(calls)
+                        and 0 <= longest <= min(total, float(r["ack_next_max_ms"]))
+                        and total <= data*1000 and (used or total == 0), "bad sync timing")
         for key, n, elapsed in (("file_to_last_data_Mbps", PAYLOAD, data),
                                 ("file_through_drain_Mbps", PAYLOAD, seconds),
                                 ("udp_payload_through_drain_Mbps", size, seconds),
@@ -266,8 +301,8 @@ def report(path):
     print("| Receiver | Sender | UDP Mbit/s | File Mbit/s | File range | Last data s | Drain s | "
           "Checkpoint gap ms | Extra checkpoints |")
     print("| --- | --- |" + " ---: |"*7)
-    for peer in RECEIVERS:
-        for sender in SOURCES:
+    for peer in (RECEIVERS[:1] if focus else RECEIVERS):
+        for sender in (SOURCES[1:] if focus else SOURCES):
             group = [r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
             rate = [float(r["file_through_drain_Mbps"]) for r in group]
             udp, last, drain, gap, cp = [median(float(r[k]) for r in group) for k in
@@ -280,17 +315,17 @@ def report(path):
     return rows
 
 
-def compare(before, after):
+def compare(before, after, focus=False):
     """Match the round and endpoint roles before comparing rates and phase medians."""
     for rows in (before, after):
-        require([(r["receiver"], r["sender"]) for r in rows] == list(plan()), "bad trial order")
+        require([(r["receiver"], r["sender"]) for r in rows] == list(plan(focus)), "bad trial order")
     tail = all(k in rows[0] for rows in (before, after) for k in TAIL)
     extra = " ACK to next p95 ms | ACK to next max ms |" if tail else ""
     print("| Receiver | Sender | File change | Faster pairs | First data ms | Checkpoint to ACK ms | "
           "ACK to next data ms |" + extra)
     print("| --- | --- |" + " ---: |"*(7 if tail else 5))
-    for peer in RECEIVERS:
-        for sender in SOURCES:
+    for peer in (RECEIVERS[:1] if focus else RECEIVERS):
+        for sender in (SOURCES[1:] if focus else SOURCES):
             groups = [[r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
                       for rows in (before, after)]
             old, new = [[float(r["file_through_drain_Mbps"]) for r in group] for group in groups]
@@ -306,6 +341,23 @@ def compare(before, after):
             print(f"| {peer} | {'C' if sender == 'c' else 'Rust CPU'} | {change:+.1f}% | "
                   f"{wins}/{len(old)} | " + " | ".join(intervals) + " |")
 
+    if all(k in rows[0] for rows in (before, after) for k in SYNCS):
+        print()
+        print("| Receiver | Sender | Gaps with sync | Sync calls | Total sync ms | Sync in longest gap ms |")
+        print("| --- | --- |" + " ---: |"*4)
+        for peer in (RECEIVERS[:1] if focus else RECEIVERS):
+            for sender in (SOURCES[1:] if focus else SOURCES):
+                groups = [[r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
+                          for rows in (before, after)]
+                cells = []
+                for key in SYNCS:
+                    if all(r[key] for group in groups for r in group):
+                        fmt = ".0f" if key in SYNCS[:2] else ".2f"
+                        cells.append(" → ".join(format(median(float(r[key]) for r in g), fmt) for g in groups))
+                    else:
+                        cells.append("—")
+                print(f"| {peer} | {'C' if sender == 'c' else 'Rust CPU'} | " + " | ".join(cells) + " |")
+
 
 def main():
     """Execute the matrix or an isolated child trial, or report an existing CSV."""
@@ -316,31 +368,36 @@ def main():
     group.add_argument("--csv", type=Path)
     parser.add_argument("--previous", type=Path, help="prior build to interleave or prior CSV to compare")
     parser.add_argument("--port", type=int, default=21400)
+    parser.add_argument("--rust-to-c", action="store_true", help="15 Rust source trials to C per build")
     parser.add_argument("--index", type=int, choices=range(18), help=argparse.SUPPRESS)
     args = parser.parse_args()
+    focus = args.rust_to_c
+    output = "rust-c.csv" if focus else "ltp.csv"
+    if args.index is not None and args.index >= len(list(plan(focus))):
+        parser.error("invalid trial index")
     if args.index is not None and (args.csv or args.previous):
         parser.error("--index requires --build without --previous")
     if args.index is not None:
         build = args.build.resolve()
-        receiver, sender = list(plan())[args.index]
+        receiver, sender = list(plan(focus))[args.index]
         with tempfile.TemporaryDirectory(dir=build) as directory:
             row = trial(build, Path(directory), receiver, sender, args.port)
-        with (build / "ltp.csv").open("a", newline="") as stream:
+        with (build / output).open("a", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=row, lineterminator="\n")
             if stream.tell() == 0:
                 writer.writeheader()
             writer.writerow(row)
         print(args.index+1, sender, receiver, round(row["file_through_drain_Mbps"], 3), flush=True)
     else:
-        path = args.csv or run(args.build.resolve(), args.port, args.previous)
+        path = args.csv or run(args.build.resolve(), args.port, args.previous, focus)
         if args.previous:
-            before = report(args.previous if args.csv else args.previous / "ltp.csv")
+            before = report(args.previous if args.csv else args.previous / output, focus)
             print()
-            after = report(path)
+            after = report(path, focus)
             print()
-            compare(before, after)
+            compare(before, after, focus)
         else:
-            report(path)
+            report(path, focus)
 
 
 if __name__ == "__main__":

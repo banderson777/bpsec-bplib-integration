@@ -13,7 +13,32 @@
 #include <time.h>
 #include <unistd.h>
 
-static int output = -1, data_port;
+static int output = -1, sync_output = -1, data_port;
+static _Thread_local uint64_t last_ack;
+
+static uint64_t stamp(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)) _exit(94);
+    return ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+}
+
+/* Attribute only calls on the thread that sent the report ACK. Other
+ * workers may be committing concurrently. Always execute the real sync. */
+static int time_sync(int fd, int operation)
+{
+    if (!last_ack || sync_output < 0) return syscall(operation, fd);
+    uint64_t begin = stamp();
+    int result = syscall(operation, fd);
+    int saved = errno;
+    uint64_t row[] = {last_ack, begin, stamp()};
+    if (write(sync_output, row, sizeof(row)) != sizeof(row)) _exit(95);
+    errno = saved;
+    return result;
+}
+
+int fsync(int fd) { return time_sync(fd, SYS_fsync); }
+int fdatasync(int fd) { return time_sync(fd, SYS_fdatasync); }
 
 __attribute__((constructor)) static void init_meter(void)
 {
@@ -21,7 +46,8 @@ __attribute__((constructor)) static void init_meter(void)
     if (!port) return;
     data_port = atoi(port);
     output = open("tx.bin", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (output < 0) _exit(93);
+    sync_output = open("sync.bin", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (output < 0 || sync_output < 0) _exit(93);
 }
 
 static void record(int fd, const struct sockaddr *addr, ssize_t sent, const unsigned char *bytes)
@@ -41,9 +67,9 @@ static void record(int fd, const struct sockaddr *addr, ssize_t sent, const unsi
     if (peer.sin_addr.s_addr == htonl(INADDR_LOOPBACK) &&
         (dest == data_port || ntohs(local.sin_port) == data_port + 10))
     {
-        struct timespec ts;
-        if (!bytes || clock_gettime(CLOCK_MONOTONIC, &ts)) _exit(94);
-        uint64_t row[] = {ts.tv_sec * 1000000000ULL + ts.tv_nsec, sent, *bytes, dest};
+        if (!bytes) _exit(94);
+        uint64_t row[] = {stamp(), sent, *bytes, dest};
+        if (dest == data_port && *bytes != 8) last_ack = *bytes == 9 ? row[0] : 0;
         if (write(output, row, sizeof(row)) != sizeof(row)) _exit(95);
     }
     errno = saved;

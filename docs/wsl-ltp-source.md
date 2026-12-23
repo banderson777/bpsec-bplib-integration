@@ -26,6 +26,9 @@ cycles. They did not reproduce those two stalls. The cause remains
 unresolved. Three measured trials per pairing are insufficient to
 estimate rare stall frequency or a general speedup.
 
+The [follow-up sync measurements](wsl-ltp-gaps.md) investigate the
+long sender gaps and compare the grouped source writes.
+
 ## Where the sender waited
 
 A file record used to open a SQLite connection, check the schema and

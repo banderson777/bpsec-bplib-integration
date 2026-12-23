@@ -55,21 +55,26 @@ class SenderMeasurement(unittest.TestCase):
             self.assertFalse(phases(rows[:2]+[(2500000, 64, kind, 1234)]+rows[2:], 0))
         self.assertFalse(phases(rows[:-1], 0))
 
-    def check_paired(self, name, cases, message):
+    def check_paired(self, name, cases, message, focus=False):
         """Match each table to its heading and reject malformed trial sets and timings."""
         with redirect_stdout(StringIO()) as rendered:
-            before = report(DOCS / f"{name}-prior.csv")
+            before = report(DOCS / f"{name}-prior.csv", focus)
             print()
-            after = report(DOCS / f"{name}.csv")
+            after = report(DOCS / f"{name}.csv", focus)
             print()
-            compare(before, after)
-        doc = (DOCS / f"{name}.md").read_text()
-        prior, updated, timing = rendered.getvalue().strip().split("\n\n")
-        for heading, table in (("Prior Rust build", prior), ("Updated Rust build", updated),
-                               ("Paired timing", timing)):
+            compare(before, after, focus)
+        doc = (DOCS / f"{name.removesuffix('-focus')}.md").read_text()
+        tables = rendered.getvalue().strip().split("\n\n")
+        headings = ["Prior Rust build", "Updated Rust build", "Paired timing"]
+        if "sync_gaps" in after[0]:
+            headings.append("Sender sync timing")
+        if focus:
+            headings = ["Focused trials, " + title.lower() for title in headings]
+        self.assertEqual(len(headings), len(tables))
+        for heading, table in zip(headings, tables):
             self.assertIn(f"### {heading}\n\n{table}", doc)
         with self.assertRaisesRegex(RuntimeError, "trial order"):
-            compare(before, after[::-1])
+            compare(before, after[:-1] if focus else after[::-1], focus)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad.csv"
             for changes in cases:
@@ -79,7 +84,7 @@ class SenderMeasurement(unittest.TestCase):
                         writer.writeheader()
                         writer.writerows([dict(after[0], **changes), *after[1:]])
                     with self.assertRaisesRegex(RuntimeError, message):
-                        report(path)
+                        report(path, focus)
 
     def test_paired_tables(self):
         """Regenerate the earlier paired report without tail columns."""
@@ -92,6 +97,29 @@ class SenderMeasurement(unittest.TestCase):
         cases = (dict(ack_next_p95_ms=""), dict(ack_next_p95_ms=-1),
                  dict(ack_next_max_ms=999999), dict(ack_next_max_ms="nan"))
         self.check_paired("wsl-ltp-source", cases, "inter-session tail")
+
+    def test_gap_tables(self):
+        """Check archived sync measurements and consistency with interval bounds."""
+        cases = (dict(sync_gaps=COUNT+1), dict(sync_calls=-1), dict(sync_total_ms="nan"),
+                 dict(longest_gap_sync_ms=999999), dict(sync_calls=""))
+        self.check_paired("wsl-ltp-gaps", cases, "sync timing")
+        self.check_paired("wsl-ltp-gaps-focus", cases, "sync timing", True)
+
+    def test_sync_attribution(self):
+        """Correlate by ACK timestamp and count only complete calls inside each gap."""
+        rows = []
+        for n in range(COUNT+1):
+            rows.extend([(n*20+1, 80, 3, 14), (n*20+5, 41, 9, 14)])
+        rows[0] = (0, 80, 3, 14)
+        rows[1] = (1, 41, 9, 14)
+        calls = [(1, 2, 5), (1, 6, 11), (25, 26, 30), (1, 19, 22),
+                 (55, 56, 57), (rows[-1][0], 3000, 3001)]
+        metrics = phases(rows, 0, b"".join(struct.pack("=QQQ", *r) for r in calls))
+        self.assertEqual((metrics["sync_gaps"], metrics["sync_calls"]), (2, 3))
+        self.assertEqual(metrics["sync_total_ms"], 12/1e6)
+        self.assertEqual(metrics["longest_gap_sync_ms"], 8/1e6)
+        with self.assertRaisesRegex(RuntimeError, "sync interval"):
+            phases(rows, 0, struct.pack("=QQQ", 1, 5, 2))
 
     def test_tables(self):
         """Recreate both tables and reject missing or inconsistent measurements."""
