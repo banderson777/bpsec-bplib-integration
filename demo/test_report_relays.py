@@ -6,7 +6,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from report_relays import cases, read_attempts, report
+from compare_relays import COUNT, cases, ltp_config
+from report_relays import burst_rates, check_ltp, ltp_counters, read_attempts, report
 
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -26,6 +27,97 @@ class RelayResults(unittest.TestCase):
         with redirect_stdout(StringIO()) as table:
             report(DATA)
         self.assertIn(table.getvalue().strip(), (DOCS / "alma-relays.md").read_text())
+
+    def test_backlog(self):
+        """Change only the receive queue, keeping LTP span, socket and sender intact."""
+        sender = ltp_config(16, 36000, COUNT)
+        self.assertNotIn("maxbacklog", sender)
+        self.assertIn("a span 17 64 64 8192 1 1 'udplso 127.0.0.1:36034'", sender)
+        receiver = ltp_config(17, 36000, COUNT)
+        self.assertEqual(receiver.splitlines(), [
+            "1 64", f"m maxbacklog {COUNT}",
+            "a span 16 64 64 8192 1 1 'udplso 127.0.0.1:36033'",
+            "s 'udplsi 127.0.0.1:36034'"])
+        self.assertEqual(ltp_config(17, 36000, 10), receiver.replace(f"maxbacklog {COUNT}", "maxbacklog 10"))
+
+    def test_counters(self):
+        """Missing statistics, repeated snapshots and successful retries must not pass."""
+        with tempfile.TemporaryDirectory() as folder:
+            cell = Path(folder)
+            (cell/"16").mkdir()
+            (cell/"17").mkdir()
+            hdtn = cell/"16/console.log"
+            ion = cell/"17/ion.log"
+            hdtn.write_text(" totalBundlesSent 49\n totalBundlesAcked 49\n"
+                            " totalBundlesFailedToSend 0\n numCheckpointTimerExpiredCallbacks: 0\n")
+            snapshot = "".join(f"[x] span 16 {name} from 00:00:00 to 00:00:03: {value} 0\n"
+                               for name, value in (("ckpt_recv", 49), ("pos_rpt_xmit", 49),
+                                                   ("import_complete", 49), ("in_seg_too_fast", 0)))
+            ion.write_text(snapshot)
+            counts = ltp_counters(cell)
+            check_ltp(counts)
+            for name in counts:
+                with self.subTest(name=name), self.assertRaises(AssertionError):
+                    check_ltp({**counts, name: counts[name]+1})
+            for invalid in (snapshot*2, snapshot.replace("span 16", "span 17"), ""):
+                ion.write_text(invalid)
+                with self.assertRaises(AssertionError):
+                    ltp_counters(cell)
+
+    def test_paired_runs(self):
+        """Match receiver drops to expirations in the interleaved controls."""
+        rows = [json.loads(line) for line in (DOCS/"alma-ltp-backlog.jsonl").read_text().splitlines()]
+        self.assertEqual([row['ion_backlog'] for row in rows], [10, 16, 16, 10, 16, 10, 10, 16])
+        for row in rows:
+            self.assertEqual(row['case'], ['ltp', 'HDTN', 'ION'])
+            burst_rates(row['samples'])
+            counts = row['counters']
+            self.assertEqual(counts['numCheckpointTimerExpiredCallbacks'], counts['in_seg_too_fast'])
+            self.assertEqual(counts['totalBundlesAcked'], 49)
+            if row['ion_backlog'] == 16:
+                check_ltp(counts)
+            else:
+                self.assertGreater(counts['in_seg_too_fast'], 0)
+                with self.assertRaises(AssertionError):
+                    check_ltp(counts)
+
+    def test_rerun(self):
+        """Check the new matrix, post-flush repeats and unchanged authentication failure."""
+        data = DOCS/"alma-ltp-grid.jsonl"
+        results, attempts = read_attempts(data)
+        self.assertEqual(attempts, 85)
+        self.assertEqual([key for key, value in results.items() if value is None],
+                         [('tls', 'HDTN', 'Rust')])
+        with redirect_stdout(StringIO()) as table:
+            report(data)
+        self.assertIn(table.getvalue().strip(), (DOCS/"alma-hdtn-ion-ltp.md").read_text())
+        for path in (data, DOCS/"alma-ltp-checks.jsonl"):
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            inbound = [r for r in rows if r["case"][::2] == ["ltp", "ION"]]
+            self.assertCountEqual([r["case"][1] for r in inbound], ["C", "Rust", "HDTN", "ION"])
+            for row in inbound:
+                self.assertEqual(row['ion_backlog'], COUNT)
+                burst_rates(row['samples'])
+                if row['case'][1] == 'HDTN':
+                    check_ltp(row['counters'])
+                if path != data:
+                    self.assertEqual(row['counters']['import_complete'], 49)
+                    self.assertEqual(row['counters']['in_seg_too_fast'], 0)
+
+    def test_receiver_waits(self):
+        """Keep the delay sweep separate from the within-burst sleep count experiment."""
+        rows = [json.loads(line) for line in (DOCS/"alma-ltp-polling.jsonl").read_text().splitlines()]
+        self.assertEqual(len(rows), 40)
+        for run, delay in enumerate([1000, 100, 100, 1000, 100, 1000, 1000, 100, 1000], 1):
+            group = [r for r in rows if r['run'] == run]
+            sources = ['C', 'Rust'] if run < 9 else ['C', 'Rust', 'HDTN', 'ION']
+            self.assertCountEqual([r['case'] for r in group],
+                                  [['ltp', a, b] for a in sources for b in ('C', 'Rust')])
+            for row in group:
+                burst_rates(row['samples'])
+                self.assertEqual(row['wait_us'], delay)
+                key = 'post_warmup_sleeps' if run < 9 else 'within_burst_sleeps'
+                self.assertGreaterEqual(row[key], 0)
 
     def test_bad_rows(self):
         """Reject incomplete coverage, duplicate passes and unusable durations."""

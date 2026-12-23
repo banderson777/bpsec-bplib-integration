@@ -34,6 +34,16 @@ def cases():
     return [(cla, a, b) for cla, peers in MODES.items() for a in peers for b in peers]
 
 
+def ltp_config(node, base, backlog):
+    """Reserve one burst of pending blocks on the receiving ION engine."""
+    local, remote = (base+33, base+34) if node == 16 else (base+34, base+33)
+    # ION drops red segments before reporting them when deliverables fills.
+    # Each burst drains at the UDP collector before we start the next.
+    queue = f"m maxbacklog {backlog}\n" if node == 17 else ""
+    return (f"1 64\n{queue}a span {33-node} 64 64 8192 1 1 'udplso {HOST}:{remote}'\n"
+            f"s 'udplsi {HOST}:{local}'\n")
+
+
 @contextmanager
 def ion_node(args, folder, node, incoming, outgoing, base):
     """Isolate this ION node's spool, LTP engine, link tasks and administration."""
@@ -61,10 +71,7 @@ def ion_node(args, folder, node, incoming, outgoing, base):
     local = str(node) if incoming == 'ltp' else f'{HOST}:{port}'
     ltp = 'ltp' in (incoming, outgoing)
     if ltp:
-        local_port, remote_port = (base+33, base+34) if node == 16 else (base+34, base+33)
-        (folder/'ltprc').write_text(
-            f"1 64\na span {33-node} 64 64 8192 1 1 'udplso {HOST}:{remote_port}'\n"
-            f"s 'udplsi {HOST}:{local_port}'\n")
+        (folder/'ltprc').write_text(ltp_config(node, base, args.ion_backlog))
     cli, clo = incoming+'cli', outgoing+'clo'
     env['PAIR_EPP_PORT'] = str(base+34)
     provider = args.c_peer.parent/'ion_epp.so'
@@ -120,6 +127,10 @@ def ion_node(args, folder, node, incoming, outgoing, base):
             time.sleep(2.5 if outgoing == 'tcp' else 1.2)
             require(b'Invalid command' not in (folder/'console.log').read_bytes(), 'ION command')
             yield
+            if incoming == 'ltp' and (args.ion_root/'bin/ltpstats').is_file():
+                # ltpclock flushes shared counters to the SDR once per second.
+                time.sleep(1.2)
+                admin('ltpstats', '-a')
         finally:
             if (folder/'ion_nodes').exists():
                 try:
@@ -294,6 +305,8 @@ def run(args):
         folder = args.out/name
         folder.mkdir()
         row = dict(case=case)
+        if case[0] == 'ltp' and case[2] == 'ION':
+            row['ion_backlog'] = args.ion_backlog
         try:
             row['samples'] = trial(args, case, folder, args.port + 110*i)
         except (AssertionError, RuntimeError, OSError, subprocess.SubprocessError, ValueError) as error:
@@ -312,7 +325,10 @@ def main():
     parser.add_argument('--ion-libs', default='')
     parser.add_argument('--port', type=int, default=36000)
     parser.add_argument('--select', nargs='*')
+    parser.add_argument('--ion-backlog', type=int, default=COUNT,
+                        help='pending LTP blocks at the ION receiver (default one burst)')
     args = parser.parse_args()
+    require(2 <= args.ion_backlog <= 2**32-1, 'ION delivery backlog range')
     require(1024 <= args.port <= 55000, 'port range')
     require(not args.select or set(args.select) <= {'-'.join(c) for c in cases()}, 'unknown case')
     if not os.getenv("ION_LAB_PARENT"):

@@ -23,6 +23,11 @@ CLA adapters in dedicated peers. ION and HDTN run their native BP
 forwarders, including routing and queueing. This difference limits
 language and implementation comparisons.
 
+The [backlog investigation and full rerun](alma-hdtn-ion-ltp.md)
+explain the HDTN to ION stalls and C/Rust polling costs. This page
+preserves the original measurements. To reproduce the former ION
+receive limit with the current driver, add `--ion-backlog 10`.
+
 ## Measurements
 
 84 of 85 configurations passed across 100 attempts.
