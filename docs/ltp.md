@@ -1,6 +1,7 @@
 # Optional LTP convergence layer
 
 For [single-hop file throughput and receiver scheduling](wsl-ltp.md), see the WSL comparison.
+For [C custody-response latency](wsl-ltp-ccs.md) and the [AlmaLinux CLA grid](alma-cla-pairs.md), see the follow-up tests.
 For protected transfers and signed custody, see [C and Rust interoperability](ltp-interop.md).
 For one LTP segment per CCSDS packet, see [EPP configuration and tests](epp.md).
 

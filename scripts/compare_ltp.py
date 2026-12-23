@@ -32,10 +32,22 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def senders(focus):
+    """Keep the earlier Rust focus flag compatible with archived runs."""
+    if not focus:
+        return SOURCES
+    return ("c",) if focus == "c" else ("rust",)
+
+
+def dataset(focus):
+    """Keep each independent series in a separate file."""
+    return f"{senders(focus)[0]}-c.csv" if focus else "ltp.csv"
+
+
 def plan(focus=False):
     """Alternate senders and rotate the receiving configuration each round."""
     if focus:
-        yield from [("C", "rust")]*15
+        yield from [("C", senders(focus)[0])]*15
         return
     for index in range(3):
         for pos in range(3):
@@ -45,13 +57,12 @@ def plan(focus=False):
 
 
 def start(build, runtime, node, kind, port, hop):
-    """Launch just the two endpoints, metering only the source process."""
+    """Meter the source and timestamp the separate custody response path."""
     directory = runtime / f"node{node}"
     source = node == 1
     cmd, env = node_command(runtime, node, port)
     env = {k: v for k, v in env.items() if not k.startswith(("RUST_BPNODE_", "BPNODE_", "TEST_MIXED_"))}
-    if source:
-        env.update(LD_PRELOAD=str(build / "meter.so"), METER_PORT=str(port+2))
+    env.update(LD_PRELOAD=str(build / "meter.so"), METER_PORT=str(port + (2 if source else 12)))
     if kind == "C":
         env.update(BPNODE_DEMO_NODE=str(node), BPNODE_DEMO_PORT_BASE=str(port),
                    BPNODE_DEMO_LTP="1", BPNODE_LTP_MAX_SEGMENT_BYTES="1024")
@@ -145,6 +156,14 @@ def measurement(raw, port, begin, end, blocked, receiver, sender, syncs=None):
                 ipv4_estimate_through_drain_Mbps=8e-6*(size+28*len(rows))/total, **times)
 
 
+def reverse_checkpoints(raw, port, begin, end):
+    """Restrict receiver telemetry to reverse CCS checkpoints in the measured interval."""
+    replies = [t for t, _, kind, dest in struct.iter_unpack("=QQQQ", raw)
+               if begin <= t <= end and dest == port+12 and kind == 3]
+    require(replies, "missing reverse custody checkpoint")
+    return replies
+
+
 def trial(build, root, receiver, sender, port):
     """Run a single 512 KiB transfer with fresh encrypted, authenticated state."""
     sys.path.insert(0, str(build / "rust/examples"))
@@ -217,8 +236,11 @@ def trial(build, root, receiver, sender, port):
         require(all(p.poll() is None for p in children), "premature shutdown")
         blocked = (sink / "log").read_bytes().count(b"operation would block")
         sync_file = src / "sync.bin"
-        return measurement(trace.read_bytes(), port, begin, end, blocked, receiver, sender,
-                           sync_file.read_bytes() if sync_file.exists() else None)
+        replies = reverse_checkpoints((sink / "tx.bin").read_bytes(), port, begin, end)
+        result = measurement(trace.read_bytes(), port, begin, end, blocked, receiver, sender,
+                             sync_file.read_bytes() if sync_file.exists() else None)
+        result.update(reverse_checkpoints=len(replies), release_to_last_ccs_s=(max(replies)-begin)/1e9)
+        return result
     finally:
         for child in children:
             if child.poll() is None:
@@ -233,14 +255,29 @@ def trial(build, root, receiver, sender, port):
 
 def run(build, port, previous=None, focus=False):
     """Run one build or interleave two release trees, switching first build by round."""
-    output = "rust-c.csv" if focus else "ltp.csv"
+    output = dataset(focus)
     builds = (previous.resolve(), build) if previous else (build,)
     require(1024 <= port <= 65535 - 20*18*len(builds), "invalid port range")
     require(all(not (d / output).exists() for d in builds), "select fresh builds")
     if previous:
-        for name in ("rust.commit", "rust-host", "rust-wide"):
-            require((builds[0] / name).read_bytes() != (build / name).read_bytes(),
-                    "identical Rust controls")
+        def changed(name):
+            """Compare actual artifacts before admitting a paired run."""
+            return (builds[0] / name).read_bytes() != (build / name).read_bytes()
+
+        if changed("rust.commit"):
+            require(changed("rust-host") and changed("rust-wide"), "identical Rust controls")
+        else:
+            bridge = "src/integration/bplib_bsl_security.c"
+            require(not changed(bridge) and "wire_source = sign ? epp_node : 50;" in
+                    (build / bridge).read_text(), "inconsistent direct-route security fixtures")
+            for directory in builds:
+                library = directory / "native/integration/libbplib_bsl_security.so"
+                require(library.stat().st_mtime_ns >= (directory / bridge).stat().st_mtime_ns,
+                        "stale security adapter")
+            require(not changed("rust-host") and not changed("rust-wide"),
+                    "Rust controls differ at the same commit")
+            require(changed("src/bplib/bpa/ct/src/bplib_ct_ccs.c") and
+                    changed("native/install/cpu1/cf/bplib.so"), "identical custody controls")
     for index, _ in enumerate(plan(focus)):
         reverse = index % 2 if focus else index // 6 == 1
         for directory in (builds[::-1] if reverse else builds):
@@ -248,7 +285,7 @@ def run(build, port, previous=None, focus=False):
             paths = os.pathsep.join([str(lib), os.environ.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
             subprocess.run(["unshare", "--user", "--map-current-user", "--ipc", "--", sys.executable,
                             str(Path(__file__).resolve()), "--build", str(directory), "--index", str(index),
-                            "--port", str(port)] + (["--rust-to-c"] if focus else []),
+                            "--port", str(port)] + (["--c-to-c" if focus == "c" else "--rust-to-c"] if focus else []),
                             check=True, env=dict(os.environ, LD_LIBRARY_PATH=paths))
             port += 20
     return build / output
@@ -271,6 +308,9 @@ def report(path, focus=False):
                 size > PAYLOAD and packets >= COUNT*4 + checks + acks + replies, "bad counters")
         require(0 <= int(r["gaps_over_950ms"]) < checks and int(r["receiver_would_block"]) >= 0
                 and 0 <= float(r["median_checkpoint_gap_ms"]) <= data*1000, "bad gap evidence")
+        if "release_to_last_ccs_s" in r or "reverse_checkpoints" in r:
+            require(0 < float(r["release_to_last_ccs_s"]) <= seconds
+                    and int(r["reverse_checkpoints"]) > 0, "bad reverse evidence")
         if any(k in r for k in PHASES):
             require(all(r.get(k) is not None for k in PHASES), "missing phase column")
             if any(r[k] for k in PHASES):
@@ -302,7 +342,7 @@ def report(path, focus=False):
           "Checkpoint gap ms | Extra checkpoints |")
     print("| --- | --- |" + " ---: |"*7)
     for peer in (RECEIVERS[:1] if focus else RECEIVERS):
-        for sender in (SOURCES[1:] if focus else SOURCES):
+        for sender in senders(focus):
             group = [r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
             rate = [float(r["file_through_drain_Mbps"]) for r in group]
             udp, last, drain, gap, cp = [median(float(r[k]) for r in group) for k in
@@ -325,7 +365,7 @@ def compare(before, after, focus=False):
           "ACK to next data ms |" + extra)
     print("| --- | --- |" + " ---: |"*(7 if tail else 5))
     for peer in (RECEIVERS[:1] if focus else RECEIVERS):
-        for sender in (SOURCES[1:] if focus else SOURCES):
+        for sender in senders(focus):
             groups = [[r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
                       for rows in (before, after)]
             old, new = [[float(r["file_through_drain_Mbps"]) for r in group] for group in groups]
@@ -346,7 +386,7 @@ def compare(before, after, focus=False):
         print("| Receiver | Sender | Gaps with sync | Sync calls | Total sync ms | Sync in longest gap ms |")
         print("| --- | --- |" + " ---: |"*4)
         for peer in (RECEIVERS[:1] if focus else RECEIVERS):
-            for sender in (SOURCES[1:] if focus else SOURCES):
+            for sender in senders(focus):
                 groups = [[r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
                           for rows in (before, after)]
                 cells = []
@@ -356,6 +396,26 @@ def compare(before, after, focus=False):
                         cells.append(" → ".join(format(median(float(r[key]) for r in g), fmt) for g in groups))
                     else:
                         cells.append("—")
+                print(f"| {peer} | {'C' if sender == 'c' else 'Rust CPU'} | " + " | ".join(cells) + " |")
+
+    if all("reverse_checkpoints" in rows[0] for rows in (before, after)):
+        print()
+        print("| Receiver | Sender | CCS checkpoints | Data to CCS ms | CCS to drain ms | "
+              "Data to drain ms | Max data to drain ms |")
+        print("| --- | --- |" + " ---: |"*5)
+        for peer in (RECEIVERS[:1] if focus else RECEIVERS):
+            for sender in senders(focus):
+                stats = []
+                for rows in (before, after):
+                    group = [r for r in rows if (r["receiver"], r["sender"]) == (peer, sender)]
+                    intervals = [(float(r["release_to_last_data_s"]), float(r["release_to_last_ccs_s"]),
+                                  float(r["release_to_custody_drain_s"])) for r in group]
+                    tail_ms = [(z-x)*1000 for x, _, z in intervals]
+                    stats.append((median(int(r["reverse_checkpoints"]) for r in group),
+                                  median((y-x)*1000 for x, y, _ in intervals),
+                                  median((z-y)*1000 for _, y, z in intervals),
+                                  median(tail_ms), max(tail_ms)))
+                cells = [f"{prior:.2f} → {current:.2f}" for prior, current in zip(*stats)]
                 print(f"| {peer} | {'C' if sender == 'c' else 'Rust CPU'} | " + " | ".join(cells) + " |")
 
 
@@ -368,11 +428,13 @@ def main():
     group.add_argument("--csv", type=Path)
     parser.add_argument("--previous", type=Path, help="prior build to interleave or prior CSV to compare")
     parser.add_argument("--port", type=int, default=21400)
-    parser.add_argument("--rust-to-c", action="store_true", help="15 Rust source trials to C per build")
+    direction = parser.add_mutually_exclusive_group()
+    direction.add_argument("--c-to-c", action="store_true", help="15 C source trials to C per build")
+    direction.add_argument("--rust-to-c", action="store_true", help="15 Rust source trials to C per build")
     parser.add_argument("--index", type=int, choices=range(18), help=argparse.SUPPRESS)
     args = parser.parse_args()
-    focus = args.rust_to_c
-    output = "rust-c.csv" if focus else "ltp.csv"
+    focus = "c" if args.c_to_c else args.rust_to_c
+    output = dataset(focus)
     if args.index is not None and args.index >= len(list(plan(focus))):
         parser.error("invalid trial index")
     if args.index is not None and (args.csv or args.previous):

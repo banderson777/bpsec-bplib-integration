@@ -470,6 +470,17 @@ static void lookup(void)
 /** Check that malformed or unbounded sequence ranges fail before custody lookup. */
 static void ccs_ranges(void)
 {
+    BPLib_CT_OpenCcs_t open = {.InProgress=true, .BundlesInCcs=1, .CollectionStartTime=0,
+                               .LastLtpActivityMs=50, .MaxTime=250};
+    assert(!BPLib_CT_CcsDue(&open,74) && BPLib_CT_CcsDue(&open,75));
+    open.LastLtpActivityMs=249;
+    assert(!BPLib_CT_CcsDue(&open,249) && BPLib_CT_CcsDue(&open,250));
+    open.LastLtpActivityMs=-1;
+    assert(!BPLib_CT_CcsDue(&open,249) && BPLib_CT_CcsDue(&open,250));
+    open.CollectionStartTime=20;
+    assert(BPLib_CT_CcsDue(&open,10) && !BPLib_CT_CcsDue(&open,-1));
+    open.BundlesInCcs=0;
+    assert(!BPLib_CT_CcsDue(&open,999));
     BPLib_CT_BundleSeqCollection_t collection={.FirstSeqNum=1,.SeqRangeLen=1,.SeqRange={1},.DispositionCode=BPLib_CT_CustodyAccepted};
     assert(BPLib_CT_ProcessBundleSeqCollection(NULL,&collection)==BPLIB_NULL_PTR_ERROR);
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,NULL)==BPLIB_NULL_PTR_ERROR);

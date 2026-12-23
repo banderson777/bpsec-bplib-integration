@@ -7,7 +7,7 @@ import struct
 import tempfile
 import unittest
 
-from compare_ltp import COUNT, PAYLOAD, compare, measurement, phases, report
+from compare_ltp import COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
@@ -63,13 +63,18 @@ class SenderMeasurement(unittest.TestCase):
             after = report(DOCS / f"{name}.csv", focus)
             print()
             compare(before, after, focus)
-        doc = (DOCS / f"{name.removesuffix('-focus')}.md").read_text()
+        doc = (DOCS / f"{name.removesuffix('-focus').removesuffix('-cc')}.md").read_text()
         tables = rendered.getvalue().strip().split("\n\n")
         headings = ["Prior Rust build", "Updated Rust build", "Paired timing"]
         if "sync_gaps" in after[0]:
             headings.append("Sender sync timing")
+        prefix = "Focused trials"
+        if "reverse_checkpoints" in after[0]:
+            headings[:2] = ["Prior C build", "Updated C build"]
+            headings.append("Reverse custody timing")
+            prefix = "C to C" if focus == "c" else "Rust to C"
         if focus:
-            headings = ["Focused trials, " + title.lower() for title in headings]
+            headings = [prefix + ", " + title.lower() for title in headings]
         self.assertEqual(len(headings), len(tables))
         for heading, table in zip(headings, tables):
             self.assertIn(f"### {heading}\n\n{table}", doc)
@@ -104,6 +109,27 @@ class SenderMeasurement(unittest.TestCase):
                  dict(longest_gap_sync_ms=999999), dict(sync_calls=""))
         self.check_paired("wsl-ltp-gaps", cases, "sync timing")
         self.check_paired("wsl-ltp-gaps-focus", cases, "sync timing", True)
+
+    def test_reverse_path(self):
+        """Exclude control sends, unrelated destinations and late traffic from the reverse clock."""
+        rows = [(4, 3, 1012), (8, 3, 1002), (9, 8, 1012), (10, 3, 1012),
+                (11, 9, 1012), (12, 3, 1012), (13, 3, 1012)]
+        raw = b"".join(struct.pack("=QQQQ", stamp, 24, kind, port) for stamp, kind, port in rows)
+        self.assertEqual(reverse_checkpoints(raw, 1000, 5, 12), [10, 12])
+        with self.assertRaisesRegex(RuntimeError, "missing reverse"):
+            reverse_checkpoints(raw, 1000, 5, 9)
+
+    def test_ccs_tables(self):
+        """Check the receiver series, both sender controls and the earlier source-only traces."""
+        cases = (dict(reverse_checkpoints=0), dict(release_to_last_ccs_s="nan"),
+                 dict(release_to_last_ccs_s=121))
+        for suffix, focus in (("", False), ("-focus", True), ("-cc", "c")):
+            name = "wsl-ltp-ccs" + suffix
+            self.check_paired(name, cases, "reverse evidence", focus)
+            folder = DOCS / "ltp-ccs-initial"
+            with redirect_stdout(StringIO()):
+                compare(report(folder / f"{name}-prior.csv", focus),
+                        report(folder / f"{name}.csv", focus), focus)
 
     def test_sync_attribution(self):
         """Correlate by ACK timestamp and count only complete calls inside each gap."""

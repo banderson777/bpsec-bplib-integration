@@ -61,6 +61,9 @@ databases are outside this inventory.
 | `scripts/build_ltp_direct.sh` | Private two-node [LTP benchmark](wsl-ltp.md) build via `scripts/build_secure.sh` |
 | `scripts/ltp_meter.c` | Linux sender-side UDP length, type, port and timing measurements |
 | `scripts/compare_ltp.py` | LTP custody trial driver, validation and tables |
+| `scripts/build_cla_pairs.sh` | Build both transport adapters for the [AlmaLinux grid](alma-cla-pairs.md) in a private export |
+| `scripts/cla_pair.c` | C adapter bindings and loopback datagram control |
+| `scripts/cla_pair.rs` | Two logical endpoints with authenticated BP delivery and durable custody |
 | `scripts/test_compare_ltp.py` | Offline timing, rate and dataset regression checks |
 | `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |
 | `integration/bplib_ltp_cla.c` | Bounded all-red UDP exchange, checkpoint replay and report matching |
@@ -491,5 +494,8 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/test_hdtn_native.py` tests native HDTN transit and custody, including refusal and recovery. See the [runbook](hdtn-native.md).
 - `demo/test_ion.py` runs the [ION interoperability matrix](ion-interop.md) using C and Rust endpoints and native ION and HDTN UDP nodes.
 - `demo/test_mixed_cla.py` drives the [20-node regression](mixed20.md) and checks protected blocks and native relay counters across 19 links.
+- `demo/cla_certs.py` issues short-lived TLS identities for the loopback tests.
+- `demo/compare_cla.py` collects or validates [AlmaLinux CLA measurements](alma-cla-pairs.md).
+- `demo/test_compare_cla.py` verifies the grid and published tables offline.
 - `demo/test_hdtn_ground.py` exchanges bundles between the compiled BSL bridge and NASA's HDTN UDP ground station. See the [HDTN interoperability test](hdtn-ground.md).
 - `demo/test_hdtn_custody.py` passes protected data through HDTN between two native C custodians, preserves all six extension blocks at C ingress, and verifies delivery and custody drain after storage recovery. See the [five-node runbook](hdtn-ground.md#five-node-protected-custody-through-hdtn).

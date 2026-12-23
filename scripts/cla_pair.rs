@@ -1,0 +1,334 @@
+//! Loopback comparison. Each endpoint owns its sockets, keys and durable store.
+use bpsec_bplib_rust::{
+    bib::{add_payload_bib_with_scope, verify_payload_bib_with_scope, IntegrityScope},
+    bpsec,
+    bundle::{Bundle, Ipn},
+    custody::{self, CustodyTransfer},
+    epp,
+    host_custody::Store,
+    ltp, read_stcp_frame,
+    tcpcl::{receive_bundle, send_bundle, SessionInit},
+    tcpcl_tls::{credentials, negotiate, Transport},
+    write_stcp_frame,
+};
+use bpsec_crypto::{SoftwareCryptoProvider, Usage};
+use std::{
+    env,
+    ffi::{c_char, c_void, CString},
+    io,
+    net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
+    os::fd::IntoRawFd,
+    path::Path,
+    sync::Barrier,
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const LIMIT: usize = 17_000;
+const WAIT: Duration = Duration::from_secs(5);
+const COUNT: u64 = 16;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+extern "C" {
+    fn pair_open(
+        mode: *const c_char,
+        node: u32,
+        peer: u32,
+        port: u16,
+        tx: bool,
+        fd: i32,
+    ) -> *mut c_void;
+    fn pair_send(link: *mut c_void, data: *const u8, n: usize);
+    fn pair_receive(link: *mut c_void, buf: *mut u8, cap: usize) -> usize;
+    fn pair_close(link: *mut c_void);
+}
+struct Native(*mut c_void);
+impl Drop for Native {
+    fn drop(&mut self) {
+        // SAFETY: unique non-cloneable handle, destroyed after all synchronous calls.
+        unsafe { pair_close(self.0) }
+    }
+}
+
+enum Link {
+    C(Native),
+    Stcp(TcpStream),
+    Tcp(Box<dyn Transport>, SessionInit),
+    Packet(epp::Channel),
+    Udp(UdpSocket),
+    Receiver(Box<ltp::Receiver>),
+    Sender(SocketAddrV4, u64, bool),
+}
+
+/// Connect both ends before the clock starts. Passive endpoints bind first.
+fn open(lang: &str, mode: &str, port: u16, tx: bool, source: bool, sync: &Barrier) -> Result<Link> {
+    let (node, peer) = if source { (10u32, 50u32) } else { (50, 10) };
+    let addr = |p| SocketAddrV4::new(Ipv4Addr::LOCALHOST, p);
+    let stream = if matches!(mode, "stcp" | "v4" | "tls") {
+        let socket = if tx {
+            sync.wait();
+            TcpStream::connect_timeout(&addr(port).into(), WAIT)?
+        } else {
+            let server = TcpListener::bind(addr(port))?;
+            sync.wait();
+            server.accept()?.0
+        };
+        socket.set_read_timeout(Some(WAIT))?;
+        socket.set_write_timeout(Some(WAIT))?;
+        socket.set_nodelay(true)?;
+        Some(socket)
+    } else {
+        None
+    };
+    if lang == "C" {
+        let name = CString::new(mode)?;
+        let fd = stream.map_or(-1, IntoRawFd::into_raw_fd);
+        // SAFETY: C consumes the descriptor, never retains the string, and either
+        // returns an owned handle or terminates this disposable trial.
+        return Ok(Link::C(Native(unsafe {
+            pair_open(name.as_ptr(), node, peer, port, tx, fd)
+        })));
+    }
+    assert_eq!(lang, "Rust");
+    let (local, remote) = if tx {
+        (port - 1, port)
+    } else {
+        (port, port - 1)
+    };
+    Ok(match mode {
+        "udp" => {
+            let sock = UdpSocket::bind(addr(local))?;
+            sock.connect(addr(remote))?;
+            sock.set_read_timeout(Some(WAIT))?;
+            Link::Udp(sock)
+        }
+        "stcp" => Link::Stcp(stream.unwrap()),
+        "v4" | "tls" => {
+            let tls = if mode == "tls" {
+                let dir = Path::new("..").join(node.to_string());
+                Some(credentials(
+                    &dir.join("ca.pem"),
+                    &dir.join("peer.pem"),
+                    &dir.join("peer.key"),
+                )?)
+            } else {
+                None
+            };
+            let init = SessionInit {
+                node_id: format!("ipn:{node}.0"),
+                keepalive_seconds: 0,
+                segment_mru: 512,
+                transfer_mru: LIMIT as u64,
+            };
+            let (socket, other) = negotiate(stream.unwrap(), tx, &init, tls.as_ref())?;
+            assert_eq!(other.node_id, format!("ipn:{peer}.0"));
+            Link::Tcp(socket, if tx { other } else { init })
+        }
+        "epp" => Link::Packet(epp::Channel::open(addr(local), addr(remote))?),
+        "ltp" | "ltpepp" if tx => Link::Sender(addr(port), node.into(), mode == "ltpepp"),
+        "ltp" | "ltpepp" => {
+            let bind = if mode == "ltpepp" {
+                ltp::Receiver::bind_epp
+            } else {
+                ltp::Receiver::bind
+            };
+            Link::Receiver(Box::new(bind(
+                addr(port),
+                Ipv4Addr::LOCALHOST,
+                peer.into(),
+            )?))
+        }
+        _ => return Err("unknown CLA".into()),
+    })
+}
+
+impl Link {
+    /// Submit exactly one protected bundle.
+    fn send(&mut self, i: u64, wire: &[u8]) -> io::Result<()> {
+        assert!((1..=LIMIT).contains(&wire.len()));
+        match self {
+            Self::C(l) => {
+                // SAFETY: C reads only this slice during the call.
+                unsafe { pair_send(l.0, wire.as_ptr(), wire.len()) }
+                Ok(())
+            }
+            Self::Udp(s) => {
+                assert_eq!(s.send(wire)?, wire.len());
+                Ok(())
+            }
+            Self::Stcp(s) => write_stcp_frame(s, wire, LIMIT),
+            Self::Tcp(s, p) => send_bundle(s, p, i, 512, wire),
+            Self::Packet(c) => c.send(wire),
+            Self::Sender(p, e, w) => {
+                let send = if *w { ltp::send_epp } else { ltp::send };
+                send(*p, *e, wire, Duration::from_secs(1))
+            }
+            _ => unreachable!(),
+        }
+    }
+    /// Apply the same idle backoff for both packet implementations.
+    fn receive(&mut self) -> io::Result<Vec<u8>> {
+        let end = Instant::now() + WAIT;
+        let mut buf = [0; epp::MAX_BUNDLE + 9];
+        let mut wire = Vec::new();
+        while Instant::now() < end {
+            let admit = |data: &[u8]| {
+                wire.extend_from_slice(data);
+                Ok(())
+            };
+            let ready = match self {
+                Self::C(l) => {
+                    // SAFETY: caller exclusively owns the handle and at least LIMIT bytes.
+                    let n = unsafe { pair_receive(l.0, buf.as_mut_ptr(), LIMIT) };
+                    if n > 0 {
+                        return Ok(buf[..n].to_vec());
+                    }
+                    false
+                }
+                Self::Udp(s) => {
+                    let n = s.recv(&mut buf)?;
+                    assert!(n <= LIMIT);
+                    return Ok(buf[..n].to_vec());
+                }
+                Self::Stcp(s) => return read_stcp_frame(s, LIMIT),
+                Self::Tcp(s, p) => return receive_bundle(s, p, LIMIT).map(|(_, wire)| wire),
+                Self::Packet(c) => c.poll(&mut buf, admit)?,
+                Self::Receiver(r) => r.poll_burst(admit)?,
+                _ => unreachable!(),
+            };
+            if ready {
+                return Ok(wire);
+            }
+            thread::sleep(Duration::from_micros(50));
+        }
+        Err(io::ErrorKind::TimedOut.into())
+    }
+}
+
+/// Milliseconds since the DTN epoch.
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        - 946684800000
+}
+
+/// A separate store and link set per node. Payload generation is deterministic.
+fn endpoint(
+    args: &[String],
+    source: bool,
+    sync: &Barrier,
+    epoch: u64,
+) -> Result<(Instant, Instant)> {
+    let lang = &args[if source { 1 } else { 2 }];
+    let port: u16 = args[5].parse()?;
+    assert!((1025..=65000).contains(&port));
+    let mut data = open(lang, &args[3], port, source, source, sync)?;
+    let mut ack = if args[4] == "off" {
+        None
+    } else {
+        Some(open(lang, &args[4], port + 2, !source, source, sync)?)
+    };
+    let encrypt = SoftwareCryptoProvider::load("bcb", Usage::Confidentiality)?;
+    let mac = SoftwareCryptoProvider::load("bib", Usage::Integrity)?;
+    let path = Path::new(if source { "source.db" } else { "sink.db" });
+    let store = Store::open(path)?;
+    let payloads: Vec<Vec<u8>> = (1..=COUNT)
+        .map(|i| (0..4096).map(|x| (x + i) as u8).collect())
+        .collect();
+    sync.wait();
+    let begin = Instant::now();
+    for i in 1..=COUNT {
+        let bundle = Bundle {
+            source: Ipn(10, 1),
+            destination: Ipn(50, 1),
+            report_to: None,
+            creation_time_ms: epoch,
+            sequence: i,
+            lifetime_ms: 300000,
+            payload: &payloads[i as usize - 1],
+        };
+        let ct = CustodyTransfer {
+            admin: Ipn(10, 0),
+            sequence_id: 1,
+            sequence_number: i,
+        };
+        let mut frame = (i as u128).to_be_bytes().to_vec();
+        if source {
+            let plain = if ack.is_some() {
+                bundle.encode_with_custody_crc32c(ct)
+            } else {
+                bundle.encode_with_crc32c()
+            };
+            let wire = bpsec::protect(&encrypt, &plain)?;
+            if ack.is_some() {
+                frame.extend_from_slice(&plain);
+                store.accept(&frame)?;
+                let t = now();
+                assert!(store.arm_transmission(
+                    &frame,
+                    Some("ipn:50.0"),
+                    t,
+                    t + 1000,
+                    Duration::from_millis(100),
+                    Some(&wire)
+                )?);
+            }
+            data.send(i, &wire)?;
+            if let Some(link) = &mut ack {
+                let response = link.receive()?;
+                let ccs = verify_payload_bib_with_scope(
+                    &response,
+                    &mac,
+                    Ipn(50, 0),
+                    IntegrityScope::FULL,
+                )?;
+                let signals = custody::decode_ccs_bundle(&ccs, Ipn(50, 0), Ipn(10, 0))?;
+                assert!(custody::confirms_acceptance_at(
+                    &signals,
+                    ct,
+                    Some(bundle.destination)
+                ));
+                store.release_matching_offers("ipn:50.0", |f| f == frame)?;
+                assert!(!store.is_pending(&frame)?);
+            }
+        } else {
+            let wire = data.receive()?;
+            let plain = bpsec::unprotect(&encrypt, &wire)?;
+            let (got, offer) = Bundle::decode_local_with_custody(&plain)?;
+            assert_eq!(got, bundle);
+            assert_eq!(offer, ack.is_some().then_some(ct));
+            frame.extend_from_slice(&plain);
+            store.accept(&frame)?;
+            if let (Some(link), Some(request)) = (&mut ack, offer) {
+                let ccs = custody::encode_acceptance(Ipn(50, 0), request, now(), i)?;
+                let signed =
+                    add_payload_bib_with_scope(&ccs, &mac, Ipn(50, 0), IntegrityScope::FULL)?;
+                link.send(i, &signed)?;
+            }
+        }
+    }
+    let end = Instant::now();
+    drop(store);
+    let saved = Store::open(path)?;
+    assert_eq!(
+        saved.pending_sequences(0, 100)?.len(),
+        if source { 0 } else { COUNT as usize }
+    );
+    Ok((begin, end))
+}
+
+/// Compare clocks in the same process. Use the later completion on either side.
+fn main() {
+    let args: Vec<_> = env::args().collect();
+    assert_eq!(args.len(), 6);
+    let epoch = now();
+    let sync = Barrier::new(2);
+    thread::scope(|s| {
+        let other = s.spawn(|| endpoint(&args, false, &sync, epoch).unwrap());
+        let (start, sent) = endpoint(&args, true, &sync, epoch).unwrap();
+        let (_, received) = other.join().unwrap();
+        println!("{}", sent.max(received).duration_since(start).as_nanos());
+    });
+}
