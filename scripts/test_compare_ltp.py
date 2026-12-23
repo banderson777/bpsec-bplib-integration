@@ -64,7 +64,8 @@ class SenderMeasurement(unittest.TestCase):
             after = report(DOCS / f"{name}.csv", focus)
             print()
             compare(before, after, focus)
-        doc = (DOCS / f"{name.removesuffix('-focus').removesuffix('-cc').removesuffix('-check')}.md").read_text()
+        base = name.removesuffix("-confirm").removesuffix("-focus").removesuffix("-cc").removesuffix("-check")
+        doc = (DOCS / f"{base}.md").read_text()
         tables = rendered.getvalue().strip().split("\n\n")
         headings = ["Prior Rust build", "Updated Rust build", "Paired timing"]
         if "sync_gaps" in after[0]:
@@ -74,6 +75,8 @@ class SenderMeasurement(unittest.TestCase):
             headings[:2] = ["Prior C build", "Updated C build"]
             headings.append("Reverse custody timing")
             prefix = "C to C" if focus == "c" else "Rust to C"
+        if name.endswith("-confirm"):
+            prefix += " confirmation"
         if focus:
             headings = [prefix + ", " + title.lower() for title in headings]
         self.assertEqual(len(headings), len(tables))
@@ -137,6 +140,16 @@ class SenderMeasurement(unittest.TestCase):
         cases = (dict(reverse_checkpoints=0), dict(release_to_last_ccs_s="nan"))
         for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"), ("-check", False)):
             self.check_paired("wsl-ltp-wakeup" + suffix, cases, "reverse evidence", focus)
+
+    def test_admission_tables(self):
+        """Check both matrices, focused series and the separate burst traces."""
+        cases = (dict(reverse_checkpoints=0), dict(release_to_last_ccs_s="nan"))
+        for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"), ("-check", False)):
+            self.check_paired("wsl-ltp-admission" + suffix, cases, "reverse evidence", focus)
+        self.check_paired("wsl-ltp-admission-confirm", cases, "reverse evidence", "c")
+        with redirect_stdout(StringIO()) as rendered:
+            ltp_stages.report(DOCS / "wsl-ltp-admission-stages.csv")
+        self.assertIn(rendered.getvalue().strip(), (DOCS / "wsl-ltp-admission.md").read_text())
 
     def test_stage_tables(self):
         """Reproduce the measured stage medians and reject inconsistent trace data."""

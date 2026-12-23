@@ -10,6 +10,52 @@
 #include <errno.h>
 #include <stdio.h>
 
+static int64_t now_ms;
+static bool fail_submit;
+static unsigned submissions;
+int64_t BPLib_TIME_GetMonotonicTime(void) { return now_ms; }
+
+/** A failed queue operation must leave the collection available for retry. */
+void BPLib_CT_BuildAndSendOpenCcs_Impl(BPLib_Instance_t *inst, BPLib_CT_OpenCcs_t *open)
+{
+    assert(pthread_mutex_trylock(&inst->Ct.Lock) == EBUSY);
+    ++submissions;
+    if (!fail_submit) memset(open, 0, sizeof(*open));
+}
+
+/** Exercise the end-of-burst check, contact isolation and periodic fallback. */
+static void idle_ltp(BPLib_Instance_t *inst)
+{
+    BPLib_CT_OpenCcs_t *open = &inst->Ct.OpenCcss[0];
+    *open = (BPLib_CT_OpenCcs_t){.InProgress=true, .ContactId=0, .BundlesInCcs=1,
+                                .CollectionStartTime=10, .LastLtpActivityMs=50, .MaxTime=250};
+    assert(!BPLib_CT_FlushIdleLtp(NULL, 0));
+    assert(!BPLib_CT_FlushIdleLtp(inst, BPLIB_MAX_NUM_CONTACTS));
+    now_ms = 49;
+    assert(!BPLib_CT_FlushIdleLtp(inst, 0));
+    now_ms = 57;
+    assert(!BPLib_CT_FlushIdleLtp(inst, 0));
+    now_ms = 58;
+    assert(!BPLib_CT_FlushIdleLtp(inst, 1));
+    open->LastLtpActivityMs = -1;
+    assert(!BPLib_CT_FlushIdleLtp(inst, 0));
+    open->LastLtpActivityMs = 50;
+    open->BundlesInCcs = 0;
+    assert(!BPLib_CT_FlushIdleLtp(inst, 0) && !submissions);
+    open->BundlesInCcs = 1;
+    fail_submit = true;
+    assert(!BPLib_CT_FlushIdleLtp(inst, 0) && submissions == 1 && open->InProgress);
+    fail_submit = false;
+    now_ms = 75;
+    BPLib_CT_CheckCcsTimeout(inst);
+    assert(submissions == 2 && !open->InProgress);
+    open->InProgress = true;
+    open->BundlesInCcs = 1;
+    open->LastLtpActivityMs = 67;
+    assert(BPLib_CT_FlushIdleLtp(inst, 0) && submissions == 3);
+    assert(!BPLib_CT_FlushIdleLtp(inst, 0) && submissions == 3);
+}
+
 static uint64_t allocated = 1000;
 static BPLib_Status_t allocator_status;
 /** Supply the next synthetic custody sequence ID and a configurable allocator status. */
@@ -113,6 +159,7 @@ int main(void)
     assert(pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_ERRORCHECK) == 0);
     assert(pthread_mutex_init(&instance.Ct.Lock, &attributes) == 0);
     pthread_mutexattr_destroy(&attributes);
+    idle_ltp(&instance);
     instance.Ct.AllocateSequenceId = allocate;
     assert(BPLib_CT_AssignSeqCounter(&instance, 0) == BPLIB_SUCCESS);
     assert(instance.Ct.SeqCounters[0].Id == 1001);

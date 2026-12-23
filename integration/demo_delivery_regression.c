@@ -31,6 +31,7 @@ static void fail_directory(const char *path)
  * Other fopen calls still use the real filesystem. This distinguishes an EOF
  * read error from a clean EOF, including the exact-capacity boundary. */
 static struct { size_t length, position; bool read_error, close_error; unsigned closes; } probe;
+static unsigned first_reads;
 FILE *__real_fopen(const char *path, const char *mode);
 /** Emit synthetic bytes, then report clean EOF or an injected read error. */
 static ssize_t probe_read(void *cookie, char *buffer, size_t capacity)
@@ -56,6 +57,7 @@ static int probe_close(void *cookie)
 /** Serve the synthetic read probe by name; open all real paths normally. */
 FILE *__wrap_fopen(const char *path, const char *mode)
 {
+    if (!strcmp(path, "receipts/000000-00000.adu") && !strcmp(mode, "rb")) ++first_reads;
     if (strcmp(path, "test-read-probe") == 0)
     {
         assert(strcmp(mode, "rb") == 0);
@@ -276,6 +278,38 @@ int main(void)
     assert(deliver(end, sizeof(end)) != 0);
     assert(unlink("receipts/000000-00001.adu") == 0);
     assert(unlink("output/ground-000000.ts") == 0 && unlink("output/complete") == 0);
+    /* Cross multiple block boundaries, including a final partial block.
+     * Each EOF must read the first receipt exactly once and reject a
+     * mismatched, short or extended publication before marking completion. */
+    uint8_t large[40 + 4098];
+    record(large, 0);
+    put32(large + 28, 1);
+    put32(large + 36, 4097);
+    memset(large + 40, 0x5b, 4098);
+    assert(deliver(large, 40 + 4097) == 0);
+    const char *destination = "output/ground-000000.ts";
+    large[40 + 1024] ^= 1;
+    assert(write_file(destination, large + 40, 4097, "output") == 0);
+    assert(deliver(end, sizeof(end)) != 0);
+    large[40 + 1024] ^= 1;
+    assert(write_file(destination, large + 40, 4096, "output") == 0);
+    assert(deliver(end, sizeof(end)) != 0);
+    assert(write_file(destination, large + 40, 4098, "output") == 0);
+    assert(deliver(end, sizeof(end)) != 0 && access("output/complete", F_OK) != 0);
+    assert(write_file(destination, large + 40, 4097, "output") == 0);
+    first_reads = 0;
+    assert(deliver(end, sizeof(end)) == 0 && first_reads == 1);
+    const char *archive = "output/videos/video-000001.ts";
+    assert(archive_video(1, 0, 1) == 0);
+    struct stat movie = stamp(archive);
+    assert(archive_video(1, 0, 1) == 0);
+    unchanged(archive, movie);
+    large[40 + 4096] ^= 1;
+    assert(write_file(archive, large + 40, 4097, "output/videos") == 0);
+    assert(archive_video(1, 0, 1) != 0);
+    assert(unlink(archive) == 0 && rmdir("output/videos") == 0);
+    assert(unlink("receipts/000000-00000.adu") == 0);
+    assert(unlink(destination) == 0 && unlink("output/complete") == 0);
     /* A valid zero-byte segment still has a receipt and a completed output. */
     record(first, 0); put32(first + 28, 1); put32(first + 36, 0);
     assert(deliver(first, 40) == 0 && deliver(end, sizeof(end)) == 0);
