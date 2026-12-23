@@ -10,7 +10,7 @@ import unittest
 import ltp_stages
 import ltp_drain
 import ltp_syncs
-from compare_ltp import COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
+from compare_ltp import overlap_enabled, COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
@@ -253,6 +253,48 @@ class SenderMeasurement(unittest.TestCase):
                 bad.write_text("\n".join([rows[0], ",".join(cells), *rows[2:]]))
                 with self.assertRaisesRegex(RuntimeError, "bad mixed sync"):
                     ltp_syncs.report(bad, True)
+
+    def test_alma_xfs(self):
+        """Check the shared-host trials and three-build profile against the tables."""
+        cases = (dict(receiver_cpu_pct=0),)
+        for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"),
+                              ("-check", False), ("-confirm", "c"), ("-focus-confirm", True)):
+            self.check_paired("alma-ltp-mixed" + suffix, cases, "bad CPU evidence", focus)
+        doc = (DOCS / "alma-ltp-mixed.md").read_text()
+        with redirect_stdout(StringIO()) as rendered:
+            ltp_drain.pooled(DOCS, "mixed", "alma")
+        self.assertIn(rendered.getvalue().strip(), doc)
+        path = DOCS / "alma-ltp-mixed-sync.csv"
+        with redirect_stdout(StringIO()) as rendered:
+            ltp_syncs.report(path, True, True)
+        self.assertIn(rendered.getvalue().strip(), doc)
+        with self.assertRaisesRegex(RuntimeError, "bad mixed sync"):
+            ltp_syncs.read_groups(path, True)
+        for run in ("pilot", "worker"):
+            with redirect_stdout(StringIO()) as rendered:
+                old = report(DOCS / f"alma-ltp-mixed-{run}-prior.csv", True)
+                print()
+                new = report(DOCS / f"alma-ltp-mixed-{run}.csv", True)
+                print()
+                compare(old, new, True)
+            self.assertIn(rendered.getvalue().strip(), doc)
+
+    def test_overlap_flags(self):
+        """Reject stale CMake cache settings inconsistent with BPNode compilation."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "native/cfs/native/default"
+            target = path / "apps/bpnode/CMakeFiles/bpnode.dir"
+            target.mkdir(parents=True)
+            option = "BPNODE_LTP_OVERLAP_SYNC"
+            (path / "CMakeCache.txt").write_text(f"{option}:BOOL=OFF\n")
+            (target / "flags.make").write_text("")
+            self.assertFalse(overlap_enabled(root))
+            (path / "CMakeCache.txt").write_text(f"{option}:BOOL=ON\n")
+            with self.assertRaisesRegex(RuntimeError, "inconsistent receiver"):
+                overlap_enabled(root)
+            (target / "flags.make").write_text(f"C_DEFINES = -D{option}\n")
+            self.assertTrue(overlap_enabled(root))
 
     def test_tail_rank(self):
         """Protect the 36/30 split, nearest rank, paired CPU sums and response checks."""

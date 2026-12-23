@@ -9,6 +9,7 @@ For [C source custody drain](wsl-ltp-drain.md), see the reply and storage wakeup
 For [C socket readiness, CPU use and delayed custody replies](wsl-ltp-cpu.md), see the paired timing and stress tests.
 For [C custody drain p95 and live CPU use](wsl-ltp-tail.md), see the maintenance and reply scheduling tests.
 For [Rust-to-C throughput and C receiver file synchronization](wsl-ltp-mixed.md), see the paired transfers and three-build traces.
+For the [AlmaLinux XFS investigation](alma-ltp-mixed.md) and [four-implementation relay matrix](alma-relays.md), see the persistent storage and convergence-layer measurements.
 For protected transfers and signed custody, see [C and Rust interoperability](ltp-interop.md).
 For one LTP segment per CCSDS packet, see [EPP configuration and tests](epp.md).
 

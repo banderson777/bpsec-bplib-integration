@@ -293,6 +293,18 @@ def trial(build, root, receiver, sender, port, workers=False):
                 child.wait()
 
 
+def overlap_enabled(directory):
+    """Check the native CMake option and the flag actually passed to BPNode."""
+    arch = directory / "native/cfs/native/default"
+    key = "BPNODE_LTP_OVERLAP_SYNC"
+    values = [line.split("=", 1)[1] for line in (arch / "CMakeCache.txt").read_text().splitlines()
+              if line.startswith(key + ":BOOL=")]
+    flags = (arch / "apps/bpnode/CMakeFiles/bpnode.dir/flags.make").read_text().split()
+    require(values in ([], ["ON"], ["OFF"]) and (values == ["ON"]) == ("-D" + key in flags),
+            "inconsistent receiver sync option")
+    return values == ["ON"]
+
+
 def run(build, port, previous=None, focus=False):
     """Run one build or interleave two release trees, switching first build by round."""
     output = dataset(focus)
@@ -323,6 +335,8 @@ def run(build, port, previous=None, focus=False):
             library_changed = any(changed("src/bplib/" + name) for name in modules)
             node_changed = any(changed("src/bpnode/fsw/src/" + name) for name in
                                ("bpnode_demo.c", "bpnode_app.c", "bpnode_ltp.c", "bpnode_cla_in.c"))
+            if not library_changed and not node_changed:
+                node_changed = overlap_enabled(builds[0]) != overlap_enabled(builds[1])
             require(library_changed or node_changed, "identical custody controls")
             if library_changed:
                 require(changed("native/install/cpu1/cf/bplib.so"), "identical BPLib binaries")

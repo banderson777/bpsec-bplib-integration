@@ -323,9 +323,18 @@ int main(void)
     assert(unlink(single) == 0 && unlink("output/ground-000000.ts.tmp") == 0);
     /* Force failures on both sides of the overlap, independent of ordering. */
     assert(setenv("BPNODE_DEMO_LTP", "1", 1) == 0);
+    /* Receipt staging must finish before scheduling output sync. A
+     * blocked temporary path cannot publish either final file. */
+    const char *pending = "receipts/000000-00000.adu.tmp";
+    assert(mkdir(pending, 0700) == 0);
+    assert(deliver(large, 40 + 4097) != 0 && starts == 0);
+    assert(access(single, F_OK) != 0 && access(destination, F_OK) != 0);
+    assert(rmdir(pending) == 0);
+    assert(symlink("../untouched", pending) == 0);
     reject_start = true;
     fail_file_at = 2;
     assert(deliver(large, 40 + 4097) != 0 && !fail_file_at && starts == 1);
+    assert(access("untouched", F_OK) != 0);
     assert(access(destination, F_OK) != 0 && unlink(single) == 0);
     assert(deliver(large, 40 + 4097) == 0 && starts == 2 && output_syncs == 0);
     assert(unlink(single) == 0 && unlink(destination) == 0);

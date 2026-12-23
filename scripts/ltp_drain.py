@@ -122,7 +122,7 @@ def worker_report(path):
         print("| " + version + " | " + " | ".join(f"{median(col):.3f}" for col in zip(*group)) + " |")
 
 
-def pooled(directory, series_name="drain"):
+def pooled(directory, series_name="drain", platform="wsl"):
     """Recompute pooled medians and direction of paired changes from the timed series."""
     print("| Sender | Receiver | Pairs | CCS to drain ms | Faster drains | Data to drain ms | File Mbit/s | Faster files | Aggregate Mbit/s |")
     print("| --- | --- |" + " ---: |"*7)
@@ -140,7 +140,7 @@ def pooled(directory, series_name="drain"):
             for suffix in ("-prior", ""):
                 group = []
                 for part in series:
-                    with (directory / f"wsl-ltp-{series_name}{part}{suffix}.csv").open(newline="") as stream:
+                    with (directory / f"{platform}-ltp-{series_name}{part}{suffix}.csv").open(newline="") as stream:
                         subset = [r for r in csv.DictReader(stream) if r["receiver"] == receiver and r["sender"] == sender]
                     require(len(subset) == (3 if part in ("", "-check") else 15), "bad drain count")
                     group.extend(subset)

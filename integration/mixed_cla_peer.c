@@ -5,6 +5,8 @@
 #include "bplib_ltp_cla.h"
 #include "bplib_epp_cla.h"
 #include "bplib_bsl_security.h"
+#include <arpa/inet.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +21,8 @@ typedef struct {
     BPLib_TCPCLA_t tcp;
     BP_EppLink *packet;
     BP_LtpRx *rx;
-    bool stream, v4, wrapped, active;
+    bool stream, v4, wrapped, active, udp;
+    int fd;
     uint16_t port;
     unsigned node;
 } Link;
@@ -34,11 +37,18 @@ static void setup(Link *l, const char *mode, unsigned node, unsigned base, bool 
     l->v4 = !strcmp(mode, "v4");
     l->stream = l->v4 || !strcmp(mode, "stcp");
     l->wrapped = !strcmp(mode, "ltpepp");
-    if (l->stream) {
+    l->udp = !strcmp(mode, "udp");
+    if (l->udp) {
+        struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(l->port),
+                                      .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+        l->fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+        CHECK(l->fd >= 0);
+        CHECK((active ? connect : bind)(l->fd, (struct sockaddr *)&address, sizeof(address)) == 0);
+    } else if (l->stream) {
         char id[32];
         snprintf(id, sizeof(id), "ipn:%u.0", node);
         CHECK(BPLib_TCPCLA_InitConfig(&l->tcp, LIMIT, 0,
-              l->v4 ? BPLib_TCPCLA_TCPCLV4 : BPLib_TCPCLA_STCP, id, 512, LIMIT, 0) == BPLIB_SUCCESS);
+              l->v4 ? BPLib_TCPCLA_TCPCLV4 : BPLib_TCPCLA_STCP, id, getenv("LAB_HDTN_V4") ? 8192 : 512, LIMIT, 0) == BPLIB_SUCCESS);
         if (!active) CHECK(BPLib_TCPCLA_Listen(&l->tcp, HOST, l->port, 1) == BPLIB_SUCCESS);
     } else if (!strcmp(mode, "epp")) {
         l->packet = BP_EppOpen(HOST, l->port - active, HOST, l->port - !active);
@@ -63,9 +73,16 @@ static void connect_link(Link *l)
 /** Receive one complete BPv7 frame using the selected production CLA. */
 static size_t receive_link(Link *l, uint8_t *buf)
 {
+    if (l->udp) {
+        struct pollfd event = {.fd = l->fd, .events = POLLIN};
+        CHECK(poll(&event, 1, WAIT_MS) == 1);
+        ssize_t n = recv(l->fd, buf, LIMIT, MSG_TRUNC);
+        CHECK(n > 0 && (size_t)n <= LIMIT);
+        return (size_t)n;
+    }
     if (l->stream) {
         size_t size = 0;
-        BPLib_Status_t status = (l->node == 17 ? BPLib_TCPCLA_ReceiveIonStcp : BPLib_TCPCLA_Receive)(
+        BPLib_Status_t status = (!l->v4 && l->node == 17 ? BPLib_TCPCLA_ReceiveIonStcp : BPLib_TCPCLA_Receive)(
             &l->tcp, buf, LIMIT, &size, WAIT_MS);
         CHECK(status == BPLIB_SUCCESS);
         return size;
@@ -86,7 +103,8 @@ static size_t receive_link(Link *l, uint8_t *buf)
 /** Wait for the transport result before advancing the test count. */
 static void send_link(Link *l, uint8_t *buf, size_t n)
 {
-    if (l->stream) CHECK(BPLib_TCPCLA_Send(&l->tcp, buf, n, WAIT_MS) == BPLIB_SUCCESS);
+    if (l->udp) CHECK(send(l->fd, buf, n, 0) == (ssize_t)n);
+    else if (l->stream) CHECK(BPLib_TCPCLA_Send(&l->tcp, buf, n, WAIT_MS) == BPLIB_SUCCESS);
     else if (l->packet) CHECK(!BP_EppSend(l->packet, buf, n));
     else CHECK(!(l->wrapped ? BP_LtpSendEpp : BP_LtpSend)(HOST, l->port, l->node, buf, n, 1000));
 }
@@ -113,6 +131,7 @@ static void save(const char *prefix, unsigned index, void *buf, size_t n)
 /** Close only the handles owned by this hop. */
 static void finish(Link *l)
 {
+    if (l->udp) close(l->fd);
     if (l->stream) BPLib_TCPCLA_Destroy(&l->tcp);
     if (l->rx) BP_LtpClose(l->rx);
     if (l->packet) BP_EppClose(l->packet);
@@ -126,6 +145,8 @@ int main(int argc, char **argv)
     unsigned count = strtoul(argv[5], NULL, 10);
     bool source = !strcmp(argv[2], "file"), sink = !strcmp(argv[3], "file");
     CHECK(node >= 10 && node <= 50 && base >= 1024 && base <= 65000 && count && count <= 100);
+    bool relay = !strcmp(argv[6], "relay");
+    CHECK(!relay || (!source && !sink));
     CHECK(source == (node == 10) && sink == (node == 50));
     uint8_t buf[LIMIT], transformed[LIMIT], key[64];
     Link in = {0}, out = {0};
@@ -145,7 +166,7 @@ int main(int argc, char **argv)
         char name[48];
         snprintf(name, sizeof(name), "input-%u", i);
         size_t n = source ? load(name, buf, LIMIT) : receive_link(&in, buf);
-        if (!source) save("wire", i, buf, n);
+        if (!source && !relay) save("wire", i, buf, n);
         if (source || sink) {
             size_t m = 0;
             CHECK(!BPLib_BSL_SecurityTransform(source, buf, n, transformed, LIMIT, &m));

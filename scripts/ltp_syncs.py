@@ -108,7 +108,8 @@ def collect(args):
         row = trial(build, root, "C", "rust" if args.mixed else "c", args.port + args.index*20)
         runtime = root / "runtime"
         values = measure((runtime / "node1/tx.bin").read_bytes(),
-                         trace.read_bytes(), version, args.mixed)
+                         trace.read_bytes(), "updated" if args.two_workers and version == "prior" else version,
+                         args.mixed)
         last = row["release_to_last_data_s"]
         with args.csv.open("a", newline="") as stream:
             csv.writer(stream, lineterminator="\n").writerow([
@@ -116,7 +117,7 @@ def collect(args):
                 (row["release_to_last_ccs_s"]-last)*1000, row["release_to_custody_drain_s"]*1000])
 
 
-def read_groups(path, mixed):
+def read_groups(path, mixed, two_workers=False):
     """Validate the balanced schedule and group transfer totals by receiver build."""
     fields = MIXED_FIELDS if mixed else FIELDS
     groups = {v: [] for v in VERSIONS}
@@ -131,7 +132,7 @@ def read_groups(path, mixed):
             if mixed:
                 files, directories, overlap, wall = calls
                 require(all(0 <= x < 121000 for x in times) and files > 0 and directories > 0
-                        and (version == "updated" or overlap == 0) and overlap <= wall
+                        and (version == "updated" or (two_workers and version == "prior") or overlap == 0) and overlap <= wall
                         and abs(files+directories-overlap-wall) < 1e-6
                         and 0 < wall <= elapsed <= last and last+response <= drain+1e-6,
                         "bad mixed sync timing")
@@ -144,9 +145,9 @@ def read_groups(path, mixed):
     return groups
 
 
-def report(path, mixed=False):
+def report(path, mixed=False, two_workers=False):
     """Tabulate medians of per-file totals."""
-    groups = read_groups(path, mixed)
+    groups = read_groups(path, mixed, two_workers)
     if mixed:
         print("| C build | Files | Directories | Overlap | Sync wall | Checkpoint to ACK | Last data | Response | Mbit/s |")
         print("| --- |" + " ---: |"*8)
@@ -212,17 +213,20 @@ def main():
     for version in VERSIONS:
         parser.add_argument("--" + version, type=Path)
     parser.add_argument("--port", type=int, default=29000)
+    parser.add_argument("--two-workers", action="store_true", help="allow overlap in both prior and updated builds")
     parser.add_argument("--mixed", action="store_true", help="profile a Rust sender and concurrent C syncs")
     parser.add_argument("--disk", action="store_true", help="write receiver telemetry beside the measured files")
     parser.add_argument("--index", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.two_workers and not args.mixed:
+        parser.error("--two-workers requires --mixed")
     builds = [getattr(args, v) for v in VERSIONS]
     if any(builds):
         require(all(builds) and len({d.resolve() for d in builds}) == 3, "need three distinct builds")
         require(1024 <= args.port <= 65535-20*len(plan()), "invalid port range")
         collect(args)
     if args.index is None:
-        report(args.csv, args.mixed)
+        report(args.csv, args.mixed, args.two_workers)
 
 
 if __name__ == "__main__":

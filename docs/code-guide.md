@@ -84,6 +84,8 @@ databases are outside this inventory.
 | `integration/tcpclv4_stcp_hdtn_chain_smoke.c` | Extended local mixed-protocol smoke topology |
 | `integration/tcp_queue_regression.c` | STCP queue bridge success and failure regressions |
 | `integration/tcp_cla_regression.c` | Framing, concurrent dispatch, failure, size, lifecycle regressions |
+| `scripts/build_relay_pairs.sh` | Build the isolated two-node relay test peers and ION packet providers |
+| `integration/ion_epp_provider.c` | ION EPI 4 provider for the private loopback datagram link |
 | `integration/mixed_cla_peer.c` | C test process for the mixed 20-node route with BSL endpoints and native CLA forwarding |
 | `integration/memory_regression.c` | Allocation failure cleanup, pool buffer bounds, and blob/reader range regressions |
 | `integration/demo_scheduler_regression.c` | Exercises the native link loop with virtual time, checking four-MOC work wakeups, contact retry cadence and scheduler ownership |
@@ -497,6 +499,8 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/test_hdtn_profiles.py` exercises the extended HDTN security roles with both compiled peers.
 - `demo/test_hdtn_native.py` tests native HDTN transit and custody, including refusal and recovery. See the [runbook](hdtn-native.md).
 - `demo/test_ion.py` runs the [ION interoperability matrix](ion-interop.md) using C and Rust endpoints and native ION and HDTN UDP nodes.
+- `demo/compare_relays.py` runs the [two-node relay grid](alma-relays.md) with C, Rust, HDTN and ION.
+- `demo/report_relays.py` validates and reports the archived bursts. `demo/test_report_relays.py` checks the tables and rejection cases.
 - `demo/test_mixed_cla.py` drives the [20-node regression](mixed20.md) and checks protected blocks and native relay counters across 19 links.
 - `demo/cla_certs.py` issues short-lived TLS identities for the loopback tests.
 - `demo/compare_cla.py` collects or validates [AlmaLinux CLA measurements](alma-cla-pairs.md).
