@@ -65,6 +65,7 @@ databases are outside this inventory.
 | `scripts/cla_pair.c` | C adapter bindings and loopback datagram control |
 | `scripts/cla_pair.rs` | Two logical endpoints with authenticated BP delivery and durable custody |
 | `scripts/ltp_syncs.py` | [C receiver sync timing](wsl-ltp-barriers.md) across three builds and all six run orders |
+| `scripts/ltp_drain.py` | [C source custody drain](wsl-ltp-drain.md) from the last reverse signal to committed release and observed cleanup |
 | `scripts/ltp_stages.py` | [Trace final custody response](wsl-ltp-wakeup.md) from data send through collection, worker and egress |
 | `scripts/test_compare_ltp.py` | Offline timing, rate and dataset regression checks |
 | `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |
@@ -101,6 +102,7 @@ databases are outside this inventory.
 | `integration/custody_db_regression.c` | Actual custody indexes and red-black trees; allocation/duplicate rollback, sequence retry, counts, and mixed-order deletion |
 | `integration/custody_regression.c` | Durable allocator failures and CCS mutex ownership |
 | `integration/bpnode_demo_window_test.c` | Exercises custody-window parsing, role defaults and admission arithmetic at unsigned-long boundaries. |
+| `integration/ltp_reply_regression.c` | Short LTP reply window, clock rollback, contact isolation, suspension and late send completion |
 | `integration/bpnode_ingress_regression.c` | Ingress task regression for idle and failed receives, TCPCLv4 burst rechecks, bit-budget exhaustion, failed yields, STCP and subscription cleanup |
 | `integration/video_sink_regression.c` | Sink regression with OSAL/decoder stubs |
 | `integration/CMakeLists.txt` | Adapter object library, smoke/regression targets, conditional test registration |

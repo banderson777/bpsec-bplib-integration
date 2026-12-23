@@ -377,6 +377,19 @@ static BPLib_CT_DbEntry_t queue_entry;
 static BPLib_CT_DbEntry_t releases[BPLIB_STOR_CT_BATCH_SIZE+1];
 static bool use_releases;
 static unsigned commits;
+static unsigned drain_notifications;
+/** A scheduler hint may take locks and must only follow committed release. */
+static void notify_drained(void)
+{
+    assert(pthread_mutex_trylock(&instance.Ct.Lock)==0);
+    assert(instance.Ct.BundleCountInCustody==0);
+    assert(pthread_mutex_unlock(&instance.Ct.Lock)==0);
+    assert(pthread_mutex_trylock(&instance.BundleStorage.lock)==0);
+    assert(instance.BundleStorage.BundleCountNotEgressed==0);
+    assert(sqlite3_get_autocommit(instance.BundleStorage.db));
+    assert(pthread_mutex_unlock(&instance.BundleStorage.lock)==0);
+    drain_notifications++;
+}
 /** Count attempted SQLite commits. Returning zero allows the transaction to continue. */
 static int count_commit(void *unused)
 {
@@ -530,16 +543,19 @@ static void ccs_ranges(void)
     instance.Ct.BundleCountInCustody=total;
     collection.FirstSeqNum=1;
     collection.SeqRange[0]=total;
+    instance.Ct.NotifyDrained=notify_drained;
     sql("CREATE TRIGGER fail_second BEFORE UPDATE ON bundle_data WHEN old.id=2 BEGIN SELECT RAISE(FAIL,'rollback'); END;");
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)!=BPLIB_SUCCESS);
     assert(scalar("SELECT SUM(egress_attempted) FROM bundle_data")==0);
     assert(instance.Ct.BundleCountInCustody==total && instance.BundleStorage.BundleCountNotEgressed==total);
     for (unsigned i=0; i<total; ++i) assert(releases[i].State==BPLib_CT_InCustody);
+    assert(drain_notifications==0);
     /* A rolled-back acceptance must never be remembered as a release. */
     for (unsigned i=1; i<=total; ++i) assert(!BPLib_CT_WasRetired(&instance.Ct,7,i));
     sql("DROP TRIGGER fail_second;");
     sqlite3_commit_hook(instance.BundleStorage.db,count_commit,NULL);
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS);
+    assert(drain_notifications==1);
     assert(commits==2 && instance.Ct.BundleCountInCustody==0 && instance.BundleStorage.BundleCountNotEgressed==0);
     assert(scalar("SELECT SUM(egress_attempted) FROM bundle_data")==total);
     for (unsigned i=0; i<total; ++i) assert(releases[i].State==BPLib_CT_Transferred);
@@ -550,6 +566,7 @@ static void ccs_ranges(void)
     queue_lookup_missing=true;
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS);
     assert(commits==2 && instance.Ct.BundleCountInCustody==0);
+    assert(drain_notifications==1);
     collection.FirstSeqNum=total; collection.SeqRange[0]=2;
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_NOT_FOUND_ERR);
     collection.SeqRange[0]=1; collection.SeqId=8;
@@ -561,6 +578,8 @@ static void ccs_ranges(void)
     BPLib_CT_RememberRetired(&instance.Ct,7,total+64u*256u);
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_NOT_FOUND_ERR);
     assert(commits==2 && instance.Ct.BundleCountInCustody==0);
+    assert(drain_notifications==1);
+    instance.Ct.NotifyDrained=NULL;
     sqlite3_commit_hook(instance.BundleStorage.db,NULL,NULL);
     queue_lookup_missing=false;
     pthread_mutex_destroy(&instance.Ct.Lock); idle();

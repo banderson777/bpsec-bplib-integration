@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 import ltp_stages
+import ltp_drain
 import ltp_syncs
 from compare_ltp import COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
@@ -197,6 +198,48 @@ class SenderMeasurement(unittest.TestCase):
                 ltp_syncs.measure(edges, bad, "updated")
         with self.assertRaisesRegex(RuntimeError, "checkpoint"):
             ltp_syncs.measure(edges[:-32], updated, "updated")
+
+    def test_drain_tables(self):
+        """Regenerate source timing, pooled rates, both matrices and focused runs."""
+        cases = (dict(reverse_checkpoints=0), dict(release_to_last_ccs_s="nan"))
+        for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"),
+                              ("-check", False), ("-confirm", "c")):
+            self.check_paired("wsl-ltp-drain" + suffix, cases, "reverse evidence", focus)
+        doc = (DOCS / "wsl-ltp-drain.md").read_text()
+        path = DOCS / "wsl-ltp-drain-stages.csv"
+        for func, arg in ((ltp_drain.pooled, DOCS), (ltp_drain.report, path)):
+            with redirect_stdout(StringIO()) as rendered:
+                func(arg)
+            self.assertIn(rendered.getvalue().strip(), doc)
+        rows = path.read_text().splitlines()
+        with tempfile.TemporaryDirectory() as folder:
+            bad = Path(folder) / "bad.csv"
+            for field, value in ((1, "unknown"), (3, "0"), (4, "nan"), (7, "0"), (8, "999")):
+                cells = rows[1].split(",")
+                cells[field] = value
+                bad.write_text("\n".join([rows[0], ",".join(cells), *rows[2:]]))
+                with self.assertRaisesRegex(RuntimeError, "bad drain"):
+                    ltp_drain.report(bad)
+
+    def test_drain_identity(self):
+        """A correct count cannot stand in for a matching sequence and bundle identity."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src, sink = root / "node1", root / "node5"
+            src.mkdir()
+            sink.mkdir()
+            (sink / "tx.bin").write_bytes(struct.pack("=QQQQ", 100, 44, 3, 3012))
+            (src / "tx.bin").write_bytes(struct.pack("=QQQQ", 120, 12, 8, 3002))
+            row = dict(reverse_checkpoints=1, release_to_last_ccs_s=1, release_to_custody_drain_s=1.0000002)
+            events = [f"BPTRACE {t} {event} id={i} sid=1 seq={i}" for i in range(COUNT+1)
+                      for t, event in ((130, "signal_received"), (210, "release_committed"))]
+            (src / "log").write_text("\n".join(events))
+            values = ltp_drain.split(root, 3000, row)
+            self.assertEqual(values, [1, COUNT+1, *[n/1e6 for n in (30, 80, 90, 200, 20)]])
+            events[-1] = events[-1].replace("sid=1", "sid=2")
+            (src / "log").write_text("\n".join(events))
+            with self.assertRaisesRegex(RuntimeError, "unmatched release"):
+                ltp_drain.split(root, 3000, row)
 
     def test_stage_tables(self):
         """Reproduce the measured stage medians and reject inconsistent trace data."""

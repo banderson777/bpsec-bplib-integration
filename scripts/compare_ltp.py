@@ -280,11 +280,12 @@ def run(build, port, previous=None, focus=False):
                        "ci/qm/src/bplib_qm.c",
                        "ci/qm/src/bplib_qm_waitqueue.c")
             library_changed = any(changed("src/bplib/" + name) for name in modules)
-            sink_changed = changed("src/bpnode/fsw/src/bpnode_demo.c")
-            require(library_changed or sink_changed, "identical custody controls")
+            node_changed = any(changed("src/bpnode/fsw/src/" + name) for name in
+                               ("bpnode_demo.c", "bpnode_app.c", "bpnode_ltp.c", "bpnode_cla_in.c"))
+            require(library_changed or node_changed, "identical custody controls")
             if library_changed:
                 require(changed("native/install/cpu1/cf/bplib.so"), "identical BPLib binaries")
-            if sink_changed:
+            if node_changed:
                 require(changed("native/install/cpu1/cf/bpnode.so"), "identical BPNode binaries")
     for index, _ in enumerate(plan(focus)):
         reverse = index % 2 if focus else index // 6 == 1

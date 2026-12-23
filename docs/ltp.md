@@ -5,6 +5,7 @@ For [C custody-response latency](wsl-ltp-ccs.md) and the [AlmaLinux CLA grid](al
 For the [worker wakeup fix and response timing breakdown](wsl-ltp-wakeup.md), see the paired queue tests.
 For [C durable admission and custody aggregation](wsl-ltp-admission.md), see the burst timing results.
 For the [C throughput investigation and durable write ordering](wsl-ltp-barriers.md), see the three-build comparison.
+For [C source custody drain](wsl-ltp-drain.md), see the reply and storage wakeup measurements.
 For protected transfers and signed custody, see [C and Rust interoperability](ltp-interop.md).
 For one LTP segment per CCSDS packet, see [EPP configuration and tests](epp.md).
 
