@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 import ltp_stages
+import ltp_syncs
 from compare_ltp import COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -150,6 +151,52 @@ class SenderMeasurement(unittest.TestCase):
         with redirect_stdout(StringIO()) as rendered:
             ltp_stages.report(DOCS / "wsl-ltp-admission-stages.csv")
         self.assertIn(rendered.getvalue().strip(), (DOCS / "wsl-ltp-admission.md").read_text())
+
+    def test_barrier_tables(self):
+        """Rebuild both matrices, focused trials, confirmation and sync medians."""
+        cases = (dict(reverse_checkpoints=0), dict(release_to_last_ccs_s="nan"))
+        for suffix, focus in (("", False), ("-focus", True), ("-cc", "c"),
+                              ("-check", False), ("-confirm", "c")):
+            self.check_paired("wsl-ltp-barriers" + suffix, cases, "reverse evidence", focus)
+        with redirect_stdout(StringIO()) as rendered:
+            ltp_syncs.pooled(DOCS)
+        self.assertIn(rendered.getvalue().strip(), (DOCS / "wsl-ltp-barriers.md").read_text())
+        for series in ("disk", "syncs"):
+            path = DOCS / f"wsl-ltp-barriers-{series}.csv"
+            with redirect_stdout(StringIO()) as rendered:
+                ltp_syncs.report(path)
+            self.assertIn(rendered.getvalue().strip(), (DOCS / "wsl-ltp-barriers.md").read_text())
+        rows = path.read_text().splitlines()
+        with tempfile.TemporaryDirectory() as folder:
+            bad = Path(folder) / "bad.csv"
+            for field, value in ((1, "other"), (3, "255"), (6, "nan"), (9, "0"), (12, "1")):
+                cells = rows[1].split(",")
+                cells[field] = value
+                bad.write_text("\n".join([rows[0], ",".join(cells), *rows[2:]]))
+                with self.assertRaisesRegex(RuntimeError, "bad sync"):
+                    ltp_syncs.report(bad)
+
+    def test_sink_sync_order(self):
+        """Check descriptor ordering, exact counts, interval boundaries and EOF exclusion."""
+        edges = b"".join(struct.pack("=QQQQ", 100*i + t, 1, kind, 1002)
+                         for i in range(COUNT+1) for t, kind in ((1, 3), (91, 9)))
+        prior = bytearray()
+        updated = bytearray()
+        for i in range(COUNT):
+            for j, (a, b) in enumerate(zip((1, 2, 1, 2), (1, 1, 2, 2))):
+                start = i*100 + 10 + j*15
+                prior.extend(struct.pack("=QQQ", a, start, start+j+1))
+                updated.extend(struct.pack("=QQQ", b, start, start+j+1))
+        expected = [COUNT*v/1e6 for v in (1, 2, 3, 4, 90)]
+        self.assertEqual(ltp_syncs.measure(edges, prior, "prior"), expected)
+        expected[1], expected[2] = expected[2], expected[1]
+        self.assertEqual(ltp_syncs.measure(edges, updated, "updated"), expected)
+        for bad in (prior, updated[:-24], struct.pack("=QQQ", 1, 0, 11) + updated,
+                    updated + struct.pack("=QQQ", 1, COUNT*100-20, COUNT*100-15)):
+            with self.assertRaisesRegex(RuntimeError, "sync"):
+                ltp_syncs.measure(edges, bad, "updated")
+        with self.assertRaisesRegex(RuntimeError, "checkpoint"):
+            ltp_syncs.measure(edges[:-32], updated, "updated")
 
     def test_stage_tables(self):
         """Reproduce the measured stage medians and reject inconsistent trace data."""

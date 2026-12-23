@@ -279,8 +279,13 @@ def run(build, port, previous=None, focus=False):
             modules = ("bpa/ct/src/bplib_ct_ccs.c", "bpa/ct/src/bplib_ct.c",
                        "ci/qm/src/bplib_qm.c",
                        "ci/qm/src/bplib_qm_waitqueue.c")
-            require(any(changed("src/bplib/" + name) for name in modules) and
-                    changed("native/install/cpu1/cf/bplib.so"), "identical custody controls")
+            library_changed = any(changed("src/bplib/" + name) for name in modules)
+            sink_changed = changed("src/bpnode/fsw/src/bpnode_demo.c")
+            require(library_changed or sink_changed, "identical custody controls")
+            if library_changed:
+                require(changed("native/install/cpu1/cf/bplib.so"), "identical BPLib binaries")
+            if sink_changed:
+                require(changed("native/install/cpu1/cf/bpnode.so"), "identical BPNode binaries")
     for index, _ in enumerate(plan(focus)):
         reverse = index % 2 if focus else index // 6 == 1
         for directory in (builds[::-1] if reverse else builds):

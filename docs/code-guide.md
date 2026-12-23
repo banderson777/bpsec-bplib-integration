@@ -59,11 +59,12 @@ databases are outside this inventory.
 | `integration/epp_hdtn_compare.cpp` | Standalone HDTN encoder comparison |
 | `integration/test_epp.py` | Header, invalid packet, size and peer isolation tests |
 | `scripts/build_ltp_direct.sh` | Private two-node [LTP benchmark](wsl-ltp.md) build via `scripts/build_secure.sh` |
-| `scripts/ltp_meter.c` | Linux sender-side UDP length, type, port and timing measurements |
+| `scripts/ltp_meter.c` | Linux UDP send timing, ACK-thread syncs and optional receiver sync measurements |
 | `scripts/compare_ltp.py` | LTP custody trial driver, validation and tables |
 | `scripts/build_cla_pairs.sh` | Build both transport adapters for the [AlmaLinux grid](alma-cla-pairs.md) in a private export |
 | `scripts/cla_pair.c` | C adapter bindings and loopback datagram control |
 | `scripts/cla_pair.rs` | Two logical endpoints with authenticated BP delivery and durable custody |
+| `scripts/ltp_syncs.py` | [C receiver sync timing](wsl-ltp-barriers.md) across three builds and all six run orders |
 | `scripts/ltp_stages.py` | [Trace final custody response](wsl-ltp-wakeup.md) from data send through collection, worker and egress |
 | `scripts/test_compare_ltp.py` | Offline timing, rate and dataset regression checks |
 | `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |

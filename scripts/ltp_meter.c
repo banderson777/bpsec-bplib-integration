@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Linux-only measurement shim for the benchmark sender. Record successful
+ * Linux-only measurement shim for the benchmark endpoints. Record successful
  * sends on the two loopback LTP paths. Never log key or payload bytes.
  */
 #define _GNU_SOURCE
@@ -10,11 +10,13 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 static int output = -1, sync_output = -1, data_port;
 static _Thread_local uint64_t last_ack;
+static int sink_profile;
 
 static uint64_t stamp(void)
 {
@@ -27,11 +29,22 @@ static uint64_t stamp(void)
  * workers may be committing concurrently. Always execute the real sync. */
 static int time_sync(int fd, int operation)
 {
-    if (!last_ack || sync_output < 0) return syscall(operation, fd);
+    uint64_t tag = last_ack;
+    /* In a separate diagnostic run record receiver fsync only. Tag the
+     * descriptor type without logging paths, keys or file contents. */
+    if (sink_profile)
+    {
+        struct stat st;
+        if (operation != SYS_fsync) return syscall(operation, fd);
+        if (fstat(fd, &st)) _exit(96);
+        tag = S_ISDIR(st.st_mode) ? 2 : S_ISREG(st.st_mode) ? 1 : 0;
+        if (!tag) _exit(96);
+    }
+    if (!tag || sync_output < 0) return syscall(operation, fd);
     uint64_t begin = stamp();
     int result = syscall(operation, fd);
     int saved = errno;
-    uint64_t row[] = {last_ack, begin, stamp()};
+    uint64_t row[] = {tag, begin, stamp()};
     if (write(sync_output, row, sizeof(row)) != sizeof(row)) _exit(95);
     errno = saved;
     return result;
@@ -45,8 +58,14 @@ __attribute__((constructor)) static void init_meter(void)
     const char *port = getenv("METER_PORT");
     if (!port) return;
     data_port = atoi(port);
+    const char *node = getenv("BPNODE_DEMO_NODE");
+    sink_profile = getenv("METER_SINK_SYNCS") && node && node[0] == '5' && !node[1];
     output = open("tx.bin", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
-    sync_output = open("sync.bin", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    /* Keep optional sync probes off the filesystem being measured. */
+    if (sink_profile && getenv("METER_SYNC_TRACE"))
+        sync_output = open(getenv("METER_SYNC_TRACE"), O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    else
+        sync_output = open("sync.bin", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (output < 0 || sync_output < 0) _exit(93);
 }
 

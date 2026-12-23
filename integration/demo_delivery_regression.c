@@ -3,8 +3,9 @@
 #undef NDEBUG
 #include <assert.h>
 
-/* Inject directory-sync errors after a real successful rename; file writes,
+/* Inject file and directory sync errors at selected points. File writes,
  * renames, reads and all other syncs still use the host filesystem. */
+static unsigned fail_file_at;
 static ino_t failing_directory;
 static unsigned failures_left, injected_failures, skip_matching_syncs;
 int __real_fsync(int fd);
@@ -12,6 +13,11 @@ int __real_fsync(int fd);
 int __wrap_fsync(int fd)
 {
     struct stat value;
+    if (fail_file_at && fstat(fd, &value) == 0 && S_ISREG(value.st_mode) && --fail_file_at == 0)
+    {
+        errno = EIO;
+        return -1;
+    }
     if (failures_left && fstat(fd, &value) == 0 && S_ISDIR(value.st_mode) &&
         value.st_ino == failing_directory)
     {
@@ -286,8 +292,35 @@ int main(void)
     put32(large + 28, 1);
     put32(large + 36, 4097);
     memset(large + 40, 0x5b, 4098);
-    assert(deliver(large, 40 + 4097) == 0);
     const char *destination = "output/ground-000000.ts";
+    const char *single = "receipts/000000-00000.adu";
+    /* Failure of either file sync must prevent publication. A synced
+     * receipt can be retried after the output temporary file fails. */
+    fail_file_at = 1;
+    assert(deliver(large, 40 + 4097) != 0 && !fail_file_at);
+    assert(access(single, F_OK) != 0 && access(destination, F_OK) != 0);
+    fail_file_at = 2;
+    assert(deliver(large, 40 + 4097) != 0 && !fail_file_at);
+    assert(access(single, F_OK) == 0 && access(destination, F_OK) != 0);
+    assert(unlink(single) == 0 && unlink("output/ground-000000.ts.tmp") == 0);
+    /* Receipt barrier follows staging but precedes the final rename.
+     * Neither failure path may be mistaken for successful delivery. */
+    fail_directory("receipts");
+    assert(deliver(large, 40 + 4097) != 0 && !failures_left);
+    assert(access("output/ground-000000.ts.tmp", F_OK) == 0 && access(destination, F_OK) != 0);
+    receipt = stamp(single);
+    fail_directory("receipts");
+    assert(deliver(large, 40 + 4097) != 0 && !failures_left && access(destination, F_OK) != 0);
+    fail_directory("output");
+    assert(deliver(large, 40 + 4097) != 0 && !failures_left);
+    published = stamp(destination);
+    fail_directory("receipts");
+    assert(deliver(large, 40 + 4097) != 0 && !failures_left);
+    fail_directory("output");
+    assert(deliver(large, 40 + 4097) != 0 && !failures_left);
+    assert(deliver(large, 40 + 4097) == 0);
+    unchanged(single, receipt);
+    unchanged(destination, published);
     large[40 + 1024] ^= 1;
     assert(write_file(destination, large + 40, 4097, "output") == 0);
     assert(deliver(end, sizeof(end)) != 0);
