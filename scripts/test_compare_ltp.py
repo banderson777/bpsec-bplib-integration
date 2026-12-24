@@ -48,11 +48,21 @@ class SenderMeasurement(unittest.TestCase):
                             self.assertEqual(env[prefix+"UPSTREAM_NODE"], str(10*(i-1)))
 
     def test_five_series(self):
-        """Validate publication against the original twelve five-node measurements."""
-        with redirect_stdout(StringIO()) as table:
-            rows = five.report(DOCS/"alma-ltp-five.csv", 1024, list(five.plan(3)))
-        self.assertEqual(len(rows), 12)
-        self.assertIn(table.getvalue().strip(), (DOCS/"alma-ltp-five.md").read_text())
+        """Regenerate both five-node tables with the complete-delivery checks."""
+        for stem in ("alma-ltp-five", "alma-ltp-relay"):
+            with self.subTest(series=stem), redirect_stdout(StringIO()) as table:
+                rows = five.report(DOCS/f"{stem}.csv", 1024, list(five.plan(3)))
+                self.assertEqual(len(rows), 12)
+                self.assertIn(table.getvalue().strip(), (DOCS/f"{stem}.md").read_text())
+
+    def test_relay_backlog(self):
+        """Check the matched interruption controls separately from the main series."""
+        path = DOCS/"alma-ltp-relay-backlog.csv"
+        rows = five.validated_rows(path, 1024, [(1, "Rust", "gap")]*4)
+        self.assertEqual([r["build"] for r in rows], ["base", "checked", "checked", "base"])
+        for row in rows:
+            self.assertLessEqual(int(row["retained"]), int(row["restore_backlog"]))
+            self.assertLessEqual(int(row["restore_backlog"]), 1024)
 
     def test_five_diagnostic(self):
         """Keep the earlier marker rates out of the complete-delivery comparison."""

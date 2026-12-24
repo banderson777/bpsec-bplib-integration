@@ -308,8 +308,8 @@ def plan(trials):
                 yield i+1, arm, mode
 
 
-def report(path, count, jobs):
-    """Reject incomplete or inconsistent evidence and print median results by scenario."""
+def validated_rows(path, count, jobs):
+    """Check workload and timing evidence for a specific sequence of transfers."""
     with path.open(newline="") as stream:
         rows = list(csv.DictReader(stream))
     require(len(rows) == len(jobs), "missing or duplicate trial")
@@ -338,6 +338,12 @@ def report(path, count, jobs):
         else:
             require(not r["recovery_s"] and not float(r["offline_s"]) and not int(r["retained"]),
                     "unexpected outage")
+    return rows
+
+
+def report(path, count, jobs):
+    """Validate a full comparison and print median results by scenario."""
+    rows = validated_rows(path, count, jobs)
     print("| Contact | Build | Mbit/s | Range | First ms | Complete s | Drain s | Drain Mbit/s | Recovery s | "
           "CPU % | CPU s/MiB | PSS MiB |")
     print("| --- | --- |" + " ---: |"*10)
