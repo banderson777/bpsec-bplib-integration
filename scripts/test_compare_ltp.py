@@ -20,6 +20,22 @@ from compare_ltp import overlap_enabled, COUNT, PAYLOAD, compare, measurement, p
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
+def live_summaries(doc, workers):
+    """Compute the two-run means for the symmetric continuous-contact controls."""
+    groups = [("prior", 4096, ("old1", "old2")), ("current", 4096, ("fixed1", "fixed2")),
+              ("current", 2048, ("new1", "new2"))]
+    print("| Rust | Page bytes | Mbit/s | CPU s | CPU % | Read MiB | Written MiB |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for build, size, tags in groups:
+        pair = [r for r in doc if r["build"] == build and int(r["page_bytes"]) == size]
+        assert len(pair) == 2
+        means = [sum(float(r[k]) for r in pair)/2 for k in ("mbps", "cpu_s", "cpu_pct")]
+        io = [sum(int(r[k]) for r in workers if r["run"] in tags)/2**21
+              for k in ("read_bytes", "written_bytes")]
+        print(f"| {build} | {size} | {means[0]:.3f} | {means[1]:.3f} | {means[2]:.1f} | "
+              f"{io[0]:.2f} | {io[1]:.2f} |")
+
+
 class SenderMeasurement(unittest.TestCase):
     """Check metric boundaries, trial coverage and consistency with the report."""
 
@@ -51,11 +67,34 @@ class SenderMeasurement(unittest.TestCase):
     def test_five_series(self):
         """Regenerate the five-node tables with the complete-delivery checks."""
         for stem in ("alma-ltp-five", "alma-ltp-relay", "alma-ltp-commits",
-                     "alma-ltp-paired", "alma-ltp-recovery"):
+                     "alma-ltp-paired", "alma-ltp-recovery", "alma-ltp-live"):
             with self.subTest(series=stem), redirect_stdout(StringIO()) as table:
                 rows = five.report(DOCS/f"{stem}.csv", 1024, list(five.plan(3)))
                 self.assertEqual(len(rows), 12)
                 self.assertIn(table.getvalue().strip(), (DOCS/f"{stem}.md").read_text())
+
+    def test_live_io_controls(self):
+        """Verify the four bracketing controls and six separate page-size trials."""
+        rows = five.validated_rows(DOCS/"alma-ltp-live-control.csv", 1024, [(1, "Rust", "live")]*10)
+        prior, fixed, new = ("prior", 4096), ("current", 4096), ("current", 2048)
+        self.assertEqual([(r["build"], int(r["page_bytes"])) for r in rows],
+                         [prior]*4 + [new, prior, fixed, fixed, prior, new])
+        with (DOCS/"alma-ltp-live-workers.csv").open() as stream:
+            workers = list(csv.DictReader(stream))
+        keys = {(r["run"], r["node"], r["worker"]) for r in workers}
+        self.assertEqual(len(keys), len(workers))
+        runs = {"old1", "old2", "new1", "new2", "fixed1", "fixed2"}
+        self.assertEqual({r["run"] for r in workers}, runs)
+        for tag in runs:
+            for node in ("1", "5", "relay"):
+                self.assertIn((tag, node, "bpnode-packet-i"), keys)
+            self.assertIn((tag, "relay", "bpnode-packet-o"), keys)
+        for r in workers:
+            self.assertTrue(all(int(r[k]) >= 0 for k in ("cpu_ms", "system_ticks", "read_calls",
+                                                         "write_calls", "read_bytes", "written_bytes")))
+        with redirect_stdout(StringIO()) as table:
+            live_summaries(rows[4:], workers)
+        self.assertIn(table.getvalue().strip(), (DOCS/"alma-ltp-live.md").read_text())
 
     def test_recovery_controls(self):
         """Keep prior and opt-out controls separate and check worker CPU by phase."""
