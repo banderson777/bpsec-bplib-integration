@@ -19,6 +19,21 @@ def change(path, old, new):
     file.write_text(text.replace(old, new))
 
 five = os.environ.get("LTP_FIVE") == "1"
+# Opt in for both revisions of the five-node file application. Preserve
+# the historical single callback and existing two-node fixtures by default.
+burst = os.environ.get("LTP_FIVE_DELIVERY", "1")
+if burst not in ("1", "8") or (burst == "8" and not five):
+    raise SystemExit("LTP_FIVE_DELIVERY=8 requires LTP_FIVE=1, otherwise use 1")
+if burst == "8":
+    change('../rust/examples/support/secure_epp_tests.rs',
+           '            assert!(RustBpNode_Deliver(50, file_delivery) >= 0);',
+           """            for _ in 0..8 {
+                let delivered=RustBpNode_Deliver(50, file_delivery);
+                assert!(delivered>=0);
+                if delivered==0 {break;}
+            }""")
+    Path('../five.delivery8').touch()
+
 if not five:
     # Replace the linear lab's adjacent-neighbor map with a reciprocal direct
     # route. Both CCS endpoints remain pinned and verification stays enabled.

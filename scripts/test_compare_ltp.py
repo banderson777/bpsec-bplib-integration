@@ -49,11 +49,31 @@ class SenderMeasurement(unittest.TestCase):
 
     def test_five_series(self):
         """Regenerate the five-node tables with the complete-delivery checks."""
-        for stem in ("alma-ltp-five", "alma-ltp-relay", "alma-ltp-commits"):
+        for stem in ("alma-ltp-five", "alma-ltp-relay", "alma-ltp-commits", "alma-ltp-paired"):
             with self.subTest(series=stem), redirect_stdout(StringIO()) as table:
                 rows = five.report(DOCS/f"{stem}.csv", 1024, list(five.plan(3)))
                 self.assertEqual(len(rows), 12)
                 self.assertIn(table.getvalue().strip(), (DOCS/f"{stem}.md").read_text())
+
+    def test_paired_release_controls(self):
+        """Separate pre/post matched subscribers from the single-delivery controls."""
+        order = ("live", "gap", "live", "gap", "gap", "live", "live", "gap")
+        rows = five.validated_rows(DOCS/"alma-ltp-paired-control.csv", 1024,
+                                   [(1, "Rust", mode) for mode in order])
+        self.assertEqual([(r["revision"], r["delivery_limit"]) for r in rows],
+                         [("dc49c10", "1")]*2 + [("dc49c10", "8")]*4 + [("0fcc0b8", "1")]*2)
+        with (DOCS/"alma-ltp-paired-workers.csv").open() as stream:
+            profiles = list(csv.DictReader(stream))
+        builds = [("dc49c10", "1"), ("dc49c10", "8"), ("0fcc0b8", "8")]
+        self.assertEqual({(r["revision"], r["delivery_limit"]) for r in profiles}, set(builds))
+        report = (DOCS/"alma-ltp-paired.md").read_text()
+        for rev, limit in builds:
+            subset = [r for r in profiles if r["revision"] == rev and r["delivery_limit"] == limit]
+            self.assertEqual(len(subset), len({(r["node"], r["worker"]) for r in subset}))
+            relay = {r["worker"]: int(r["syncs"]) for r in subset if r["node"] == "relay"}
+            totals = [relay["bpnode-packet-o"], relay["bpnode-signal"], sum(relay.values()),
+                      sum(int(r["syncs"]) for r in subset), sum(int(r["cpu_ms"]) for r in subset)]
+            self.assertIn(f"| {rev} | {limit} | " + " | ".join(f"{v:,}" for v in totals) + " |", report)
 
     def test_commit_controls(self):
         """Validate the prior build controls and the separate thread profiles."""
