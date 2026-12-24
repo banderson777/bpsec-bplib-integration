@@ -67,6 +67,12 @@ PY
 }
 
 build_file_host rust-host
+# Current receivers choose capacity at startup. Keep the legacy name as
+# an alias so historical paired runs can still locate both controls.
+if grep -q RUST_BPNODE_LTP_REPLY_QUEUE examples/support/secure_epp.rs; then
+    ln -s rust-host "$OUT/rust-wide"
+    exit 0
+fi
 # Secondary control only. Use the larger reply queue at the receiver
 # and continue to use the original worker binary for all Rust senders.
 python3 - <<'PY'

@@ -8,10 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import compare_ltp_queues as queues
 import ltp_stages
 import ltp_drain
 import ltp_syncs
-from compare_ltp import cpu_plan, large_report, series_plan, validate_row
+from compare_ltp import cpu_plan, large_report, series_plan, start, validate_row
 from compare_ltp import overlap_enabled, COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -19,6 +20,88 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 class SenderMeasurement(unittest.TestCase):
     """Check metric boundaries, trial coverage and consistency with the report."""
+
+    def test_queue_series(self):
+        """Regenerate the two queue tables from the complete ordered set of trials."""
+        with redirect_stdout(StringIO()) as table:
+            queues.report(DOCS / "alma-ltp-queues.csv", [8, 16, 32, 64, 128, 256], 3, "2,2,0")
+        self.assertIn(table.getvalue().strip(), (DOCS / "alma-ltp-queues.md").read_text())
+
+    def test_queue_limits(self):
+        """Limit new sweeps and ensure both directions and controls appear each round."""
+        for slots in ([], [0], [-1], [1025], [8, 8], list(range(1, 18))):
+            with self.assertRaises(RuntimeError):
+                list(queues.plan(slots, 3))
+        jobs = list(queues.plan([1, 1024], 3))
+        self.assertCountEqual(jobs, [(i, q, n, sender) for i in range(1, 4)
+                                     for q in (0, 1, 1024) for n in (250, 500)
+                                     for sender in ("rust", "c")])
+
+    def test_queue_launch(self):
+        """Keep inherited queue settings off sources and preserve the legacy wide control."""
+        key = "RUST_BPNODE_LTP_REPLY_QUEUE"
+        with tempfile.TemporaryDirectory() as tmp, patch("compare_ltp.node_command") as command, \
+                patch("compare_ltp.subprocess.Popen") as launch:
+            command.return_value = (["demo"], {key: "999"})
+            root = Path(tmp)
+            (root/"node1").mkdir()
+            (root/"node5").mkdir()
+            (root/"rust-host").touch()
+            (root/"rust-wide").symlink_to("rust-host")
+            for node, receiver, slots, expected in [
+                (1, "Rust CPU", None, None),
+                (5, "C", None, None),
+                (5, "Rust CPU", None, None),
+                (5, "Rust CPU", 64, "64"),
+                (5, "Rust CPU enlarged reply queue", None, "256"),
+            ]:
+                start(root, root, node, receiver, 23000, root/"hop", reply_slots=slots)
+                self.assertEqual(launch.call_args.kwargs["env"].get(key), expected)
+            for node, kind, slots in [(1, "Rust CPU", 8), (5, "C", 8), (5, "Rust CPU", 0),
+                                      (5, "Rust CPU", 1025)]:
+                with self.assertRaises(RuntimeError):
+                    start(root, root, node, kind, 23000, root/"hop", reply_slots=slots)
+
+    def test_queue_compatibility(self):
+        """Verify the original default and wide driver against the single runtime binary."""
+        with redirect_stdout(StringIO()):
+            rows = large_report(DOCS / "alma-ltp-queues-compat.csv", ["2,2,0"], 1, 64, 8000)
+        self.assertEqual(len(rows), 6)
+
+    def test_queue_evidence(self):
+        """Reject inconsistent memory, trial identity, sample counts and timers."""
+        with (DOCS / "alma-ltp-queues.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"bad.csv"
+            for key, value in (("slots", "8"), ("sender_idle_pss_kib", "0"),
+                               ("receiver_peak_rss_kib", "1"), ("samples", "0"),
+                               ("report_ms", "900"), ("cycle", "2")):
+                with self.subTest(column=key), self.assertRaises(RuntimeError):
+                    with path.open("w") as stream:
+                        out = csv.DictWriter(stream, fieldnames=rows[0])
+                        out.writeheader()
+                        out.writerow({**rows[0], key: value})
+                        out.writerows(rows[1:])
+                    queues.report(path, [8, 16, 32, 64, 128, 256], 3, "2,2,0")
+
+    def test_queue_memory(self):
+        """Exclude baseline and verification from each role's sampled peak."""
+        sampler = queues.Memory()
+        with patch("pathlib.Path.read_text", side_effect=[
+                f"Pss: {p} kB\nRss: {p+10} kB\n" for p in [50, 55, 40, 60, 45, 57]]), patch(
+                "compare_ltp_queues.time.monotonic", side_effect=[0, .005, .012, .013, .024, .025]):
+            sampler.poll()
+            sampler.ready([123, 234])
+            for _ in range(3):
+                sampler.poll()
+            sampler.stop()
+            sampler.poll()
+        self.assertEqual(sampler.row["samples"], 2)
+        self.assertEqual(sampler.row["sender_idle_pss_kib"], 50)
+        self.assertEqual(sampler.row["sender_peak_pss_kib"], 45)
+        self.assertEqual(sampler.row["receiver_peak_pss_kib"], 60)
+        self.assertEqual(sampler.row["receiver_peak_rss_kib"], 70)
 
     def test_large_series(self):
         """Regenerate the two large series and the below-128 verification series."""

@@ -11,6 +11,7 @@ For [C custody drain p95 and live CPU use](wsl-ltp-tail.md), see the maintenance
 For [Rust-to-C throughput and C receiver file synchronization](wsl-ltp-mixed.md), see the paired transfers and three-build traces.
 For the [AlmaLinux XFS investigation](alma-ltp-mixed.md) and [four-implementation relay matrix](alma-relays.md), see the persistent storage and convergence-layer measurements.
 For the [ION delivery backlog fix and C/Rust receiver polling measurements](alma-hdtn-ion-ltp.md), see the AlmaLinux relay rerun.
+For [Rust custody reply queue sizing](alma-ltp-queues.md), see the encrypted throughput, CPU and memory comparison.
 For [encrypted 2 MB and 4 MB files on AlmaLinux](alma-ltp-secure.md), see the CPU placement and persistent custody results.
 For protected transfers and signed custody, see [C and Rust interoperability](ltp-interop.md).
 For one LTP segment per CCSDS packet, see [EPP configuration and tests](epp.md).

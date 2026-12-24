@@ -60,6 +60,7 @@ databases are outside this inventory.
 | `integration/test_epp.py` | Header, invalid packet, size and peer isolation tests |
 | `scripts/build_ltp_direct.sh` | Private two-node [LTP benchmark](wsl-ltp.md) build via `scripts/build_secure.sh` |
 | `scripts/ltp_meter.c` | Linux UDP send timing, ACK-thread syncs and optional receiver sync or delayed CCS probes |
+| `scripts/compare_ltp_queues.py` | Protected LTP reply capacity sweep, process memory sampling and results |
 | `scripts/compare_ltp.py` | LTP custody trial driver, endpoint CPU clocks, validation and tables |
 | `scripts/build_cla_pairs.sh` | Build both transport adapters for the [AlmaLinux grid](alma-cla-pairs.md) in a private export |
 | `scripts/cla_pair.c` | C adapter bindings and loopback datagram control |

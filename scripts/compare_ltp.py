@@ -57,13 +57,16 @@ def plan(focus=False):
                 yield receiver, sender
 
 
-def start(build, runtime, node, kind, port, hop, records=COUNT+1, cpu=None):
+def start(build, runtime, node, kind, port, hop, records=COUNT+1, cpu=None, reply_slots=None):
     """Meter the source and timestamp the separate custody response path."""
     directory = runtime / f"node{node}"
     source = node == 1
     cmd, env = node_command(runtime, node, port)
     env = {k: v for k, v in env.items() if not k.startswith(("RUST_BPNODE_", "BPNODE_", "TEST_MIXED_"))}
     env.update(LD_PRELOAD=str(build / "meter.so"), METER_PORT=str(port + (2 if source else 12)))
+    if reply_slots is not None:
+        require(not source and kind == "Rust CPU" and 1 <= reply_slots <= 1024, "bad reply profile")
+        env["RUST_BPNODE_LTP_REPLY_QUEUE"] = str(reply_slots)
     if kind == "C":
         env.update(BPNODE_DEMO_NODE=str(node), BPNODE_DEMO_PORT_BASE=str(port),
                    BPNODE_DEMO_LTP="1", BPNODE_LTP_MAX_SEGMENT_BYTES="1024")
@@ -72,6 +75,9 @@ def start(build, runtime, node, kind, port, hop, records=COUNT+1, cpu=None):
         prefix = "BPNODE_DEMO_LTP_"
     else:
         host = "rust-wide" if kind == RECEIVERS[2] else "rust-host"
+        # Older output trees have a separately compiled 256-slot control.
+        if host == "rust-wide" and (build / host).samefile(build / "rust-host"):
+            env["RUST_BPNODE_LTP_REPLY_QUEUE"] = "256"
         cmd = [str(build / host), "--ignored", "--exact", "secure_epp::tests::mixed_file_node",
                "--nocapture"]
         env.update(RUST_BPNODE_LTP_ROLE="source" if source else "destination",
@@ -194,7 +200,7 @@ def rx_sample(pid):
 
 
 def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, chunk=CHUNK,
-          cpus=(None, None, None)):
+          cpus=(None, None, None), reply_slots=None, memory=None):
     """Run one bounded file transfer with fresh encrypted, authenticated state."""
     require(1 <= count <= 4095 and 1 <= chunk <= 8192-40, "direct fixture bounds")
     allowed = os.sched_getaffinity(0)
@@ -220,6 +226,8 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
         while time.monotonic() < deadline:
             for proc in children:
                 require(proc.poll() is None, f"node exited with status {proc.returncode}")
+            if memory is not None:
+                memory.poll()
             if condition():
                 return
             time.sleep(interval)
@@ -236,7 +244,8 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
     try:
         for node, kind in ((5, receiver), (1, "C" if sender == "c" else "Rust CPU")):
             target = cpus[0 if node == 1 else 1]
-            children.append(start(build, runtime, node, kind, port, hop, count+1, target))
+            children.append(start(build, runtime, node, kind, port, hop, count+1, target,
+                                  reply_slots if node == 5 else None))
             directory = runtime / f"node{node}"
             if kind == "C":
                 log = directory / "log"
@@ -254,6 +263,13 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
             expected = allowed if target is None else {target}
             require(os.sched_getaffinity(proc.pid) == expected, "endpoint affinity")
         # Launch order is receiver, then sender. Exclude startup and verification.
+        if reply_slots is not None:
+            marker = f"BPNode LTP custody reply slots={reply_slots}"
+            # The single-threaded test runner may prefix the first stderr line.
+            lines = (sink / "log").read_text().splitlines()
+            require(any(line.endswith(marker) for line in lines), "wrong reply queue capacity")
+        if memory is not None:
+            memory.ready([p.pid for p in reversed(children)])
         clocks = [process_clock(p.pid) for p in reversed(children)]
         if workers:
             initial = [rx_sample(p.pid) for p in reversed(children)]
@@ -267,6 +283,8 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
         wait(clear, 30, .001)
         end = time.monotonic_ns()
         usage = [time.clock_gettime_ns(clock)-t for clock, t in zip(clocks, cpu)]
+        if memory is not None:
+            memory.stop()
         if workers:
             final = [rx_sample(p.pid) for p in reversed(children)]
         if receiver == "C":
