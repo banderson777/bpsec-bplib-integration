@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import csv
 from io import StringIO
 from pathlib import Path
+from statistics import median
 import struct
 import tempfile
 import unittest
@@ -49,11 +50,60 @@ class SenderMeasurement(unittest.TestCase):
 
     def test_five_series(self):
         """Regenerate the five-node tables with the complete-delivery checks."""
-        for stem in ("alma-ltp-five", "alma-ltp-relay", "alma-ltp-commits", "alma-ltp-paired"):
+        for stem in ("alma-ltp-five", "alma-ltp-relay", "alma-ltp-commits",
+                     "alma-ltp-paired", "alma-ltp-recovery"):
             with self.subTest(series=stem), redirect_stdout(StringIO()) as table:
                 rows = five.report(DOCS/f"{stem}.csv", 1024, list(five.plan(3)))
                 self.assertEqual(len(rows), 12)
                 self.assertIn(table.getvalue().strip(), (DOCS/f"{stem}.md").read_text())
+
+    def test_recovery_controls(self):
+        """Keep prior and opt-out controls separate and check worker CPU by phase."""
+        doc = (DOCS/"alma-ltp-recovery.md").read_text()
+        jobs = [(1, "Rust", mode) for mode in ("gap", "live", "gap", "live", "gap", "gap")]
+        rows = five.validated_rows(DOCS/"alma-ltp-recovery-control.csv", 1024, jobs)
+        self.assertEqual([r["build"] for r in rows], ["prior"]*5+["disabled"])
+        with redirect_stdout(StringIO()) as table:
+            five.recovery_report([("Prior Rust", rows[:-1]), ("Rust with 0 ms", rows[-1:])])
+        self.assertIn(table.getvalue().strip(), doc)
+        with (DOCS/"alma-ltp-recovery-workers.csv").open() as stream:
+            profiles = list(csv.DictReader(stream))
+        times = {(r["build"], r["phase"], r["node"], r["worker"]): int(r["cpu_ms"])
+                 for r in profiles}
+        self.assertEqual(len(times), len(profiles))
+        self.assertTrue(all(t >= 0 for t in times.values()))
+        for build in ("prior", "current"):
+            costs = [times[build, phase, "3", worker] for phase in ("down", "recover")
+                     for worker in ("bpnode-packet-o", "bpnode-signal")]
+            self.assertIn(f"| {build} | " + " | ".join(f"{t:,}" for t in costs) + " |", doc)
+
+    def test_recovery_live_controls(self):
+        """Validate both directions of the separate live comparison."""
+        rows = five.validated_rows(DOCS/"alma-ltp-recovery-live.csv", 1024,
+                                   [(1, "Rust", "live")]*4)
+        self.assertEqual([r["build"] for r in rows], ["current", "prior", "prior", "current"])
+        doc = (DOCS/"alma-ltp-recovery.md").read_text()
+        for build in ("prior", "current"):
+            subset = [r for r in rows if r["build"] == build]
+            values = [median(float(r[k]) for r in subset) for k in ("mbps", "cpu_s", "cpu_pct")]
+            self.assertIn(f"| {build} | " + " | ".join(f"{t:.3f}" for t in values) + " |", doc)
+
+    def test_recovery_cpu_evidence(self):
+        """Reject recovery CPU on live trials, impossible totals and bad refusal counts."""
+        with (DOCS/"alma-ltp-recovery.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"bad.csv"
+            for i, key, value in [(1, "recovery_cpu_s", "0"), (2, "recovery_cpu_s", "0"),
+                                  (2, "recovery_cpu_s", "100"), (2, "recovery_cpu_s", ""),
+                                  (2, "refused", "-1")]:
+                with self.subTest(row=i, key=key, value=value), self.assertRaises(RuntimeError):
+                    with path.open("w") as stream:
+                        out = csv.DictWriter(stream, fieldnames=rows[0])
+                        out.writeheader()
+                        out.writerows([dict(r, **{key: value}) if n == i else r
+                                       for n, r in enumerate(rows)])
+                    five.validated_rows(path, 1024, list(five.plan(3)))
 
     def test_paired_release_controls(self):
         """Separate pre/post matched subscribers from the single-delivery controls."""

@@ -216,6 +216,10 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False):
             survived = len(ids)
             wait(lambda: clock()-down >= 10, "outage", 15, .02)
             require(ids <= held() and not received(1), "premature release")
+            # Include stopped generations once. Node 4's replacement starts
+            # from CPU time zero and belongs entirely to recovery.
+            before_restore = sum(cpu.values()) + sum(
+                time.clock_gettime_ns(clocks[i])-bases[i] for i in nodes)
             restore = clock()
             offline = restore-down
             start(4)
@@ -288,7 +292,9 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False):
                     db_busy=sum((prior[i]+log(i)).count("database is locked") for i in NODES),
                     offline_s=offline, retained=survived, recovery_s=end-restore if gap else "",
                     mbps=count*CHUNK*8e-6/elapsed, cpu_s=sum(cpu.values())/1e9,
-                    cpu_pct=sum(cpu.values())/1e7/elapsed, idle_kib=idle, peak_kib=peak, samples=samples)
+                    cpu_pct=sum(cpu.values())/1e7/elapsed, idle_kib=idle, peak_kib=peak, samples=samples,
+                    recovery_cpu_s=(sum(cpu.values())-before_restore)/1e9 if gap else "",
+                    refused=sum((prior[i]+log(i)).count("Connection refused") for i in NODES))
     except Exception:
         for i in NODES:
             if (dirs[i]/"log").exists():
@@ -338,7 +344,29 @@ def validated_rows(path, count, jobs):
         else:
             require(not r["recovery_s"] and not float(r["offline_s"]) and not int(r["retained"]),
                     "unexpected outage")
+        if "recovery_cpu_s" in r or "refused" in r:
+            require((r.get("refused") or "").isdecimal(), "invalid refusal count")
+            cost = r.get("recovery_cpu_s")
+            if gap:
+                require(cost and 0 < float(cost) <= cpu, "invalid recovery CPU")
+            else:
+                require(cost == "", "unexpected recovery CPU")
     return rows
+
+
+def recovery_report(groups):
+    """Compute CPU fractions per trial before taking medians across interruptions."""
+    print("| Build | Runs | Pre-restore CPU s | Recovery CPU s | Recovery CPU % | Recovery s | Total CPU s |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for name, rows in groups:
+        gaps = [r for r in rows if r["mode"] == "gap"]
+        total = [float(r["cpu_s"]) for r in gaps]
+        cost = [float(r["recovery_cpu_s"]) for r in gaps]
+        duration = [float(r["recovery_s"]) for r in gaps]
+        pre = median(t-c for t, c in zip(total, cost))
+        pct = median(100*c/d for c, d in zip(cost, duration))
+        print(f"| {name} | {len(gaps)} | {pre:.3f} | {median(cost):.3f} | {pct:.1f} | "
+              f"{median(duration):.3f} | {median(total):.3f} |")
 
 
 def report(path, count, jobs):
@@ -362,6 +390,9 @@ def report(path, count, jobs):
             print(f"| {mode} | {arm} | {median(rates):.3f} | {min(rates):.3f}–{max(rates):.3f} | "
                   f"{mid('first_ms'):.1f} | {mid('complete_s'):.3f} | {mid('drain_s'):.3f} | "
                   f"{mid('drain_mbps'):.3f} | {recovery} | {mid('cpu_pct'):.1f} | {cost:.3f} | {mid('idle_kib')/1024:.2f} / {peak:.2f} |")
+    if "recovery_cpu_s" in rows[0]:
+        print()
+        recovery_report([(arm, [r for r in rows if r["arm"] == arm]) for arm in ("C", "Rust")])
     return rows
 
 
