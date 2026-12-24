@@ -45,7 +45,7 @@ class Usage(Memory):
         super().stop()
 
 
-def run(build, index):
+def run(build, index, *, pages=None):
     """Keep real file admission, publication, cleanup and authentication in both profiles."""
     cycle, lang, medium = list(plan())[index]
     folder = build if medium == "xfs" else Path("/dev/shm")
@@ -58,6 +58,16 @@ def run(build, index):
         root = Path(tmp)
         row = trial(build, root, "C" if lang == "C" else "Rust CPU", lang.lower(),
                     24000+index*20, count=COUNT, chunk=CHUNK, memory=usage, publication=(build/"five.delivery8").exists())
+        if pages is not None:
+            require("publication_s" in row, "need the publication clock")
+            for node, name in ((1, "rust-bpnode.db"), (5, "rust-bpnode-in.db")):
+                path = root/f"runtime/node{node}"/("bplib-storage.db" if lang == "C" else name)
+                with path.open("rb") as db:
+                    header = db.read(20)
+                require(header[:16] == b"SQLite format 3\0" and
+                        int.from_bytes(header[16:18], "big") == pages and
+                        header[18:20] == b"\x02\x02", "unexpected SQLite page size or journal")
+            row["page_bytes"] = pages
         totals = []
         for node in (1, 5):
             raw = (root/f"runtime/node{node}/tx.bin").read_bytes()

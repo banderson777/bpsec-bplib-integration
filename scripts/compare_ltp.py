@@ -146,6 +146,14 @@ def phases(rows, begin, syncs=None, count=COUNT):
     return times
 
 
+def complete_sessions(raw, count):
+    """Require complete trace rows and evidence for each data session including EOF."""
+    if len(raw) % 32:
+        return False
+    kinds = Counter(r[2] for r in struct.iter_unpack("=4Q", raw))
+    return kinds[3] >= count+1 and kinds[9] >= count+1 and kinds[8] > 0
+
+
 def measurement(raw, port, begin, end, blocked, receiver, sender, syncs=None, count=COUNT, chunk=CHUNK):
     """Account for actual UDP payloads between release and first observed drain."""
     rows = sorted(r for r in struct.iter_unpack("=QQQQ", raw) if begin <= r[0] <= end)
@@ -315,7 +323,14 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
         # Lower bound from the record plus its application header, and EOF.
         minimum = count * ceil((chunk+40)/1024) + 1
         wait(lambda: trace.stat().st_size >= minimum*32, 90)
-        wait(clear, 30, .001)
+        # The source may transiently have zero custody rows before EOF
+        # admission, or get custody acceptance ahead of its final LTP ACK.
+        # Avoid scanning the trace on each poll while the queue is busy.
+        def finished():
+            """Confirm the full file exchange before stopping a publication run."""
+            return clear() and (not publication or complete_sessions(trace.read_bytes(), count))
+
+        wait(finished, 30, .001)
         end = time.monotonic_ns()
         usage = [time.clock_gettime_ns(clock)-t for clock, t in zip(clocks, cpu)]
         if memory is not None:

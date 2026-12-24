@@ -48,7 +48,7 @@ def result(path):
     return dict(zip(KEYS, map(int, totals.split()), strict=True)), list(map(int, records))
 
 
-def measure(worker, directory, case, port):
+def measure(worker, directory, case, port, *, pages=None):
     """Run a pair of independent processes and retain no keys, stores or payloads."""
     cycle, lang, medium, encrypted, custody = case
     row = dict(cycle=cycle, stack=lang, medium=medium, encrypted=encrypted,
@@ -61,6 +61,10 @@ def measure(worker, directory, case, port):
     deadline = time.monotonic()+100
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("RUST_BPNODE_", "BPNODE_", "METER_"))}
+    if pages is not None:
+        require(medium == "xfs" and pages in (1024, 2048, 4096), "page profile")
+        env["RUST_BPNODE_DB_CREATE_PAGE_BYTES"] = str(pages)
+        row["page_bytes"] = pages
     try:
         for role in ("rx", "tx"):
             args = [worker, lang, role, str(encrypted), str(custody), medium,
@@ -92,6 +96,13 @@ def measure(worker, directory, case, port):
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
+    if pages is not None:
+        for name in ("source.db", "sink.db"):
+            with (directory/name).open("rb") as db:
+                header = db.read(20)
+            require(header[:16] == b"SQLite format 3\0" and
+                    int.from_bytes(header[16:18], "big") == pages and
+                    header[18:20] == b"\x02\x02", "unexpected component database")
     tx, sent = result(directory/"tx")
     rx, accepted = result(directory/"rx")
     latencies = sorted(b-a for a, b in zip(sent, accepted, strict=True))

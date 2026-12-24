@@ -200,10 +200,56 @@ static void scalar_checks(const char *mode)
     assert(sqlite3_next_stmt(db,NULL)==NULL && sqlite3_get_autocommit(db));
     assert(sqlite3_close(db)==SQLITE_OK);instance.BundleStorage.db=NULL;
 }
+/** Verify the fresh page policy, durability settings and old-file compatibility. */
+static void queue_geometry(void)
+{
+    for (int existing = 0; existing < 2; ++existing)
+    {
+        char path[] = "/tmp/bplib-pages-XXXXXX";
+        int fd = mkstemp(path);
+        assert(fd >= 0 && close(fd) == 0);
+        sqlite3 *db = NULL;
+        if (existing)
+        {
+            assert(sqlite3_open(path, &db) == SQLITE_OK);
+            assert(sqlite3_exec(db, "PRAGMA page_size=4096; CREATE TABLE prior(id);",
+                                NULL, NULL, NULL) == SQLITE_OK);
+            assert(sqlite3_close(db) == SQLITE_OK);
+        }
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            assert(BPLib_SQL_Init(&instance, path) == BPLIB_SUCCESS);
+            db = instance.BundleStorage.db;
+            sqlite3_stmt *stmt = NULL;
+            const char *query = "SELECT page_size, synchronous, journal_mode, foreign_keys,"
+                                " (SELECT count(*) FROM pragma_index_list('bundle_data') WHERE \"unique\"=1)"
+                                " FROM pragma_page_size, pragma_synchronous, pragma_journal_mode, pragma_foreign_keys";
+            assert(sqlite3_prepare_v2(db, query, -1, &stmt, NULL) == SQLITE_OK);
+            assert(sqlite3_step(stmt) == SQLITE_ROW);
+#ifdef BPLIB_SQL_CREATE_PAGE_BYTES
+            const int fresh = BPLIB_SQL_CREATE_PAGE_BYTES;
+#else
+            const int fresh = 1024;
+#endif
+            assert(sqlite3_column_int(stmt, 0) == (existing ? 4096 : fresh));
+            assert(sqlite3_column_int(stmt, 1) == 2);
+            assert(strcmp((const char *)sqlite3_column_text(stmt, 2), "wal") == 0);
+            assert(sqlite3_column_int(stmt, 3) == 1);
+            assert(sqlite3_column_int(stmt, 4) == 1);
+            assert(sqlite3_finalize(stmt) == SQLITE_OK);
+            const char *insert = "INSERT INTO bundle_data(bundle_id,bundle_bytes) VALUES (17,42)";
+            assert(sqlite3_exec(db, insert, NULL, NULL, NULL) == (pass ? SQLITE_CONSTRAINT : SQLITE_OK));
+            assert(sqlite3_close(db) == SQLITE_OK);
+            instance.BundleStorage.db = NULL;
+        }
+        assert(unlink(path) == 0);
+    }
+}
 /** Run the selected accounting case or the default startup lock and scalar checks. */
 int main(int argc,char **argv)
 {
     if(argc>1){if(strncmp(argv[1],"scalar-",7)==0)scalar_checks(argv[1]);else accounting_checks(argv[1]);return 0;}
+    queue_geometry();
     scalar_checks(NULL);
     accounting_checks(NULL);
     char path[] = "/tmp/bplib-storage-init-XXXXXX";

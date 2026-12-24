@@ -17,6 +17,8 @@ import ltp_syncs
 from compare_ltp import cpu_plan, large_report, series_plan, start, validate_row
 from compare_ltp import overlap_enabled, COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
+from compare_ltp import complete_sessions
+import report_ltp_sqlite as sqlite_report
 import report_ltp_cost as costs
 import profile_cla
 
@@ -66,6 +68,39 @@ class SenderMeasurement(unittest.TestCase):
                         if i in (2, 3, 4):
                             self.assertEqual(env[prefix+"DOWNSTREAM_NODE"], str(10*(i+1)))
                             self.assertEqual(env[prefix+"UPSTREAM_NODE"], str(10*(i-1)))
+
+    def test_sqlite_report(self):
+        """Rebuild all published tables, including the separate development series."""
+        with redirect_stdout(StringIO()) as output:
+            sqlite_report.report()
+        report = (DOCS/"alma-ltp-sqlite.md").read_text()
+        tables = output.getvalue().strip().split("\n\n")
+        self.assertEqual(len(tables), 5)
+        for table in tables:
+            self.assertIn(table, report)
+        for flag, build in enumerate(("base", "current")):
+            cells = sqlite_report.native(DOCS/f"alma-ltp-sqlite-initial-{build}.csv", flag)
+            self.assertEqual(len(cells), 4)
+        self.assertEqual(len(sqlite_report.read_probes(DOCS/"alma-ltp-sqlite-initial-probes.csv")), 8)
+
+    def test_sqlite_measurement_guards(self):
+        """Fail on a missing final ACK, short trace or swapped page policy."""
+        def trace(*kinds):
+            """Make a short trace with the given LTP segment types."""
+            return b"".join(struct.pack("=4Q", i, 42, kind, 1) for i, kind in enumerate(kinds))
+
+        self.assertFalse(complete_sessions(trace(3, 9, 8, 3), 1))
+        self.assertFalse(complete_sessions(trace(3, 9, 3, 9), 1))
+        self.assertFalse(complete_sessions(trace(3, 9, 8, 3, 9) + b"x", 1))
+        self.assertTrue(complete_sessions(trace(3, 9, 8, 3, 9), 1))
+        with self.assertRaisesRegex(ValueError, "wrong native page size"):
+            sqlite_report.native(DOCS/"alma-ltp-sqlite-base.csv", True)
+        path = DOCS/"alma-ltp-sqlite-probes.csv"
+        with tempfile.TemporaryDirectory() as tmp:
+            partial = Path(tmp)/"partial.csv"
+            partial.write_text("\n".join(path.read_text().splitlines()[:-1]))
+            with self.assertRaises(ValueError):
+                sqlite_report.read_probes(partial)
 
     def test_cost_report(self):
         """Rebuild each published table and require all repeated measurements."""
