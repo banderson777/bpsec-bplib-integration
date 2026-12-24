@@ -48,12 +48,44 @@ class SenderMeasurement(unittest.TestCase):
                             self.assertEqual(env[prefix+"UPSTREAM_NODE"], str(10*(i-1)))
 
     def test_five_series(self):
-        """Regenerate both five-node tables with the complete-delivery checks."""
-        for stem in ("alma-ltp-five", "alma-ltp-relay"):
+        """Regenerate the five-node tables with the complete-delivery checks."""
+        for stem in ("alma-ltp-five", "alma-ltp-relay", "alma-ltp-commits"):
             with self.subTest(series=stem), redirect_stdout(StringIO()) as table:
                 rows = five.report(DOCS/f"{stem}.csv", 1024, list(five.plan(3)))
                 self.assertEqual(len(rows), 12)
                 self.assertIn(table.getvalue().strip(), (DOCS/f"{stem}.md").read_text())
+
+    def test_commit_controls(self):
+        """Validate the prior build controls and the separate thread profiles."""
+        jobs = [(1, "Rust", mode) for mode in ("live", "gap")]
+        five.validated_rows(DOCS/"alma-ltp-commits-control.csv", 1024, jobs)
+        with (DOCS/"alma-ltp-commits-workers.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        keys = {(r["revision"], r["node"], r["worker"]) for r in rows}
+        self.assertEqual(len(keys), len(rows))
+        self.assertEqual({k[0] for k in keys}, {"1b28da1", "dc49c10"})
+        for r in rows:
+            self.assertTrue(all(int(r[k]) >= 0 for k in ("cpu_ms", "syncs", "sync_ms")))
+        for rev in ("1b28da1", "dc49c10"):
+            for node in ("1", "5", "relay"):
+                self.assertIn((rev, node, "bpnode-packet-i"), keys)
+            self.assertIn((rev, "relay", "bpnode-handoff"), keys)
+            self.assertEqual((rev, "relay", "bpnode-signal") in keys, rev == "dc49c10")
+
+        report = (DOCS/"alma-ltp-commits.md").read_text()
+        for label, node, workers in (
+            ("Source custody responses", "1", {"bpnode-packet-i"}),
+            ("Relay handoff", "relay", {"bpnode-handoff"}),
+            ("Relay receive and responses", "relay", {"bpnode-packet-i", "bpnode-signal"}),
+            ("Relay transmit", "relay", {"bpnode-packet-o"}),
+            ("All relay threads", "relay", None),
+            ("All five nodes", None, None),
+        ):
+            selected = [r for r in rows if (node is None or r["node"] == node)
+                        and (workers is None or r["worker"] in workers)]
+            totals = [sum(int(r[field]) for r in selected if r["revision"] == rev)
+                      for field in ("syncs", "cpu_ms") for rev in ("1b28da1", "dc49c10")]
+            self.assertIn(f"| {label} | " + " | ".join(f"{v:,}" for v in totals) + " |", report)
 
     def test_relay_backlog(self):
         """Check the matched interruption controls separately from the main series."""
