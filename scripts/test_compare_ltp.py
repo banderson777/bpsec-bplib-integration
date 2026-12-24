@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import compare_ltp_five as five
 import compare_ltp_queues as queues
 import ltp_stages
 import ltp_drain
@@ -20,6 +21,70 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 class SenderMeasurement(unittest.TestCase):
     """Check metric boundaries, trial coverage and consistency with the report."""
+
+    def test_five_profiles(self):
+        """Keep the new default unset, retaining separate neighbor and payload authority."""
+        with patch("compare_ltp_five.node_command", return_value=([], {
+                "RUST_BPNODE_LTP_REPLY_QUEUE": "8", "RUST_BPNODE_LTP_BCB_KEY_FILE": "wrong",
+                "BPNODE_LTP_MAX_RETRIES": "99"})):
+            for rust in (True, False):
+                for i in range(1, 6):
+                    _, env = five.profile(i, rust, 34500, Path("/private"), 1024, True)
+                    self.assertNotIn("RUST_BPNODE_LTP_REPLY_QUEUE", env)
+                    self.assertNotIn("BPNODE_LTP_MAX_RETRIES", env)
+                    prefix = "RUST_BPNODE_LTP_" if rust else "BPNODE_DEMO_LTP_"
+                    timers = prefix if rust else "BPNODE_LTP_"
+                    for key in ("REPORT_TIMEOUT_MS", "CHECKPOINT_TIMEOUT_MS"):
+                        self.assertEqual(env[timers+key], "1000")
+                    self.assertEqual(env.get(prefix+"UPSTREAM_BIB_KEY_FILE"),
+                                     f"/private/key{i-1}" if i > 1 else None)
+                    self.assertEqual(env.get(prefix+"DOWNSTREAM_BIB_KEY_FILE"),
+                                     f"/private/key{i}" if i < 5 else None)
+                    if rust:
+                        self.assertEqual(env["RUST_BPNODE_CUSTODY_RETRY_MS"], "1000")
+                        self.assertEqual(prefix+"BCB_KEY_FILE" in env, i in (1, 5))
+                        if i in (2, 3, 4):
+                            self.assertEqual(env[prefix+"DOWNSTREAM_NODE"], str(10*(i+1)))
+                            self.assertEqual(env[prefix+"UPSTREAM_NODE"], str(10*(i-1)))
+
+    def test_five_series(self):
+        """Validate publication against the original twelve five-node measurements."""
+        with redirect_stdout(StringIO()) as table:
+            rows = five.report(DOCS/"alma-ltp-five.csv", 1024, list(five.plan(3)))
+        self.assertEqual(len(rows), 12)
+        self.assertIn(table.getvalue().strip(), (DOCS/"alma-ltp-five.md").read_text())
+
+    def test_five_diagnostic(self):
+        """Keep the earlier marker rates out of the complete-delivery comparison."""
+        with (DOCS/"alma-ltp-five-eof.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual([(int(r["cycle"]), r["arm"], r["mode"]) for r in rows],
+                         list(five.plan(3)))
+        for row in rows:
+            self.assertNotIn("complete_s", row)
+            self.assertLessEqual(float(row["eof_s"]), float(row["drain_s"]))
+            self.assertAlmostEqual(float(row["mbps"])*float(row["eof_s"]),
+                                   8e-6*int(row["file_bytes"]))
+
+    def test_five_evidence(self):
+        """Detect missing default checks, custody loss, premature delivery and timing errors."""
+        with (DOCS/"alma-ltp-five.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"bad.csv"
+            for key, value in (("default_checks", 4), ("retained", 0), ("offline_s", 9.9),
+                               ("recovery_s", 90), ("drain_s", 0), ("report_ms", 0),
+                               ("cpu_s", 0), ("peak_kib", -1), ("mbps", 0), ("arm", "C"),
+                               ("complete_s", 0), ("eof_s", 200), ("missing_at_eof", -1),
+                               ("drain_mbps", 0), ("blocked", -1), ("db_busy", -1)):
+                with self.subTest(column=key), self.assertRaises(RuntimeError):
+                    with path.open("w") as stream:
+                        out = csv.DictWriter(stream, fieldnames=rows[0])
+                        out.writeheader()
+                        out.writerows(rows[:2])
+                        out.writerow({**rows[2], key: value})
+                        out.writerows(rows[3:])
+                    five.report(path, 1024, list(five.plan(3)))
 
     def test_queue_series(self):
         """Regenerate the two queue tables from the complete ordered set of trials."""

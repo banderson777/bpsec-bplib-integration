@@ -10,6 +10,9 @@ cd "$(dirname "$0")/.."
 [[ $OUT = /* && $RUST_REPO = /* && $QCBOR = /* && $MLIB = /* ]]
 [[ ${GPU_GCM:-0} =~ ^(0|1|batch|streams|pipeline)$ ]] || { echo "GPU_GCM must be 0, 1, batch, streams or pipeline" >&2; exit 2; }
 [[ ${LARGE_SEGMENTS:-0} =~ ^[01]$ ]] || { echo "LARGE_SEGMENTS must be 0 or 1" >&2; exit 2; }
+if [[ ${LTP_FIVE:-0} == 1 ]]; then
+    export LTP_DIRECT=1
+fi
 S="$OUT/src"
 mkdir "$S"
 tar --exclude=.git --exclude=__pycache__ --exclude=BSL/build --exclude=BSL/testroot \

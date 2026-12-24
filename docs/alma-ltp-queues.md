@@ -33,6 +33,8 @@ for C to Rust and 14.03 for Rust to Rust. The C receiver controls
 delivered 12.72 for C to C and 14.77 for Rust to C. Use the ranges
 when comparing small differences on this shared host.
 
+The subsequent [five-node qualification](alma-ltp-five.md) uses 64 slots by default. The eight-slot default described below applies to the earlier revision measured here.
+
 ## Scope
 
 [Raw data in launch order](alma-ltp-queues.csv) covers 84 encrypted

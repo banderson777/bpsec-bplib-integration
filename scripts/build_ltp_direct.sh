@@ -8,6 +8,7 @@ git -C "$RUST_REPO" archive HEAD | tar -xf - -C "$OUT/rust"
 git -C "$RUST_REPO" rev-parse HEAD > "$OUT/rust.commit"
 python3 - <<'PY'
 from pathlib import Path
+import os
 
 def change(path, old, new):
     """Refuse to benchmark a changed fixture without reviewing it first."""
@@ -17,17 +18,19 @@ def change(path, old, new):
         raise SystemExit(f"review direct LTP fixture in {file}")
     file.write_text(text.replace(old, new))
 
-# Replace the linear lab's adjacent-neighbor map with a reciprocal direct
-# route. Both CCS endpoints remain pinned and verification stays enabled.
-bridge = 'integration/bplib_bsl_security.c'
-change(bridge, 'wire_source = sign ? epp_node : epp_node + 10;',
-       'wire_source = sign ? epp_node : 50;')
-change(bridge, 'wire_source - 10, 0))', '10, 0))')
-demo = 'bpnode/fsw/src/bpnode_demo.c'
-change(demo, 'pattern((node - 1) * 10, (node - 1) * 10, 0, 0)', 'pattern(10, 10, 0, 0)')
-change(demo, 'entry->ClaInPort = base + node;', 'entry->ClaInPort = base + 2;')
-change('bpnode/fsw/src/bpnode_ltp.c', 'local = 2097152 + node;',
-       'local = 2097152 + (node == 5 ? 2 : node);')
+five = os.environ.get("LTP_FIVE") == "1"
+if not five:
+    # Replace the linear lab's adjacent-neighbor map with a reciprocal direct
+    # route. Both CCS endpoints remain pinned and verification stays enabled.
+    bridge = 'integration/bplib_bsl_security.c'
+    change(bridge, 'wire_source = sign ? epp_node : epp_node + 10;',
+           'wire_source = sign ? epp_node : 50;')
+    change(bridge, 'wire_source - 10, 0))', '10, 0))')
+    demo = 'bpnode/fsw/src/bpnode_demo.c'
+    change(demo, 'pattern((node - 1) * 10, (node - 1) * 10, 0, 0)', 'pattern(10, 10, 0, 0)')
+    change(demo, 'entry->ClaInPort = base + node;', 'entry->ClaInPort = base + 2;')
+    change('bpnode/fsw/src/bpnode_ltp.c', 'local = 2097152 + node;',
+           'local = 2097152 + (node == 5 ? 2 : node);')
 
 # Use the native Rust workers. Only expand the file fixture and give it
 # a release gate after startup, equivalent to the C demo feed gate.
@@ -42,6 +45,16 @@ change('../rust/examples/support/secure_epp_tests.rs',
         assert!((2..=4096).contains(&count));
         for i in 0..count {
             let bytes = fs::read(format!("input/''')
+if five:
+    change('../rust/examples/support/secure_epp_tests.rs',
+           '        for i in 0..count {\n            let bytes = fs::read(format!("input/',
+           """        for i in 0..count {
+            if i == 1 && env::var_os("TEST_FIVE_GAP").is_some() {
+                while !Path::new("input/continue").exists() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+            let bytes = fs::read(format!("input/""")
 PY
 CFLAGS='-O2 -Wno-error=maybe-uninitialized -Wno-error=array-bounds -Wno-error=stringop-overread' \
     GIT_DIR=/dev/null python3 demo/five_node.py build --ltp --build-dir "$OUT/native"
@@ -67,6 +80,10 @@ PY
 }
 
 build_file_host rust-host
+if [[ ${LTP_FIVE:-0} == 1 ]]; then
+    touch "$OUT/five.enabled"
+    exit 0
+fi
 # Current receivers choose capacity at startup. Keep the legacy name as
 # an alias so historical paired runs can still locate both controls.
 if grep -q RUST_BPNODE_LTP_REPLY_QUEUE examples/support/secure_epp.rs; then
