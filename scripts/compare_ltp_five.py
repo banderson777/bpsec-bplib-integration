@@ -20,6 +20,18 @@ CHUNK = 4096
 clock = time.monotonic
 
 
+def reply_policy(spec):
+    """Parse a bounded Rust reply count and wait in milliseconds."""
+    if spec is None:
+        return None
+    parts = spec.split(",")
+    if len(parts) == 2 and all(p.isascii() and p.isdecimal() for p in parts):
+        count, wait = map(int, parts)
+        if 1 <= count <= 32 and 0 <= wait <= 100 and (count > 1 or wait == 0):
+            return count, wait
+    raise ValueError("expected reply count 1..32 and wait 0..100 ms, zero for count 1")
+
+
 def placement(spec):
     """Select one available CPU per endpoint or inherit scheduler placement."""
     if spec is None:
@@ -78,18 +90,20 @@ def profile(node, rust, port, root, count, gap):
     return cmd, env
 
 
-def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, counters=None, cpus=None):
+def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, counters=None, cpus=None, replies=None, direct=False):
     """Release one file, optionally break the route, then verify each durable store."""
     sys.path.insert(0, str(build/"rust/examples"))
     from check_cfs_epp import drained
     rust, gap = arm == "Rust", mode == "gap"
+    require(not direct or (rust and not gap and not wrong_peer), "direct control needs Rust live")
+    route = (1, 5) if direct else NODES
     run, files = root/"run", root/"files"
     files.mkdir()
     rng = random.Random(3245)
     for i in range(count):
         (files/f"segment-{i:06}.ts").write_bytes(rng.randbytes(CHUNK))
     prepare(run, build/"native", files, CHUNK)
-    dirs = {i: run/f"node{i}" for i in NODES}
+    dirs = {i: run/f"node{i}" for i in route}
     inputs = dirs[1]/"input"
     (inputs/"release").unlink()
     expected = [p.read_bytes() for p in sorted(inputs.glob("*.adu"))]
@@ -101,12 +115,12 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, 
     for i in range(1, 5):
         (root/f"key{i}").write_bytes(os.urandom(64))
     nodes, clocks, bases = {}, {}, {}
-    cpu = dict.fromkeys(NODES, 0)
+    cpu = dict.fromkeys(route, 0)
     started = False
     peak = samples = 0
     due = 0
     verified_slots = 0
-    prior = dict.fromkeys(NODES, "")
+    prior = dict.fromkeys(route, "")
 
     def snapshot():
         """Collect process I/O and sum context switches across live threads."""
@@ -156,6 +170,16 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, 
         """Wait for a fresh ready notification and check the effective default on restart."""
         nonlocal verified_slots
         cmd, env = profile(i, rust, port, root, count, gap)
+        if direct:
+            # Keep both application endpoints, remove only the three transit nodes.
+            env.pop("RUST_BPNODE_LTP_RELAY_NODE")
+            env["RUST_BPNODE_LTP_PEER_ID"] = str(2097152+(5 if i == 1 else 1))
+            env["RUST_BPNODE_PEER"] = f"127.0.0.1:{port+(5 if i == 1 else 12)}"
+            if i == 5:
+                env["RUST_BPNODE_LTP_UPSTREAM_BIB_KEY_FILE"] = str(root/"key1")
+        if rust and i > 1 and replies:
+            env.update(RUST_BPNODE_LTP_REPLY_BATCH=str(replies[0]),
+                       RUST_BPNODE_LTP_REPLY_WAIT_MS=str(replies[1]))
         if meter:
             env.update(LD_PRELOAD=str(meter), CLA_METER="1", LTP_HOPS="1")
         if wrong_peer and i == 2:
@@ -181,6 +205,10 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, 
             if i > 1:
                 require(any(s.endswith("BPNode LTP custody reply slots=64") for s in log(i).splitlines()),
                         f"wrong queue on {i}")
+                if replies:
+                    expected = f"BPNode LTP custody batch={replies[0]} wait_ms={replies[1]}"
+                    require(any(line.endswith(expected) for line in log(i).splitlines()),
+                            f"wrong reply settings on {i}")
                 verified_slots += 1
         else:
             wait(lambda: f"DEMO node={i} contact=0 started" in log(i), f"ready {i}", 20)
@@ -216,12 +244,12 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, 
     def empty(n):
         """Require zero outstanding obligations on both Rust stores or the C custody store."""
         if not rust:
-            return all(custody_count(run, i) == 0 for i in NODES)
+            return all(custody_count(run, i) == 0 for i in route)
         return all(drained(dirs[i]/"rust-bpnode.db", n if i < 5 else 0) and
-                   drained(dirs[i]/"rust-bpnode-in.db", n if i > 1 else 0) for i in NODES)
+                   drained(dirs[i]/"rust-bpnode-in.db", n if i > 1 else 0) for i in route)
 
     try:
-        for i in reversed(NODES):
+        for i in reversed(route):
             start(i)
         time.sleep(.25)
         idle = memory()
@@ -319,7 +347,7 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, 
             verify(run, 0)
             require([p.read_bytes() for p in sorted((dirs[5]/"receipts").glob("*.adu"))]
                     == expected[:-1], "C receipt mismatch")
-            for i in NODES:
+            for i in route:
                 history = prior[i]+log(i)
                 require((i == 1 or "DEMO LTP signed CCS" in history) and
                         (i == 5 or "DEMO LTP verified CCS" in history), f"C custody {i}")
@@ -329,15 +357,15 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, 
                     first_ms=1000*(first-begin), eof_s=marker-begin, missing_at_eof=late,
                     complete_s=elapsed, drain_s=drained_at-begin,
                     drain_mbps=count*CHUNK*8e-6/(drained_at-begin),
-                    blocked=sum((prior[i]+log(i)).count("operation would block") for i in NODES),
-                    db_busy=sum((prior[i]+log(i)).count("database is locked") for i in NODES),
+                    blocked=sum((prior[i]+log(i)).count("operation would block") for i in route),
+                    db_busy=sum((prior[i]+log(i)).count("database is locked") for i in route),
                     offline_s=offline, retained=survived, recovery_s=end-restore if gap else "",
                     mbps=count*CHUNK*8e-6/elapsed, cpu_s=sum(cpu.values())/1e9,
                     cpu_pct=sum(cpu.values())/1e7/elapsed, idle_kib=idle, peak_kib=peak, samples=samples,
                     recovery_cpu_s=(sum(cpu.values())-before_restore)/1e9 if gap else "",
-                    refused=sum((prior[i]+log(i)).count("Connection refused") for i in NODES))
+                    refused=sum((prior[i]+log(i)).count("Connection refused") for i in route))
     except Exception:
-        for i in NODES:
+        for i in route:
             if (dirs[i]/"log").exists():
                 print(i, log(i)[-650:], file=sys.stderr)
         raise
@@ -355,16 +383,27 @@ def plan(trials):
                 yield i+1, arm, mode
 
 
-def validated_rows(path, count, jobs):
+def validated_rows(path, count, jobs, *, direct=False):
     """Check workload and timing evidence for a specific sequence of transfers."""
     with path.open(newline="") as stream:
         rows = list(csv.DictReader(stream))
     require(len(rows) == len(jobs), "missing or duplicate trial")
+    policy = None
     for r, (cycle, arm, mode) in zip(rows, jobs):
+        if "reply_batch" in r or "reply_wait_ms" in r:
+            if arm == "Rust":
+                selected = reply_policy(f"{r.get('reply_batch')},{r.get('reply_wait_ms')}")
+                require(policy in (None, selected), "mixed aggregation settings")
+                policy = selected
+            else:
+                require(r.get("reply_batch") == r.get("reply_wait_ms") == "", "C aggregation override")
         gap = mode == "gap"
         require((int(r["cycle"]), r["arm"], r["mode"]) == (cycle, arm, mode)
                 and int(r["file_bytes"]) == count*CHUNK, "unexpected workload")
-        require(int(r["default_checks"]) == ((4+2*gap) if arm == "Rust" else 0)
+        require((direct and arm == "Rust" and not gap and r.get("hops") == "1") or
+                (not direct and "hops" not in r), "wrong route")
+        checks = 1 if direct else (4+2*gap if arm == "Rust" else 0)
+        require(int(r["default_checks"]) == checks
                 and all(int(r[k]) == 1000 for k in ("custody_ms", "checkpoint_ms", "report_ms")),
                 "wrong queue or timers")
         elapsed = float(r["complete_s"])
@@ -437,6 +476,14 @@ def report(path, count, jobs):
     return rows
 
 
+def direct_report(path, count, jobs):
+    """Keep one-hop data out of the five-node series and report matched Rust controls."""
+    rows = validated_rows(path, count, jobs, direct=True)
+    for key in ("mbps", "first_ms", "complete_s", "drain_s", "cpu_s", "cpu_pct", "idle_kib", "peak_kib"):
+        print(key, median(float(row[key]) for row in rows))
+    return rows
+
+
 def main():
     """Run isolated children in a fresh output directory or regenerate a report."""
     os.umask(0o077)
@@ -444,6 +491,8 @@ def main():
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--build", type=Path)
     g.add_argument("--csv", type=Path)
+    p.add_argument("--rust-direct", action="store_true", help="matched Rust one-hop live controls")
+    p.add_argument("--replies", type=reply_policy, help="Rust reply count,wait_ms (e.g. 8,25)")
     p.add_argument("--cpus", type=placement, help="pin the five processes, e.g. 1,1,2,2,3")
     p.add_argument("--port", type=int, default=31000)
     p.add_argument("--records", type=int, default=1024)
@@ -453,17 +502,21 @@ def main():
     args = p.parse_args()
     require(1 <= args.trials <= 30 and 8 <= args.records <= 4095, "invalid workload")
     jobs = list(plan(args.trials))
+    if args.rust_direct:
+        require(not args.check_peer, "wrong-peer test requires a relay")
+        jobs = [(n+1, "Rust", "live") for n in range(args.trials)]
+    summarize = direct_report if args.rust_direct else report
     if args.csv:
         require(not args.check_peer and args.index is None, "test mode requires --build")
-        return report(args.csv, args.records, jobs)
+        return summarize(args.csv, args.records, jobs)
     build = args.build.resolve()
     require((build/"five.enabled").exists() and overlap_enabled(build), "five-node build needed")
-    path = build/"five.csv"
+    path = build/("direct.csv" if args.rust_direct else "five.csv")
     require(1024 <= args.port <= 65535-20*len(jobs), "invalid ports")
     if args.check_peer and args.index is not None:
         require(args.index == 0, "peer control index")
         with tempfile.TemporaryDirectory(dir=build) as tmp:
-            return trial(Path(tmp), build, args.port, 8, "Rust", "live", wrong_peer=True, cpus=args.cpus)
+            return trial(Path(tmp), build, args.port, 8, "Rust", "live", wrong_peer=True, cpus=args.cpus, replies=args.replies)
     if args.index is None:
         require(args.check_peer or not path.exists(), "select a fresh directory")
         libs = os.pathsep.join([str(build/"src/BSL/build/default/src"),
@@ -473,15 +526,21 @@ def main():
                             str(Path(__file__).resolve()), *sys.argv[1:], "--index", str(i)],
                            check=True, env=dict(os.environ, LD_LIBRARY_PATH=libs))
         if not args.check_peer:
-            return report(path, args.records, jobs)
+            return summarize(path, args.records, jobs)
         return
     require(0 <= args.index < len(jobs), "index")
     cycle, arm, mode = jobs[args.index]
     load = os.getloadavg()[0]
     print("Starting", cycle, arm, mode, flush=True)
     with tempfile.TemporaryDirectory(dir=build) as tmp:
-        row = trial(Path(tmp), build, args.port+20*args.index, args.records, arm, mode, cpus=args.cpus)
+        row = trial(Path(tmp), build, args.port+20*args.index, args.records, arm, mode, cpus=args.cpus,
+                    replies=args.replies, direct=args.rust_direct)
     row.update(cycle=cycle, load1=load)
+    if args.rust_direct:
+        row["hops"] = 1
+    if args.replies:
+        limit, wait = args.replies if arm == "Rust" else ("", "")
+        row.update(reply_batch=limit, reply_wait_ms=wait)
     with path.open("a", newline="") as f:
         out = csv.DictWriter(f, fieldnames=row, lineterminator="\n")
         if not f.tell():

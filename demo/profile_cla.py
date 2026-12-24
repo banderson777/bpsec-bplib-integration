@@ -119,6 +119,7 @@ def main():
     parser.add_argument("--port", type=int, default=31000)
     parser.add_argument("--arm", choices=("C", "Rust"))
     parser.add_argument("--label")
+    parser.add_argument("--replies", help="five-node Rust reply count,wait_ms")
     args = parser.parse_args()
     if not args.meter:
         table(args.output)
@@ -131,12 +132,12 @@ def main():
             writer.writerow(PAIR.split())
             pairs(args.binary.resolve(strict=True), meter, writer, root)
         else:
-            from compare_ltp_five import trial
+            from compare_ltp_five import reply_policy, trial
             if not args.arm or not args.label or not args.build:
                 parser.error("hop profiles need --arm, --label and --build")
             samples = {}
             trial(root, args.build.resolve(strict=True), args.port, 1024, args.arm, "live",
-                  meter=meter, counters=samples)
+                  meter=meter, counters=samples, replies=reply_policy(args.replies))
             writer.writerow(HOP.split())
             for row in hops(root, args.port, 1024):
                 writer.writerow([args.label, *row])

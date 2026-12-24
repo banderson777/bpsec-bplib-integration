@@ -65,6 +65,7 @@ databases are outside this inventory.
 | `scripts/compare_ltp.py` | LTP custody trial driver, endpoint CPU clocks, validation and tables |
 | `scripts/build_cla_pairs.sh` | Build both transport adapters for the [AlmaLinux grid](alma-cla-pairs.md) in a private export |
 | `scripts/cla_meter.c` | Linux benchmark socket-byte counts and LTP session timings |
+| `scripts/measure_offer_reads.rs` | SQLite custody offer selection and read-count control |
 | `scripts/ltp_outduct.rs` | Isolated comparison of per-session and persistent LTP sockets |
 | `scripts/cla_pair.c` | C adapter bindings and loopback datagram control |
 | `scripts/cla_pair.rs` | Two logical endpoints with authenticated BP delivery and durable custody |

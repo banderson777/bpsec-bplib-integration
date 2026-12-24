@@ -66,6 +66,70 @@ class SenderMeasurement(unittest.TestCase):
                             self.assertEqual(env[prefix+"DOWNSTREAM_NODE"], str(10*(i+1)))
                             self.assertEqual(env[prefix+"UPSTREAM_NODE"], str(10*(i-1)))
 
+    def test_aggregated_series(self):
+        """Keep the one-hop control, C rows and selected Rust settings distinct."""
+        stem = "alma-ltp-aggregation"
+        doc = (DOCS/f"{stem}.md").read_text()
+        with redirect_stdout(StringIO()) as output:
+            rows = five.report(DOCS/f"{stem}.csv", 1024, list(five.plan(3)))
+        self.assertIn(output.getvalue().strip(), doc)
+        rust = [r for r in rows if r["arm"] == "Rust"]
+        self.assertEqual([(r["reply_batch"], r["reply_wait_ms"]) for r in rust], [("8", "25")]*6)
+        five.validated_rows(DOCS/f"{stem}-control.csv", 1024,
+                            [(1, "Rust" if a == "R" else "C", "live") for a in "CRRCRCCR"])
+        for name, settings in [("single", ("1", "0")), ("group", ("8", "25"))]:
+            rows = five.validated_rows(DOCS/f"{stem}-{name}.csv", 1024, [(1, "Rust", "live")]*2)
+            for row in rows:
+                self.assertEqual((row["reply_batch"], row["reply_wait_ms"]), settings)
+        direct = DOCS/f"{stem}-direct.csv"
+        jobs = [(i, "Rust", "live") for i in range(1, 4)]
+        with redirect_stdout(StringIO()):
+            rows = five.direct_report(direct, 1024, jobs)
+        self.assertTrue(all((r["reply_batch"], r["reply_wait_ms"]) == ("8", "25") for r in rows))
+        with self.assertRaises(RuntimeError):
+            five.validated_rows(direct, 1024, jobs)
+        self.assertEqual(five.reply_policy("8,25"), (8, 25))
+        self.assertEqual(five.reply_policy("32,100"), (32, 100))
+        for bad in ("0,0", "33,1", "1,1", "8,101", "1", "-1,0", "1,0,1"):
+            with self.assertRaises(ValueError):
+                five.reply_policy(bad)
+
+    def test_aggregation_probes(self):
+        """Verify the adapter table, instrumented transfers and paired SQL experiment."""
+        stem = "alma-ltp-aggregation"
+        with redirect_stdout(StringIO()) as output:
+            profile_cla.table(DOCS/f"{stem}-pairs.csv")
+        self.assertIn(output.getvalue().strip(), (DOCS/f"{stem}.md").read_text())
+        for name, field, count in [("io", "node", 5), ("hops", "edge", 4)]:
+            with (DOCS/f"{stem}-{name}.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertCountEqual([(r["build"], int(r[field])) for r in rows],
+                                  [(b, n+1) for b in ("C", "prev", "single", "Rust") for n in range(count)])
+            for row in rows:
+                if name == "io":
+                    self.assertTrue(all(int(row[k]) >= 0 for k in profile_cla.IO.split()[2:]))
+                else:
+                    self.assertTrue(int(row["data_sessions"]) >= 1025 and int(row["bytes"]) > 4194304)
+                    self.assertTrue(0 < float(row["p50_us"]) <= float(row["p95_us"]))
+                    self.assertGreater(int(row["ccs_sessions"]), 0)
+                    if row["build"] == "Rust":
+                        self.assertTrue(129 <= int(row["ccs_sessions"]) < 1025)
+        for name, field, count in [("io", "node", 5), ("hops", "edge", 4)]:
+            with (DOCS/f"{stem}-{name}-repeat.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertCountEqual([(r["build"], int(r[field])) for r in rows],
+                                  [(b, n+1) for b in ("C", "Rust") for n in range(count)])
+            if name == "hops":
+                reverse = sum(int(r["ccs_sessions"]) for r in rows if r["build"] == "Rust")
+                self.assertEqual(reverse, 705)
+        with (DOCS/f"{stem}-sql.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertCountEqual([(int(r["offers"]), int(r["limit"]), int(r["round"]), r["query"]) for r in rows],
+                              [(n, k, i, q) for n in (8, 128, 1024) for k in (1, 32)
+                               for i in range(1, 7) for q in ("old", "new")])
+        for row in rows:
+            self.assertTrue(int(row["reads"]) >= 0 and int(row["elapsed_ns"]) > 0)
+
     def test_cost_series(self):
         """Check both schedules, the bracketing controls, and isolated sender costs."""
         doc = (DOCS/"alma-ltp-cost.md").read_text()
