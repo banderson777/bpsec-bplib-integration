@@ -214,13 +214,41 @@ fn now() -> u64 {
         - 946684800000
 }
 
+struct Timing {
+    begin: Instant,
+    end: Instant,
+    marks: Vec<Instant>,
+    cpu_us: i64,
+    idle_kib: u64,
+}
+
+/// Read process memory only for separate Linux profiling runs.
+fn memory(key: &str) -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix(key))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+/// POSIX process CPU clock on the Linux x86-64 measurement host.
+fn cpu() -> i64 {
+    extern "C" {
+        fn clock() -> std::ffi::c_long;
+    }
+    // SAFETY: clock has no arguments and returns ticks at 1 MHz on this host.
+    let value = unsafe { clock() };
+    assert!(value >= 0);
+    value as i64
+}
+
 /// A separate store and link set per node. Payload generation is deterministic.
-fn endpoint(
-    args: &[String],
-    source: bool,
-    sync: &Barrier,
-    epoch: u64,
-) -> Result<(Instant, Instant)> {
+fn endpoint(args: &[String], source: bool, sync: &Barrier, epoch: u64) -> Result<Timing> {
     let lang = &args[if source { 1 } else { 2 }];
     let port: u16 = args[5].parse()?;
     assert!((1025..=65000).contains(&port));
@@ -237,6 +265,18 @@ fn endpoint(
     let payloads: Vec<Vec<u8>> = (1..=COUNT)
         .map(|i| (0..4096).map(|x| (x + i) as u8).collect())
         .collect();
+    let profile = env::var_os("CLA_METER").is_some();
+    let mut marks = Vec::new();
+    let mut idle_kib = 0;
+    let mut cpu_us = 0;
+    if profile {
+        marks.reserve_exact(COUNT as usize);
+        sync.wait();
+        if source {
+            idle_kib = memory("VmRSS:");
+            cpu_us = cpu();
+        }
+    }
     sync.wait();
     let begin = Instant::now();
     for i in 1..=COUNT {
@@ -275,6 +315,9 @@ fn endpoint(
                     Some(&wire)
                 )?);
             }
+            if profile {
+                marks.push(Instant::now());
+            }
             data.send(i, &wire)?;
             if let Some(link) = &mut ack {
                 let response = link.receive()?;
@@ -301,6 +344,9 @@ fn endpoint(
             assert_eq!(offer, ack.is_some().then_some(ct));
             frame.extend_from_slice(&plain);
             store.accept(&frame)?;
+            if profile {
+                marks.push(Instant::now());
+            }
             if let (Some(link), Some(request)) = (&mut ack, offer) {
                 let ccs = custody::encode_acceptance(Ipn(50, 0), request, now(), i)?;
                 let signed =
@@ -310,13 +356,26 @@ fn endpoint(
         }
     }
     let end = Instant::now();
+    if profile {
+        sync.wait();
+        if source {
+            cpu_us = cpu() - cpu_us;
+        }
+        sync.wait();
+    }
     drop(store);
     let saved = Store::open(path)?;
     assert_eq!(
         saved.pending_sequences(0, 100)?.len(),
         if source { 0 } else { COUNT as usize }
     );
-    Ok((begin, end))
+    Ok(Timing {
+        begin,
+        end,
+        marks,
+        cpu_us,
+        idle_kib,
+    })
 }
 
 /// Compare clocks in the same process. Use the later completion on either side.
@@ -327,8 +386,17 @@ fn main() {
     let sync = Barrier::new(2);
     thread::scope(|s| {
         let other = s.spawn(|| endpoint(&args, false, &sync, epoch).unwrap());
-        let (start, sent) = endpoint(&args, true, &sync, epoch).unwrap();
-        let (_, received) = other.join().unwrap();
-        println!("{}", sent.max(received).duration_since(start).as_nanos());
+        let tx = endpoint(&args, true, &sync, epoch).unwrap();
+        let rx = other.join().unwrap();
+        println!("{}", tx.end.max(rx.end).duration_since(tx.begin).as_nanos());
+        if !tx.marks.is_empty() {
+            println!("{} {} {}", tx.cpu_us, tx.idle_kib, memory("VmHWM:"));
+            for (sent, accepted) in tx.marks.iter().zip(rx.marks) {
+                println!(
+                    "{}",
+                    accepted.checked_duration_since(*sent).unwrap().as_nanos()
+                );
+            }
+        }
     });
 }

@@ -20,6 +20,18 @@ CHUNK = 4096
 clock = time.monotonic
 
 
+def placement(spec):
+    """Select one available CPU per endpoint or inherit scheduler placement."""
+    if spec is None:
+        return None
+    ids = spec.split(",")
+    available = os.sched_getaffinity(0)
+    if len(ids) != 5 or any(not item.isascii() or not item.isdecimal() or int(item) not in available
+                           for item in ids):
+        raise ValueError("expected five available logical CPU numbers")
+    return [str(int(item)) for item in ids]
+
+
 def profile(node, rust, port, root, count, gap):
     """Pin adjacent engine IDs, custodians and keys independently of the final destination."""
     cmd, env = node_command(root/"run", node, port)
@@ -66,7 +78,7 @@ def profile(node, rust, port, root, count, gap):
     return cmd, env
 
 
-def trial(root, build, port, count, arm, mode, *, wrong_peer=False):
+def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, counters=None, cpus=None):
     """Release one file, optionally break the route, then verify each durable store."""
     sys.path.insert(0, str(build/"rust/examples"))
     from check_cfs_epp import drained
@@ -95,6 +107,24 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False):
     due = 0
     verified_slots = 0
     prior = dict.fromkeys(NODES, "")
+
+    def snapshot():
+        """Collect process I/O and sum context switches across live threads."""
+        from collections import Counter
+        result = {}
+        for i, proc in nodes.items():
+            root = Path(f"/proc/{proc.pid}")
+            stats = Counter()
+            for line in (root/"io").read_text().splitlines():
+                key, value = line.split()
+                stats[key.rstrip(":")] = int(value)
+            for task in (root/"task").iterdir():
+                for line in (task/"status").read_text().splitlines():
+                    key, _, value = line.partition(":")
+                    if key.endswith("_ctxt_switches"):
+                        stats[key] += int(value)
+            result[i] = stats
+        return result
 
     def log(i):
         """Return the current node log."""
@@ -126,6 +156,8 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False):
         """Wait for a fresh ready notification and check the effective default on restart."""
         nonlocal verified_slots
         cmd, env = profile(i, rust, port, root, count, gap)
+        if meter:
+            env.update(LD_PRELOAD=str(meter), CLA_METER="1", LTP_HOPS="1")
         if wrong_peer and i == 2:
             # Leave the correct key, socket and LTP peer in place. Only the
             # identity authorized to release custody is deliberately different.
@@ -135,6 +167,8 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False):
         if rust:
             cmd = [build/"rust-host", "--ignored", "--exact", "secure_epp::tests::mixed_file_node",
                    "--nocapture"]
+        if cpus:
+            cmd = ["taskset", "-c", cpus[i-1], *cmd]
         if (dirs[i]/"log").exists():
             prior[i] += log(i)
         with (dirs[i]/"log").open("wb") as stream:
@@ -193,6 +227,9 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False):
         idle = memory()
         bases = {i: time.clock_gettime_ns(clocks[i]) for i in nodes}
         started = True
+        if counters is not None:
+            require(not gap and not wrong_peer, "counter probe requires a continuous transfer")
+            initial = snapshot()
         begin = clock()
         (inputs/"release").touch()
         first = wait(lambda: received(0), "first record")
@@ -247,6 +284,10 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False):
         for i in nodes:
             cpu[i] += time.clock_gettime_ns(clocks[i])-bases[i]
         started = False
+        if counters is not None:
+            for i, stats in snapshot().items():
+                stats.subtract(initial[i])
+                counters[i] = stats
         if wrong_peer:
             wait(lambda: "packet custody response:" in log(2), "peer rejection", 10)
             db = dirs[2]/"rust-bpnode.db"
@@ -403,6 +444,7 @@ def main():
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--build", type=Path)
     g.add_argument("--csv", type=Path)
+    p.add_argument("--cpus", type=placement, help="pin the five processes, e.g. 1,1,2,2,3")
     p.add_argument("--port", type=int, default=31000)
     p.add_argument("--records", type=int, default=1024)
     p.add_argument("--trials", type=int, default=3)
@@ -421,7 +463,7 @@ def main():
     if args.check_peer and args.index is not None:
         require(args.index == 0, "peer control index")
         with tempfile.TemporaryDirectory(dir=build) as tmp:
-            return trial(Path(tmp), build, args.port, 8, "Rust", "live", wrong_peer=True)
+            return trial(Path(tmp), build, args.port, 8, "Rust", "live", wrong_peer=True, cpus=args.cpus)
     if args.index is None:
         require(args.check_peer or not path.exists(), "select a fresh directory")
         libs = os.pathsep.join([str(build/"src/BSL/build/default/src"),
@@ -438,7 +480,7 @@ def main():
     load = os.getloadavg()[0]
     print("Starting", cycle, arm, mode, flush=True)
     with tempfile.TemporaryDirectory(dir=build) as tmp:
-        row = trial(Path(tmp), build, args.port+20*args.index, args.records, arm, mode)
+        row = trial(Path(tmp), build, args.port+20*args.index, args.records, arm, mode, cpus=args.cpus)
     row.update(cycle=cycle, load1=load)
     with path.open("a", newline="") as f:
         out = csv.DictWriter(f, fieldnames=row, lineterminator="\n")

@@ -17,6 +17,8 @@ import ltp_syncs
 from compare_ltp import cpu_plan, large_report, series_plan, start, validate_row
 from compare_ltp import overlap_enabled, COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
+import profile_cla
+
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
@@ -63,6 +65,68 @@ class SenderMeasurement(unittest.TestCase):
                         if i in (2, 3, 4):
                             self.assertEqual(env[prefix+"DOWNSTREAM_NODE"], str(10*(i+1)))
                             self.assertEqual(env[prefix+"UPSTREAM_NODE"], str(10*(i-1)))
+
+    def test_cost_series(self):
+        """Check both schedules, the bracketing controls, and isolated sender costs."""
+        doc = (DOCS/"alma-ltp-cost.md").read_text()
+        for suffix in ("", "-pinned"):
+            with redirect_stdout(StringIO()) as output:
+                rows = five.report(DOCS/f"alma-ltp-cost{suffix}.csv", 1024, list(five.plan(3)))
+            self.assertEqual(len(rows), 12)
+            self.assertIn(output.getvalue().strip(), doc)
+        for suffix, order in [("control", "CRRCRCCR"), ("old", "RR"), ("new", "RR")]:
+            cases = [(1, "Rust" if c == "R" else "C", "live") for c in order]
+            five.validated_rows(DOCS/f"alma-ltp-cost-{suffix}.csv", 1024, cases)
+        with (DOCS/"alma-ltp-cost-micro.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual([r["reuse"] for r in rows], ["false", "true", "true", "false"]*3)
+        for row in rows:
+            self.assertEqual(int(row["sessions"]), 4096)
+            self.assertTrue(0 < int(row["cpu_ns"]) <= int(row["elapsed_ns"]))
+
+    def test_socket_profiles(self):
+        """Check complete pair coverage, all four links and per-process I/O counters."""
+        with redirect_stdout(StringIO()) as output:
+            profile_cla.table(DOCS/"alma-ltp-cost-pairs.csv")
+        self.assertIn(output.getvalue().strip(), (DOCS/"alma-ltp-cost.md").read_text())
+        for suffix, column, count in [("hops", "edge", 4), ("io", "node", 5)]:
+            with (DOCS/f"alma-ltp-cost-{suffix}.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertCountEqual([(r["build"], int(r[column])) for r in rows],
+                                  [(b, i+1) for b in ("C", "prev", "Rust") for i in range(count)])
+            for row in rows:
+                if column == "edge":
+                    self.assertGreaterEqual(int(row["data_sessions"]), 1025)
+                    self.assertGreater(int(row["ccs_sessions"]), 0)
+                    self.assertGreater(int(row["bytes"]), 4194304)
+                    self.assertTrue(0 < float(row["p50_us"]) <= float(row["p95_us"]))
+                else:
+                    self.assertTrue(all(int(row[k]) >= 0 for k in profile_cla.IO.split()[2:]))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"broken.csv"
+            path.write_text((DOCS/"alma-ltp-cost-pairs.csv").read_text().splitlines()[0]+"\n")
+            with self.assertRaises(ValueError):
+                profile_cla.table(path)
+
+    def test_profile_bounds(self):
+        """Reject missing reports, ambiguous CPU maps and nonpositive latency."""
+        with patch.object(five.os, "sched_getaffinity", return_value={0, 2}, create=True):
+            self.assertIsNone(five.placement(None))
+            self.assertEqual(five.placement("0,2,2,0,2"), list("02202"))
+            for bad in ("", "0,2", "0,0,0,0,1", "0,2,2,0,-1"):
+                with self.assertRaises(ValueError):
+                    five.placement(bad)
+        self.assertEqual(profile_cla.timing(range(1000, 21000, 1000)), (10.5, 19))
+        with self.assertRaises(ValueError):
+            profile_cla.timing([0])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for i in range(1, 6):
+                path = root/"run"/f"node{i}"/"socket.bin"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(struct.pack("=6Q", 100, 42, 31000+i+1, 3, i, 1))
+            with self.assertRaisesRegex(ValueError, "missing report"):
+                list(profile_cla.hops(root, 31000, 1024))
 
     def test_five_series(self):
         """Regenerate the five-node tables with the complete-delivery checks."""
