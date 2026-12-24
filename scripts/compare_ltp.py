@@ -200,7 +200,7 @@ def rx_sample(pid):
 
 
 def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, chunk=CHUNK,
-          cpus=(None, None, None), reply_slots=None, memory=None):
+          cpus=(None, None, None), reply_slots=None, memory=None, publication=False):
     """Run one bounded file transfer with fresh encrypted, authenticated state."""
     require(1 <= count <= 4095 and 1 <= chunk <= 8192-40, "direct fixture bounds")
     allowed = os.sched_getaffinity(0)
@@ -220,6 +220,38 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
     hop.write_bytes(os.urandom(64))
     children = []
 
+    # Optionally time publication separately from release of source custody.
+    # Walk only the new prefix, so a slow subscriber does not force repeated
+    # scans of a thousand already published records.
+    timing = False
+    published = next_record = 0
+    if publication:
+        record_lengths = [p.stat().st_size for p in sorted((src/"input").glob("*.adu"))]
+        require(len(record_lengths) == count+1, "unexpected application fixture")
+
+    def delivered():
+        """Stop at the last expected file length and EOF, before byte verification."""
+        nonlocal next_record, published
+        while next_record <= count:
+            if receiver == "C":
+                if next_record == count:
+                    if not (sink/"output/complete").exists():
+                        return False
+                    break
+                path = sink/"output"/f"ground-{next_record:06d}.ts"
+                length = chunk
+            else:
+                path = sink/f"record-{next_record}.adu"
+                length = record_lengths[next_record]
+            try:
+                if path.stat().st_size != length:
+                    return False
+            except FileNotFoundError:
+                return False
+            next_record += 1
+        published = time.monotonic_ns()
+        return True
+
     def wait(condition, timeout=15, interval=.005):
         """Bound each phase and catch early endpoint exits."""
         deadline = time.monotonic()+timeout
@@ -228,6 +260,8 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
                 require(proc.poll() is None, f"node exited with status {proc.returncode}")
             if memory is not None:
                 memory.poll()
+            if publication and timing and not published:
+                delivered()
             if condition():
                 return
             time.sleep(interval)
@@ -275,6 +309,7 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
             initial = [rx_sample(p.pid) for p in reversed(children)]
         cpu = [time.clock_gettime_ns(clock) for clock in clocks]
         begin = time.monotonic_ns()
+        timing = True
         gate.touch()
         trace = src / "tx.bin"
         # Lower bound from the record plus its application header, and EOF.
@@ -287,6 +322,8 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
             memory.stop()
         if workers:
             final = [rx_sample(p.pid) for p in reversed(children)]
+        if publication:
+            wait(lambda: published > 0, 30, .001)
         if receiver == "C":
             wait(lambda: (sink / "output/complete").exists() and custody_count(runtime, 5) == 0)
             verify(runtime, 0)
@@ -306,6 +343,8 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
         raw = trace.read_bytes()
         result = measurement(raw, port, begin, end, blocked, receiver, sender,
                              sync_file.read_bytes() if sync_file.exists() else None, count, chunk)
+        if publication:
+            result.update(publication_s=(published-begin)/1e9, through_both_s=(max(published,end)-begin)/1e9)
         result.update(reverse_checkpoints=len(replies), release_to_last_ccs_s=(max(replies)-begin)/1e9)
         reports = [t for t, _, k, _ in struct.iter_unpack("=QQQQ", raw) if begin <= t <= end and k == 8]
         result["ccs_to_report_ms"] = ((max(reports)-max(replies))/1e6

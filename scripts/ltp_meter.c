@@ -16,7 +16,7 @@
 
 static int output = -1, sync_output = -1, data_port;
 static _Thread_local uint64_t last_ack;
-static int sink_profile, late_ccs;
+static int sink_profile, late_ccs, reverse_report_port;
 
 static uint64_t stamp(void)
 {
@@ -59,6 +59,10 @@ __attribute__((constructor)) static void init_meter(void)
     if (!port) return;
     data_port = atoi(port);
     const char *node = getenv("BPNODE_DEMO_NODE");
+    /* The destination sends data reports from the induct ten ports below
+     * its reverse CCS target. Include these only for duplex accounting. */
+    if (getenv("METER_BOTH") && data_port > 10)
+        reverse_report_port = data_port - 10;
     late_ccs = getenv("METER_LATE_CCS") && node && node[0] == '5' && !node[1];
     sink_profile = getenv("METER_SINK_SYNCS") && node && node[0] == '5' && !node[1];
     output = open("tx.bin", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -85,7 +89,8 @@ static void record(int fd, const struct sockaddr *addr, ssize_t sent, const unsi
         getsockname(fd, (struct sockaddr *)&local, &size);
     }
     if (peer.sin_addr.s_addr == htonl(INADDR_LOOPBACK) &&
-        (dest == data_port || ntohs(local.sin_port) == data_port + 10))
+        (dest == data_port || ntohs(local.sin_port) == data_port + 10 ||
+         (reverse_report_port && ntohs(local.sin_port) == reverse_report_port)))
     {
         if (!bytes) _exit(94);
         uint64_t row[] = {stamp(), sent, *bytes, dest};

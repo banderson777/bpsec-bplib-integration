@@ -59,6 +59,12 @@ databases are outside this inventory.
 | `integration/epp_hdtn_compare.cpp` | Standalone HDTN encoder comparison |
 | `integration/test_epp.py` | Header, invalid packet, size and peer isolation tests |
 | `scripts/build_ltp_direct.sh` | Private two-node [LTP benchmark](wsl-ltp.md) build via `scripts/build_secure.sh` |
+| `scripts/build_ltp_cost.sh` | Build the single-hop component experiment inside a disposable direct build |
+| `scripts/ltp_cost.c` | Bind native C LTP and BSL operations and count UDP sends |
+| `scripts/ltp_cost.rs` | Exercise both implementations with the same BP codec, storage and validation |
+| `scripts/compare_ltp_cost.py` | Schedule encryption, custody and storage combinations and sample both endpoints |
+| `scripts/ltp_file_controls.py` | Measure native encrypted file transfers on XFS and tmpfs |
+| `scripts/report_ltp_cost.py` | Validate all 96 trials and regenerate the [single-hop cost tables](alma-ltp-isolation.md) |
 | `scripts/ltp_meter.c` | Linux UDP send timing, ACK-thread syncs and optional receiver sync or delayed CCS probes |
 | `scripts/compare_ltp_five.py` | Five-node protected LTP comparison, custody restart checks and measurements |
 | `scripts/compare_ltp_queues.py` | Protected LTP reply capacity sweep, process memory sampling and results |

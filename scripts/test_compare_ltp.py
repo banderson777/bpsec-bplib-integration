@@ -17,6 +17,7 @@ import ltp_syncs
 from compare_ltp import cpu_plan, large_report, series_plan, start, validate_row
 from compare_ltp import overlap_enabled, COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
+import report_ltp_cost as costs
 import profile_cla
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -65,6 +66,34 @@ class SenderMeasurement(unittest.TestCase):
                         if i in (2, 3, 4):
                             self.assertEqual(env[prefix+"DOWNSTREAM_NODE"], str(10*(i+1)))
                             self.assertEqual(env[prefix+"UPSTREAM_NODE"], str(10*(i-1)))
+
+    def test_cost_report(self):
+        """Rebuild each published table and require all repeated measurements."""
+        cells = costs.component_rows(DOCS/"alma-ltp-isolation.csv")
+        self.assertEqual(len(cells), 24)
+        self.assertEqual({len(v) for v in cells.values()}, {3})
+        with redirect_stdout(StringIO()) as output:
+            costs.report(DOCS)
+        report = (DOCS/"alma-ltp-isolation.md").read_text()
+        tables = output.getvalue().strip().split("\n\n")
+        self.assertEqual(len(tables), 4)
+        for table in tables:
+            self.assertIn(table, report)
+
+    def test_cost_incomplete(self):
+        """Reject missing rows, missing control traffic and mislabeled timing."""
+        path = DOCS/"alma-ltp-isolation.csv"
+        with path.open() as stream:
+            first = next(csv.DictReader(stream))
+        with self.assertRaisesRegex(ValueError, "missing datagrams"):
+            costs.cost.validate(dict(first, rx_packets=0))
+        with tempfile.TemporaryDirectory() as tmp:
+            partial = Path(tmp)/"partial.csv"
+            partial.write_text("\n".join(path.read_text().splitlines()[:-1]))
+            with self.assertRaises(ValueError):
+                costs.component_rows(partial)
+        with self.assertRaisesRegex(ValueError, "wrong publication profile"):
+            costs.file_rows(DOCS/"alma-ltp-isolation-native.csv", True)
 
     def test_aggregated_series(self):
         """Keep the one-hop control, C rows and selected Rust settings distinct."""

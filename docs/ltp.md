@@ -1,5 +1,6 @@
 # Optional LTP convergence layer
 
+See the [single-hop cost comparison](alma-ltp-isolation.md) for endpoint encryption, persistent storage, signed custody and destination file delivery on AlmaLinux.
 For [single-hop file throughput and receiver scheduling](wsl-ltp.md), see the WSL comparison.
 For [C custody-response latency](wsl-ltp-ccs.md) and the [AlmaLinux CLA grid](alma-cla-pairs.md), see the follow-up tests.
 For the [worker wakeup fix and response timing breakdown](wsl-ltp-wakeup.md), see the paired queue tests.
