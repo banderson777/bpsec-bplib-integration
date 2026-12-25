@@ -37,6 +37,7 @@ static const char integrity_name[] = "five-node-integrity";
 static const char upstream_name[] = "epp-ccs-sign";
 static const char downstream_name[] = "epp-ccs-verify";
 static unsigned epp_node;
+static BPLib_RoverPath rover;
 #endif
 
 /** Mock BPA callback that constructs the security-source EID pinned for the current transform. */
@@ -155,6 +156,39 @@ int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity
 }
 
 #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
+/** Provision one directed contact group. Do not infer a peer from a packet. */
+int BPLib_BSL_RoverPath(const char *flow, unsigned slot, BPLib_RoverPath *path)
+{
+    if (!flow || !path) return -1;
+    unsigned src, dst, via = 0;
+    if (!strcmp(flow, "science")) { src = 20; dst = 50; }
+    else if (!strcmp(flow, "command")) { src = 50; dst = 20; }
+    else if (!strcmp(flow, "suit")) { src = 10; dst = 40; via = 20; }
+    else return -1;
+
+    if (slot == 1) *path = (BPLib_RoverPath){src, dst, src, 0, via ? via : dst, 0};
+    else if (slot == 2 && via) *path = (BPLib_RoverPath){src, dst, via, src, dst, 2};
+    else if (slot == 5) *path = (BPLib_RoverPath){src, dst, dst, via ? via : src, 0, via ? 3 : 2};
+    else return -1;
+    return 0;
+}
+
+/** Independent process-local keys for a single rover flow. */
+int BPLib_BSL_RoverInit(const char *flow, unsigned slot, const uint8_t *aes,
+                        const uint8_t *up, const uint8_t *down)
+{
+    BPLib_RoverPath p;
+    if (BPLib_BSL_RoverPath(flow, slot, &p) ||
+        (aes != NULL) != (slot != 2) || (up != NULL) != (p.previous != 0) ||
+        (down != NULL) != (p.next != 0) || (up && down && !memcmp(up, down, 64)) ||
+        init_profile(aes, NULL, 0, false, up, down)) return -1;
+    rover = p;
+    epp_node = p.local;
+    first_source = last_source = p.source;
+    destination_node = p.destination;
+    return 0;
+}
+
 /** The linear lab numbers its IPN nodes 10 through 50 in steps of ten.
  * Only endpoints receive an AES key. A relay has distinct per-hop keys. */
 int BPLib_BSL_EppInit(unsigned local, const uint8_t *aes, const uint8_t *up, const uint8_t *down)
@@ -214,6 +248,7 @@ void BPLib_BSL_SecurityClose(void)
     initialized = false;
 #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
     epp_node = 0;
+    rover = (BPLib_RoverPath){0};
 #endif
     pthread_mutex_unlock(&mutex);
 }
@@ -409,7 +444,8 @@ static int transform(bool protect, bool bcb_only, bool append_tag, const void *i
     pthread_mutex_lock(&mutex);
     if (!initialized ||
 #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
-        (epp_node && epp_node != 10 && epp_node != 50) ||
+        (rover.local ? (protect ? rover.local != rover.source : rover.local != rover.destination)
+                     : (epp_node && epp_node != 10 && epp_node != 50)) ||
 #endif
         (bcb_only && (integrity_only || integrity_enabled)))
     {
@@ -559,15 +595,27 @@ int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,
     pthread_mutex_lock(&mutex);
     int status = -1;
     mock_bpa_ctr_t ctr;
-    if (!initialized || !epp_node || (sign ? epp_node == 10 : epp_node == 50)) goto unlock;
+    if (!initialized || !epp_node ||
+        (rover.local ? !(sign ? rover.previous : rover.next)
+                     : (sign ? epp_node == 10 : epp_node == 50))) goto unlock;
     mock_bpa_ctr_init(&ctr);
     if (BSL_Data_CopyFrom(&ctr.encoded, size, input) || mock_bpa_ctr_decode(&ctr)) goto done;
     MockBPA_Bundle_t *bundle = ctr.bundle;
-    wire_source = sign ? epp_node : epp_node + 10;
+    unsigned receiver;
+    if (rover.local)
+    {
+        wire_source = sign ? rover.local : rover.next;
+        receiver = sign ? rover.previous : rover.local;
+    }
+    else
+    {
+        wire_source = sign ? epp_node : epp_node + 10;
+        receiver = wire_source - 10;
+    }
     if (bundle->primary_block.crc_type == BSL_BUNDLECRCTYPE_NONE ||
         (bundle->primary_block.flags != 2 && bundle->primary_block.flags != 6) ||
         !ipn(&bundle->primary_block.src_node_id, 0, wire_source, 0) ||
-        !ipn(&bundle->primary_block.dest_eid, 0, wire_source - 10, 0)) goto done;
+        !ipn(&bundle->primary_block.dest_eid, 0, receiver, 0)) goto done;
 
     MockBPA_CanonicalBlock_t *payload = NULL, *bib = NULL;
     bool age = false;

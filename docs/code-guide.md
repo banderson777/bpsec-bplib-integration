@@ -64,6 +64,9 @@ databases are outside this inventory.
 | `scripts/ltp_cost.rs` | Exercise both implementations with the same BP codec, storage and validation |
 | `scripts/compare_ltp_cost.py` | Schedule encryption, custody and storage combinations and sample both endpoints |
 | `scripts/ltp_file_controls.py` | Measure native encrypted file transfers on XFS and tmpfs |
+| `scripts/rover.py` | Run concurrent protected rover traffic and negative controls |
+| `scripts/report_rover.py` | Validate and summarize per-flow, worker and hop measurements |
+| `scripts/test_rover.py` | Check mission topology, BSL key roles and published evidence |
 | `scripts/compare_ltp_groups.py` | Pair the prior application and configurable source and release groups on encrypted LTP |
 | `scripts/report_ltp_groups.py` | Validate raw timing and sync events and rebuild the [group commit report](alma-ltp-groups.md) |
 | `scripts/compare_ltp_sqlite.py` | Run alternating encrypted native file tests and matched WAL page-size controls |

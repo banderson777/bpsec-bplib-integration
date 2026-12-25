@@ -1,5 +1,6 @@
 # Optional LTP convergence layer
 
+See [concurrent rover operation](alma-rover.md) for simultaneous science, suit relay and command delivery under one BP identity.
 See [group commits and custody releases](alma-ltp-groups.md) for source and release limits, per-endpoint sync activity and simultaneous rover roles.
 For the [SQLite write and transaction comparison](alma-ltp-sqlite.md), see the paired encrypted file transfers and page-size controls.
 See the [single-hop cost comparison](alma-ltp-isolation.md) for endpoint encryption, persistent storage, signed custody and destination file delivery on AlmaLinux.

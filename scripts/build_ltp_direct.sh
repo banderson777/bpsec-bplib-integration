@@ -25,13 +25,15 @@ burst = os.environ.get("LTP_FIVE_DELIVERY", "1")
 if burst not in ("1", "8"):
     raise SystemExit("LTP_FIVE_DELIVERY must be 1 or 8")
 if burst == "8":
-    change('../rust/examples/support/secure_epp_tests.rs',
-           '            assert!(RustBpNode_Deliver(50, file_delivery) >= 0);',
+    fixture = '../rust/examples/support/secure_epp_tests.rs'
+    dest = 'p.dest.0' if 'RustBpNode_Deliver(p.dest.0, file_delivery)' in Path(fixture).read_text() else '50'
+    change(fixture,
+           f'            assert!(RustBpNode_Deliver({dest}, file_delivery) >= 0);',
            """            for _ in 0..8 {
                 let delivered=RustBpNode_Deliver(50, file_delivery);
                 assert!(delivered>=0);
                 if delivered==0 {break;}
-            }""")
+            }""".replace("Deliver(50,", "Deliver("+dest+","))
     Path('../five.delivery8').touch()
 
 if not five:
@@ -40,7 +42,10 @@ if not five:
     bridge = 'integration/bplib_bsl_security.c'
     change(bridge, 'wire_source = sign ? epp_node : epp_node + 10;',
            'wire_source = sign ? epp_node : 50;')
-    change(bridge, 'wire_source - 10, 0))', '10, 0))')
+    if 'receiver = wire_source - 10;' in Path(bridge).read_text():
+        change(bridge, 'receiver = wire_source - 10;', 'receiver = 10;')
+    else:
+        change(bridge, 'wire_source - 10, 0))', '10, 0))')
     demo = 'bpnode/fsw/src/bpnode_demo.c'
     change(demo, 'pattern((node - 1) * 10, (node - 1) * 10, 0, 0)', 'pattern(10, 10, 0, 0)')
     change(demo, 'entry->ClaInPort = base + node;', 'entry->ClaInPort = base + 2;')

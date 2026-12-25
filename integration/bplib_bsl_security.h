@@ -15,6 +15,14 @@
  */
 
 #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
+/** Pinned role in a concurrent LTP mission. Worker slots are 1, 2 and 5. */
+typedef struct {
+    unsigned source, destination, local, previous, next, ingress;
+} BPLib_RoverPath;
+int BPLib_BSL_RoverPath(const char *flow, unsigned slot, BPLib_RoverPath *path);
+int BPLib_BSL_RoverInit(const char *flow, unsigned slot, const uint8_t *aes,
+                        const uint8_t *up, const uint8_t *down);
+
 /** Initialize the five-node direct EPP or LTP custody policy.
  * Keep the original Epp API names for compatibility. These transforms
  * operate on complete BP bundles independent of link framing.
