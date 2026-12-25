@@ -64,6 +64,15 @@ databases are outside this inventory.
 | `scripts/ltp_cost.rs` | Exercise both implementations with the same BP codec, storage and validation |
 | `scripts/compare_ltp_cost.py` | Schedule encryption, custody and storage combinations and sample both endpoints |
 | `scripts/ltp_file_controls.py` | Measure native encrypted file transfers on XFS and tmpfs |
+| `integration/rover_contact.h` | Byte scheduler ABI and three class service state |
+| `integration/rover_contact.c` | C weighted service and command reservation |
+| `integration/rover_contact_test.c` | Cross-language byte shares and decision transcript |
+| `integration/rover_radio.c` | Shared UDP gateway and propagation queues |
+| `scripts/build_rover_radio.sh` | Link either native policy with the same gateway |
+| `scripts/run_rover_radio.sh` | Compare FIFO and priority service on four independent radios |
+| `scripts/rover_radio.py` | Direct peers to the contact and audit serialized traffic |
+| `scripts/report_rover_radio.py` | Check and report constrained link trials |
+| `scripts/test_rover_radio.py` | Exercise session routing and measurement validation |
 | `scripts/rover.py` | Run concurrent protected rover traffic and negative controls |
 | `scripts/report_rover.py` | Validate and summarize per-flow, worker and hop measurements |
 | `scripts/test_rover.py` | Check mission topology, BSL key roles and published evidence |

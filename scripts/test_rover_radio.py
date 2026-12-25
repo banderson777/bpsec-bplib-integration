@@ -1,0 +1,95 @@
+"""Validate constrained rover evidence and exercise real LTP gateway mappings."""
+import json
+import os
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import report_rover_radio as report
+
+
+class Evidence(unittest.TestCase):
+    """Verify each policy, load and published result independently."""
+
+    def test_report(self):
+        """Rebuild all tables including per-link latency and duplex overhead."""
+        with redirect_stdout(StringIO()) as output:
+            report.report()
+        doc = report.RAW.with_suffix(".md").read_text()
+        for table in output.getvalue().strip().split("\n\n"):
+            self.assertIn(table, doc)
+
+    def test_repeat(self):
+        """Check the separate Rust FIFO diagnostic repeats without pooling trials."""
+        path = report.RAW.with_name("alma-rover-contact-repeat.jsonl")
+        rows = [json.loads(s) for s in path.read_text().splitlines()]
+        report.validate(rows, repeats=True)
+        with self.assertRaises(ValueError):
+            report.validate(rows[:1], repeats=True)
+
+    def test_controls(self):
+        """Reject missing or repeated trials and altered contact parameters."""
+        rows = [json.loads(s) for s in report.RAW.read_text().splitlines()]
+        live = next(r for r in rows if r["mode"] == "live" and not r["radio"]["fifo"])
+        gap = next(r for r in rows if r["mode"] == "restart")
+        negative = next(r for r in rows if r["mode"] == "negative")
+        for arr in (rows[:-1],rows+rows[:1]):
+            with self.assertRaises(ValueError):
+                report.validate(arr)
+        for target,k,bad in [(live["radio"],"reserve",0), (live["radio"],"cmd_contention",0),
+                             (live["radio"],"bps",512000), (live["radio"],"delay_ms",[0]*4),
+                             (live["flows"]["command"]["links"][0],"p50_ms",40),
+                             (gap,"retained",0), (negative,"bad_ccs_rejected",False)]:
+            with patch.dict(target,{k: bad}), self.assertRaises(ValueError):
+                report.validate(rows)
+
+
+@unittest.skipUnless(os.environ.get("RADIO_DIR"), "set RADIO_DIR to exercise both native radios")
+class Gateway(unittest.TestCase):
+    """Exercise routing only, with minimal LTP headers and no payload crypto."""
+
+    def test_repair(self):
+        """Forward repairs only on an established engine, session and source port."""
+        for backend in ("C","Rust"):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as tmp:
+                self.exchange(Path(tmp), backend)
+
+    def exchange(self, root, backend):
+        """Use local sockets to observe each return mapping and reject cross-session input."""
+        exe = Path(os.environ["RADIO_DIR"])/f"contact-{backend}"
+        addr = "127.0.0.1"
+        gateway = (addr,36102)
+        cmd = [exe,"36000","36100","128000","8","1","1","4","25","1","1","1","1","0"]
+        with (socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as source,
+              socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sink,
+              socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as other,
+              (root/"log").open("w") as log):
+            sink.bind((addr,36002))
+            source.settimeout(1)
+            sink.settimeout(1)
+            proc = subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=log,text=True)
+            try:
+                self.assertEqual(proc.stdout.readline(),"ready\n")
+                # Engine 2100000, session 7, no extensions.
+                fields = bytes([129,128,150,32,7,0])
+                source.sendto(bytes([1])+fields,gateway)
+                source.sendto(bytes([0])+fields,gateway)
+                self.assertEqual(sink.recvfrom(64),(bytes([0])+fields,gateway))
+                other.sendto(bytes([1])+fields,gateway)
+                source.sendto(bytes([1])+fields+b"repair",gateway)
+                self.assertEqual(sink.recvfrom(64),(bytes([1])+fields+b"repair",gateway))
+                sink.sendto(bytes([8])+fields,gateway)
+                self.assertEqual(source.recvfrom(64),(bytes([8])+fields,gateway))
+            finally:
+                proc.terminate()
+                proc.wait(5)
+                proc.stdout.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

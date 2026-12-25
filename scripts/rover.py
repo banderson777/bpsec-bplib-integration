@@ -109,7 +109,7 @@ def links(root, flow, port, size, start, end):
     return rows
 
 
-def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
+def trial(lab, build, meter, lang, port, count, mode, suit_window=None, contact=None):
     """Start the full mission, release bulk inputs then inject a command burst under load."""
     sys.path.insert(0, str(build/"rust/examples"))
     from check_cfs_epp import drained
@@ -118,6 +118,8 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
     prior, baseline, totals = defaultdict(str), {}, defaultdict(lambda: [0, 0])
     ports = {f: port+20*n for n, f in enumerate(PATHS)}
     sizes = {f: (64, 256) if f == "command" else (count, 4096) for f in PATHS}
+    if contact:
+        sizes = {"science": (6, 4096), "suit": (48, 4096), "command": (2, 256)}
     keys = [(f, i) for f in PATHS for i in SLOTS[f]]
     for flow, (n, width) in sizes.items():
         root = lab/flow
@@ -159,6 +161,8 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
         """Reject identity or key profile errors before releasing any application input."""
         f, i = k
         cmd, env = configure(lab/f, build, meter, rust, f, i, ports[f], sizes[f][0])
+        if contact:
+            contact.configure(env, f, rust, ports[f])
         if suit_window and k == ("suit", 1):
             env["BPNODE_DEMO_SOURCE_CUSTODY_WINDOW"] = str(suit_window)
         if mode == "negative" and k == ("science", 1):
@@ -174,7 +178,10 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
         require(f"ROVER flow={f} local={ids[SLOTS[f].index(i)]} source={ids[0]} destination={ids[-1]}"
                 in log(k), f"identity {k}")
         if not rust:
-            require("WSL retransmit_ms=1000" in log(k) and "LTP authenticated custody enabled" in log(k),
+            if contact:
+                ms = contact.config["timers"][f][1]
+                require(f"ROVER contact_base={ports[f]+100} custody_ms={ms}" in log(k), "radio settings")
+            require((contact or "WSL retransmit_ms=1000" in log(k)) and "LTP authenticated custody enabled" in log(k),
                     "C timer or security")
         if suit_window and k == ("suit", 1):
             require(any(line.endswith(f"source_custody_window={suit_window}") for line in log(k).splitlines()),
@@ -237,6 +244,9 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
         return complete()
 
     rover = list(ROVER.items())
+    if contact:
+        processes["radio"] = contact.proc
+        rover.append("radio")
     try:
         for k in reversed(keys):
             launch(k)
@@ -256,7 +266,7 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
                  "positive controls")
             time.sleep(2.2)
             require(all(p.poll() is None for p in processes.values()), "worker failed closed by exit")
-            require(not any(published("command", j) for j in range(65)), "unauthenticated command")
+            require(not any(published("command", j) for j in range(sizes["command"][0]+1)), "unauthenticated command")
             require(not list(dirs["command", 5].glob("record-*.adu")) and
                     not list((dirs["command", 5]/"receipts").glob("*.adu")), "command receipt")
             for f in ("science", "command"):
@@ -280,7 +290,7 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
                     "missing authentication rejection evidence")
             return dict(build=lang, mode=mode, command_delivered=0, custody_retained=True,
                         bad_command_rejected=True, bad_ccs_rejected=True)
-        wait(lambda: sample() or all(published(f, 7) for f in began), "bulk progress")
+        wait(lambda: sample() or all(published(f, 0 if contact else 7) for f in began), "bulk progress")
         began["command"] = clock()
         (sources["command"]/"release").touch()
         wait(lambda: sample() or "command" in done, "commands")
@@ -307,14 +317,44 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
 
             interrupt(orb)
             down = clock()
-            wait(lambda: sample() or (clock()-down > 300_000_000 and len(held()) >= 4),
-                 "custody backlog", 8)
+            def return_quiet():
+                """Drain the delayed orbiter return path before snapshotting the router.
+
+                An acceptance emitted just before the receiver stops remains valid
+                during the outage. Compare both socket traces for the reverse link
+                with gateway dispatches and allow serialization plus propagation.
+                """
+                sent = 0
+                for key in (orb, relay):
+                    raw = (dirs[key]/"socket.bin").read_bytes()
+                    if len(raw) % 48:
+                        return False
+                    sent += sum(dst == ports["suit"]+113 for _, _, dst, *_ in
+                                struct.iter_unpack("=6Q", raw))
+                records = [line.split() for line in contact.path.read_text().splitlines()
+                           if line.startswith("tx 5 ")]
+                if not records or len(records) != sent or len(records[-1]) != 8:
+                    return False
+                _, _, size, dispatch, *_ = records[-1]
+                wire_ns = math.ceil(int(size)*8e9/contact.config["bps"])
+                settle = wire_ns + contact.config["delay_ms"][2]*1_000_000 + 150_000_000
+                return clock() >= int(dispatch) + settle
+
+            def ready_to_crash():
+                """Keep the original retention test after all valid replies in flight."""
+                sample()
+                return (clock()-down > 300_000_000 and len(held()) >= 4
+                        and (not contact or return_quiet()))
+
+            wait(ready_to_crash, "custody backlog and reverse drain", 10)
             interrupt(relay)
             pending = held()
             retained = len(pending)
             require(retained >= 4, "missing durable custody")
             launch(relay)
             wait(lambda: sample() or clock()-down >= 2_000_000_000, "outage")
+            if contact:
+                require(return_quiet(), "unexpected return traffic during outage")
             require(pending <= held(), "lost offers on restart")
             restore = clock()
             offline = (restore-down)/1e9
@@ -324,9 +364,9 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
             recovery = (done["suit"]-restore)/1e9
             require(recovery > 0, "unexpected delivery during outage")
         end = wait(empty, "durable drain", 30)
-        for k in keys:
+        for k in processes:
             delta(k)
-        for _ in range(20):
+        for _ in range(36 if contact else 20):
             time.sleep(.1)
             require(empty() and all(p.poll() is None for p in processes.values()), "unstable drain")
         flows = {}
@@ -345,14 +385,14 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
                     history = prior[f, i]+log((f, i))
                     require((i == 1 or "DEMO LTP signed CCS" in history) and
                             (i == 5 or "DEMO LTP verified CCS" in history), "C hop security")
-            hops = links(lab/f, f, ports[f], n*width, began["command"], done["command"])
+            hops = links(lab/f, f, ports[f]+(100 if contact else 0), n*width, began["command"], done["command"])
             require(all(r["overlapping"] > 0 and r["observed"] >= n+1 for r in hops),
                     "no concurrent packet evidence or incomplete exchanges")
             elapsed = (done[f]-began[f])/1e9
             cpu, writes = totals[f, ROVER[f]]
             flows[f] = dict(bytes=n*width, first_ms=(first[f]-began[f])/1e6, seconds=elapsed,
                             mbps=n*width*8e-6/elapsed, cpu_s=cpu/1e9, writes=writes, links=hops)
-        return dict(build=lang, mode=mode, threads=threads,
+        result = dict(build=lang, mode=mode, threads=threads,
                     blocked=sum((prior[k]+log(k)).count("operation would block") for k in keys),
                     busy=sum((prior[k]+log(k)).count("database is locked") for k in keys),
                     refused=sum((prior[k]+log(k)).count("Connection refused") for k in keys),
@@ -361,11 +401,21 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None):
                     timers_ms=[1000]*3, cpu_s=sum(totals[k][0] for k in rover)/1e9,
                     all_cpu_s=sum(v[0] for v in totals.values())/1e9,
                     load=os.getloadavg()[0])
+        if contact:
+            del result["timers_ms"]
+            result["radio"] = contact.verify(flows)
+            result["radio_cpu_s"] = totals["radio"][0]/1e9
+            result["radio_writes"] = totals["radio"][1]
+        return result
     except Exception:
         for k in processes:
+            if k == "radio":
+                print(contact.path.read_text()[-550:], file=sys.stderr)
+                continue
             print(k, log(k)[-470:], file=sys.stderr)
         raise
     finally:
+        processes.pop("radio", None)
         for k in list(processes):
             stop(k)
 
@@ -383,7 +433,23 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--modes", nargs="+", choices=["live", "restart", "negative"], default=["live", "restart"])
     parser.add_argument("--suit-window", type=int, help="C-only suit source custody window")
+    parser.add_argument("--radio", action="store_true")
+    parser.add_argument("--fifo", action="store_true")
+    parser.add_argument("--weights", type=int, nargs=3, default=[1,1,4])
+    parser.add_argument("--bps", type=int, default=128000)
+    parser.add_argument("--slots", type=int, default=128)
+    parser.add_argument("--reserve", type=int, help="minimum command percentage, default 25")
     args = parser.parse_args()
+    if args.radio:
+        import rover_radio
+        require(args.port <= 65380 and args.count == 1024, "radio uses a fixed lunar workload")
+        if args.reserve is None:
+            args.reserve = 0 if args.fifo else 25
+        require(0 <= args.reserve <= 95 and not (args.fifo and args.reserve)
+                and all(1 <= n <= 100 for n in args.weights) and 8 <= args.slots <= 4096
+                and 8000 <= args.bps <= 1000000000, "invalid radio policy")
+    elif args.fifo or args.reserve is not None or args.weights != [1,1,4] or args.bps != 128000 or args.slots != 128:
+        parser.error("contact options require --radio")
     if args.suit_window is not None:
         require(args.arms == ["C"] and 1 <= args.suit_window <= 1024 and
                 "negative" not in args.modes, "window requires a C positive-control run")
@@ -398,8 +464,14 @@ def main():
                     if mode == "negative" and index:
                         continue
                     with tempfile.TemporaryDirectory(dir=build) as tmp:
-                        result = trial(Path(tmp), build, args.meter.resolve(strict=True),
-                                       arm, args.port, args.count, mode, args.suit_window)
+                        radio = (rover_radio.Contact(build, Path(tmp), arm, args.port,
+                                                     rover_radio.profile(args)) if args.radio else None)
+                        try:
+                            result = trial(Path(tmp), build, args.meter.resolve(strict=True), arm,
+                                           args.port, args.count, mode, args.suit_window, radio)
+                        finally:
+                            if radio:
+                                radio.close()
                     if args.suit_window:
                         result["suit_window"] = args.suit_window
                     print(json.dumps(dict(result, cycle=index+1)), file=out, flush=True)
