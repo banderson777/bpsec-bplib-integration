@@ -85,7 +85,9 @@ set(BPNODE_ENABLE_FIVE_NODE_DEMO ON)
 set(BPNODE_ENABLE_EPP {"ON" if epp else "OFF"} CACHE BOOL "Build EPP" FORCE)
 set(BPNODE_ENABLE_LTP {"ON" if ltp else "OFF"} CACHE BOOL "Build LTP" FORCE)
 set(BPNODE_DEMO_SECURITY_LIBRARY "{security.as_posix()}")
-add_compile_definitions(BPLIB_STOR_INSERTBATCHSIZE=1)
+# Keep the historical one-record behavior unless an LTP source opts in.
+add_compile_definitions(BPLIB_STOR_INSERTBATCHSIZE={64 if ltp else 1})
+{"add_compile_definitions(BPLIB_STOR_HOST_GROUPS=1)" if ltp else ""}
 # Keep unsent bundles in SQLite. Large egress queues can exhaust the shared
 # bundle pool and prevent receipt of the custody signals that would drain it.
 add_compile_definitions(BPLIB_QM_TX_QUEUE_DEPTH=64)

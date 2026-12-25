@@ -1,5 +1,6 @@
 # Optional LTP convergence layer
 
+See [group commits and custody releases](alma-ltp-groups.md) for source and release limits, per-endpoint sync activity and simultaneous rover roles.
 For the [SQLite write and transaction comparison](alma-ltp-sqlite.md), see the paired encrypted file transfers and page-size controls.
 See the [single-hop cost comparison](alma-ltp-isolation.md) for endpoint encryption, persistent storage, signed custody and destination file delivery on AlmaLinux.
 For [single-hop file throughput and receiver scheduling](wsl-ltp.md), see the WSL comparison.

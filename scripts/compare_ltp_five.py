@@ -32,6 +32,18 @@ def reply_policy(spec):
     raise ValueError("expected reply count 1..32 and wait 0..100 ms, zero for count 1")
 
 
+def sql_groups(spec):
+    """Parse admission and custody-release caps common to the two sources."""
+    if spec is None:
+        return None
+    parts = spec.split(",")
+    if len(parts) == 2 and all(p.isascii() and p.isdecimal() for p in parts):
+        a, b = map(int, parts)
+        if 1 <= a <= 64 and 1 <= b <= 32:
+            return a, b
+    raise ValueError("expected admission 1..64 and release 1..32")
+
+
 def placement(spec):
     """Select one available CPU per endpoint or inherit scheduler placement."""
     if spec is None:
@@ -90,7 +102,7 @@ def profile(node, rust, port, root, count, gap):
     return cmd, env
 
 
-def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, counters=None, cpus=None, replies=None, direct=False):
+def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, counters=None, cpus=None, replies=None, direct=False, groups=None):
     """Release one file, optionally break the route, then verify each durable store."""
     sys.path.insert(0, str(build/"rust/examples"))
     from check_cfs_epp import drained
@@ -177,6 +189,10 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, 
             env["RUST_BPNODE_PEER"] = f"127.0.0.1:{port+(5 if i == 1 else 12)}"
             if i == 5:
                 env["RUST_BPNODE_LTP_UPSTREAM_BIB_KEY_FILE"] = str(root/"key1")
+        if groups and i == 1:
+            prefix = "RUST_BPNODE_SQL_" if rust else "BPLIB_SQL_"
+            env[prefix+"ADMIT_GROUP"] = str(groups[0])
+            env[prefix+"RELEASE_GROUP"] = str(groups[1])
         if rust and i > 1 and replies:
             env.update(RUST_BPNODE_LTP_REPLY_BATCH=str(replies[0]),
                        RUST_BPNODE_LTP_REPLY_WAIT_MS=str(replies[1]))
@@ -316,6 +332,9 @@ def trial(root, build, port, count, arm, mode, *, wrong_peer=False, meter=None, 
             for i, stats in snapshot().items():
                 stats.subtract(initial[i])
                 counters[i] = stats
+        if groups:
+            stack_name = "BPNode" if rust else "BPLib"
+            require(f"{stack_name} SQL admit={groups[0]} release={groups[1]}" in log(1), "SQL source profile")
         if wrong_peer:
             wait(lambda: "packet custody response:" in log(2), "peer rejection", 10)
             db = dirs[2]/"rust-bpnode.db"
@@ -492,6 +511,7 @@ def main():
     g.add_argument("--build", type=Path)
     g.add_argument("--csv", type=Path)
     p.add_argument("--rust-direct", action="store_true", help="matched Rust one-hop live controls")
+    p.add_argument("--groups", type=sql_groups, help="source admission,release caps")
     p.add_argument("--replies", type=reply_policy, help="Rust reply count,wait_ms (e.g. 8,25)")
     p.add_argument("--cpus", type=placement, help="pin the five processes, e.g. 1,1,2,2,3")
     p.add_argument("--port", type=int, default=31000)
@@ -516,7 +536,7 @@ def main():
     if args.check_peer and args.index is not None:
         require(args.index == 0, "peer control index")
         with tempfile.TemporaryDirectory(dir=build) as tmp:
-            return trial(Path(tmp), build, args.port, 8, "Rust", "live", wrong_peer=True, cpus=args.cpus, replies=args.replies)
+            return trial(Path(tmp), build, args.port, 8, "Rust", "live", wrong_peer=True, cpus=args.cpus, replies=args.replies, groups=args.groups)
     if args.index is None:
         require(args.check_peer or not path.exists(), "select a fresh directory")
         libs = os.pathsep.join([str(build/"src/BSL/build/default/src"),
@@ -534,8 +554,10 @@ def main():
     print("Starting", cycle, arm, mode, flush=True)
     with tempfile.TemporaryDirectory(dir=build) as tmp:
         row = trial(Path(tmp), build, args.port+20*args.index, args.records, arm, mode, cpus=args.cpus,
-                    replies=args.replies, direct=args.rust_direct)
+                    replies=args.replies, direct=args.rust_direct, groups=args.groups)
     row.update(cycle=cycle, load1=load)
+    if args.groups:
+        row.update(admit=args.groups[0], release=args.groups[1])
     if args.rust_direct:
         row["hops"] = 1
     if args.replies:

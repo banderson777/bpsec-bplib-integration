@@ -14,6 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
+static int group_sync = -1;
 static int output = -1, sync_output = -1, data_port;
 static _Thread_local uint64_t last_ack;
 static int sink_profile, late_ccs, reverse_report_port;
@@ -40,12 +41,19 @@ static int time_sync(int fd, int operation)
         tag = S_ISDIR(st.st_mode) ? 2 : S_ISREG(st.st_mode) ? 1 : 0;
         if (!tag) _exit(96);
     }
-    if (!tag || sync_output < 0) return syscall(operation, fd);
+    if (group_sync < 0 && (!tag || sync_output < 0)) return syscall(operation, fd);
     uint64_t begin = stamp();
     int result = syscall(operation, fd);
     int saved = errno;
     uint64_t row[] = {tag, begin, stamp()};
-    if (write(sync_output, row, sizeof(row)) != sizeof(row)) _exit(95);
+    /* Optional all-thread events are stored on tmpfs. Never turn a
+     * failed sync into a successful one or log any application bytes. */
+    if (group_sync >= 0)
+    {
+        uint64_t event[] = {operation, begin, row[2], result != 0};
+        if (write(group_sync, event, sizeof(event)) != sizeof(event)) _exit(95);
+    }
+    if (tag && sync_output >= 0 && write(sync_output, row, sizeof(row)) != sizeof(row)) _exit(95);
     errno = saved;
     return result;
 }
@@ -58,6 +66,12 @@ __attribute__((constructor)) static void init_meter(void)
     const char *port = getenv("METER_PORT");
     if (!port) return;
     data_port = atoi(port);
+    const char *group_path = getenv("METER_GROUP_SYNC");
+    if (group_path)
+    {
+        group_sync = open(group_path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC);
+        if (group_sync < 0) _exit(93);
+    }
     const char *node = getenv("BPNODE_DEMO_NODE");
     /* The destination sends data reports from the induct ten ports below
      * its reverse CCS target. Include these only for duplex accounting. */

@@ -194,11 +194,59 @@ static void true_duplicates(void)
     for(size_t i=0;i<2;++i)BPLib_MEM_BundleFree(&instance.pool,instance.BundleStorage.InsertBatch[i]);
     instance.BundleStorage.InsertBatchSize=0;
 }
+/** Check host startup limits and force a remote arrival to flush a local partial group. */
+static void group_limits(void)
+{
+    BPLib_BundleCache_t *cache = &instance.BundleStorage;
+    assert(!setenv("BPLIB_SQL_ADMIT_GROUP","2",1));
+    assert(!setenv("BPLIB_SQL_RELEASE_GROUP","8",1));
+    assert(BPLib_STOR_ConfigureGroups(cache)==BPLIB_SUCCESS);
+    assert(cache->LocalGroup==2 && cache->ReleaseGroup==8);
+    const char *bad[]={"0","-1","+2","2x","","3","99999999999999999999999"};
+    for (size_t i=0; i<sizeof(bad)/sizeof(*bad); ++i)
+    {
+        assert(!setenv("BPLIB_SQL_ADMIT_GROUP",bad[i],1));
+        assert(BPLib_STOR_ConfigureGroups(cache)==BPLIB_STOR_PARAM_ERR);
+    }
+    assert(!setenv("BPLIB_SQL_ADMIT_GROUP","1",1));
+    assert(!setenv("BPLIB_SQL_RELEASE_GROUP","101",1));
+    assert(BPLib_STOR_ConfigureGroups(cache)==BPLIB_STOR_PARAM_ERR);
+    assert(cache->LocalGroup==2 && cache->ReleaseGroup==8);
+
+    /* A waiting local frame does not become eligible until commit. */
+    BPLib_Bundle_t *local=make_bundle(9);
+    local->Meta.LocalBundle=true;
+    assert(BPLib_STOR_StoreBundle(&instance,local)==BPLIB_SUCCESS);
+    assert(rows()==0 && accepted==0 && pushed==0);
+    assert(BPLib_STOR_StoreBundle(&instance,make_bundle(10))==BPLIB_SUCCESS);
+    assert(rows()==2 && accepted==2 && pushed==2);
+    for (unsigned i=0; i<pushed; ++i)
+    {
+        assert(BPLib_STOR_CompleteEgress(&instance,outgoing[i]->EgressTicket,false)==BPLIB_SUCCESS);
+        BPLib_MEM_BundleFree(&instance.pool,outgoing[i]);
+    }
+    accepted=refused=pushed=freed=0;
+    expected_rows=3;
+    assert(BPLib_STOR_StoreBundle(&instance,make_bundle(11))==BPLIB_SUCCESS);
+    assert(rows()==3 && accepted==1 && pushed==1 && !cache->InsertBatchSize);
+    assert(BPLib_STOR_CompleteEgress(&instance,outgoing[0]->EgressTicket,false)==BPLIB_SUCCESS);
+    BPLib_MEM_BundleFree(&instance.pool,outgoing[0]);
+    assert(!unsetenv("BPLIB_SQL_ADMIT_GROUP") && !unsetenv("BPLIB_SQL_RELEASE_GROUP"));
+    assert(BPLib_STOR_ConfigureGroups(cache)==BPLIB_SUCCESS);
+    assert(cache->LocalGroup==1 && cache->ReleaseGroup==BPLIB_STOR_CT_BATCH_SIZE);
+}
 /** Run commit, rollback, admission, and duplicate checks against SQLite. */
 int main(int argc,char **argv)
 {
     assert(BPLib_SQL_Init(&instance, ":memory:") == BPLIB_SUCCESS);
     assert(pthread_mutex_init(&instance.BundleStorage.lock, NULL) == 0);
+    if(argc==2 && !strcmp(argv[1],"groups"))
+    {
+        group_limits();
+        assert(sqlite3_close(instance.BundleStorage.db)==SQLITE_OK);
+        assert(pthread_mutex_destroy(&instance.BundleStorage.lock)==0);
+        return 0;
+    }
     if(argc>1)
     {
         assert(argc==2);ignored_write(argv[1]);

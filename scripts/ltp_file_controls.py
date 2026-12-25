@@ -45,9 +45,14 @@ class Usage(Memory):
         super().stop()
 
 
-def run(build, index, *, pages=None):
+def run(build, index, *, pages=None, profile=None):
     """Keep real file admission, publication, cleanup and authentication in both profiles."""
-    cycle, lang, medium = list(plan())[index]
+    if profile is None:
+        cycle, lang, medium = list(plan())[index]
+        groups = None
+    else:
+        cycle, lang, groups = profile
+        medium = "xfs"
     folder = build if medium == "xfs" else Path("/dev/shm")
     fs = subprocess.check_output(["stat", "-f", "-c", "%T", folder], text=True).strip()
     require(fs == medium and overlap_enabled(build), "wrong medium or native build")
@@ -57,7 +62,7 @@ def run(build, index, *, pages=None):
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         root = Path(tmp)
         row = trial(build, root, "C" if lang == "C" else "Rust CPU", lang.lower(),
-                    24000+index*20, count=COUNT, chunk=CHUNK, memory=usage, publication=(build/"five.delivery8").exists())
+                    24000+index*20, count=COUNT, chunk=CHUNK, memory=usage, groups=groups, publication=(build/"five.delivery8").exists())
         if pages is not None:
             require("publication_s" in row, "need the publication clock")
             for node, name in ((1, "rust-bpnode.db"), (5, "rust-bpnode-in.db")):
@@ -68,6 +73,23 @@ def run(build, index, *, pages=None):
                         int.from_bytes(header[16:18], "big") == pages and
                         header[18:20] == b"\x02\x02", "unexpected SQLite page size or journal")
             row["page_bytes"] = pages
+        if groups is not None:
+            admission, release, replies, wait_ms, meter = groups
+            if admission:
+                marker = "BPLib" if lang == "C" else "BPNode"
+                expected = f"{marker} SQL admit={admission} release={release}"
+                require(expected.encode() in (root/"runtime/node1/log").read_bytes(), "source profile")
+            if replies:
+                expected = f"BPNode LTP custody batch={replies} wait_ms={wait_ms}"
+                require(expected.encode() in (root/"runtime/node5/log").read_bytes(), "reply profile")
+            for node, role in ((1, "tx"), (5, "rx")):
+                calls = [(end-start, failed) for _, start, end, failed in
+                         struct.iter_unpack("=4Q", (meter/str(node)).read_bytes())
+                         if usage.begin <= start <= end <= usage.end]
+                require(calls and not any(fail for _, fail in calls), "missing or failed sync")
+                row[role+"_syncs"] = len(calls)
+                row[role+"_sync_ms"] = sum(ns for ns, _ in calls)/1e6
+            row.update(admit=admission, release=release, replies=replies, wait_ms=wait_ms)
         totals = []
         for node in (1, 5):
             raw = (root/f"runtime/node{node}/tx.bin").read_bytes()
@@ -78,6 +100,8 @@ def run(build, index, *, pages=None):
         row.update(cycle=cycle, medium=medium, load1=load, checkpoint_ms=1000, report_ms=1000,
                    source_bytes=totals[0], sink_bytes=totals[1], **usage.row)
         validate_row({k: str(v) for k, v in row.items()}, COUNT, CHUNK)
+    if profile is not None:
+        return row
     with (build/"native-controls.csv").open("a", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=row, lineterminator="\n")
         if not stream.tell():

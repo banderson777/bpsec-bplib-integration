@@ -57,13 +57,24 @@ def plan(focus=False):
                 yield receiver, sender
 
 
-def start(build, runtime, node, kind, port, hop, records=COUNT+1, cpu=None, reply_slots=None):
+def start(build, runtime, node, kind, port, hop, records=COUNT+1, cpu=None, reply_slots=None, groups=None):
     """Meter the source and timestamp the separate custody response path."""
     directory = runtime / f"node{node}"
     source = node == 1
     cmd, env = node_command(runtime, node, port)
     env = {k: v for k, v in env.items() if not k.startswith(("RUST_BPNODE_", "BPNODE_", "TEST_MIXED_"))}
     env.update(LD_PRELOAD=str(build / "meter.so"), METER_PORT=str(port + (2 if source else 12)))
+    env.pop("METER_GROUP_SYNC", None)
+    if groups is not None:
+        admission, release, replies, wait_ms, meter = groups
+        env["METER_GROUP_SYNC"] = str(meter/str(node))
+        if source and admission:
+            prefix = "BPLIB_SQL_" if kind == "C" else "RUST_BPNODE_SQL_"
+            env[prefix+"ADMIT_GROUP"] = str(admission)
+            env[prefix+"RELEASE_GROUP"] = str(release)
+        if not source and replies:
+            env["RUST_BPNODE_LTP_REPLY_BATCH"] = str(replies)
+            env["RUST_BPNODE_LTP_REPLY_WAIT_MS"] = str(wait_ms)
     if reply_slots is not None:
         require(not source and kind == "Rust CPU" and 1 <= reply_slots <= 1024, "bad reply profile")
         env["RUST_BPNODE_LTP_REPLY_QUEUE"] = str(reply_slots)
@@ -208,7 +219,7 @@ def rx_sample(pid):
 
 
 def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, chunk=CHUNK,
-          cpus=(None, None, None), reply_slots=None, memory=None, publication=False):
+          cpus=(None, None, None), reply_slots=None, memory=None, publication=False, groups=None):
     """Run one bounded file transfer with fresh encrypted, authenticated state."""
     require(1 <= count <= 4095 and 1 <= chunk <= 8192-40, "direct fixture bounds")
     allowed = os.sched_getaffinity(0)
@@ -287,7 +298,7 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
         for node, kind in ((5, receiver), (1, "C" if sender == "c" else "Rust CPU")):
             target = cpus[0 if node == 1 else 1]
             children.append(start(build, runtime, node, kind, port, hop, count+1, target,
-                                  reply_slots if node == 5 else None))
+                                  reply_slots if node == 5 else None, groups))
             directory = runtime / f"node{node}"
             if kind == "C":
                 log = directory / "log"

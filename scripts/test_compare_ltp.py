@@ -18,6 +18,7 @@ from compare_ltp import cpu_plan, large_report, series_plan, start, validate_row
 from compare_ltp import overlap_enabled, COUNT, PAYLOAD, compare, measurement, phases, report, reverse_checkpoints
 
 from compare_ltp import complete_sessions
+import report_ltp_groups as group_report
 import report_ltp_sqlite as sqlite_report
 import report_ltp_cost as costs
 import profile_cla
@@ -68,6 +69,67 @@ class SenderMeasurement(unittest.TestCase):
                         if i in (2, 3, 4):
                             self.assertEqual(env[prefix+"DOWNSTREAM_NODE"], str(10*(i+1)))
                             self.assertEqual(env[prefix+"UPSTREAM_NODE"], str(10*(i-1)))
+
+    def test_source_groups(self):
+        """Require the paired SQL sweep and reproduce published tables."""
+        groups = group_report.verified()
+        self.assertEqual(len(groups), 18)
+        self.assertEqual({len(rows) for rows in groups.values()}, {3})
+        for lang in ("C", "Rust"):
+            for pair in ((1, 1), (1, 8), (8, 1), (8, 8)):
+                self.assertIn((lang, *pair), groups)
+        with redirect_stdout(StringIO()) as output:
+            group_report.report()
+        text = (DOCS/"alma-ltp-groups.md").read_text()
+        for table in output.getvalue().strip().split("\n\n"):
+            self.assertIn(table, text)
+
+    def test_source_groups_five(self):
+        """Check the matched source profile and separate instrumented links."""
+        stem = "alma-ltp-groups"
+        with redirect_stdout(StringIO()) as output:
+            rows = five.report(DOCS/f"{stem}-five.csv", 1024, list(five.plan(3)))
+        text = (DOCS/f"{stem}.md").read_text()
+        for table in output.getvalue().strip().split("\n\n"):
+            self.assertIn(table, text)
+        for row in rows:
+            self.assertEqual((row["admit"], row["release"]), ("64", "32"))
+            if row["arm"] == "Rust":
+                self.assertEqual((row["reply_batch"], row["reply_wait_ms"]), ("8", "25"))
+        self.assertEqual(five.sql_groups("64,32"), (64, 32))
+        for bad in ("65,1", "0,8", "1,33", "1,0", "8"):
+            with self.assertRaises(ValueError):
+                five.sql_groups(bad)
+        for suffix, field, count in [(".io", "node", 5), ("", "edge", 4)]:
+            with (DOCS/f"{stem}-hops{suffix}.csv").open() as stream:
+                probes = list(csv.DictReader(stream))
+            self.assertCountEqual([(r["build"], int(r[field])) for r in probes],
+                                  [(b, n+1) for b in ("C", "Rust") for n in range(count)])
+            for row in probes:
+                if suffix:
+                    self.assertTrue(all(int(row[k]) >= 0 for k in profile_cla.IO.split()[2:]))
+                else:
+                    self.assertGreaterEqual(int(row["data_sessions"]), 1025)
+                    self.assertGreater(int(row["bytes"]), 4194304)
+                    self.assertTrue(0 < float(row["p50_us"]) <= float(row["p95_us"]))
+
+    def test_reject_invalid_groups(self):
+        """Never report a partial grid, a swapped group or a missing sync trace."""
+        with group_report.RAW.open() as stream:
+            rows = list(csv.DictReader(stream))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"test.csv"
+            for fault in ({"admit": 99}, {"rx_syncs": 0}, {"custody_ms": 3000}):
+                with path.open("w", newline="") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=rows[0])
+                    writer.writeheader()
+                    writer.writerow(dict(rows[0], **fault))
+                    writer.writerows(rows[1:])
+                with self.assertRaises(RuntimeError):
+                    group_report.verified(path)
+            path.write_text("\n".join(group_report.RAW.read_text().splitlines()[:-1]))
+            with self.assertRaises(ValueError):
+                group_report.verified(path)
 
     def test_sqlite_report(self):
         """Rebuild all published tables, including the separate development series."""

@@ -64,6 +64,8 @@ databases are outside this inventory.
 | `scripts/ltp_cost.rs` | Exercise both implementations with the same BP codec, storage and validation |
 | `scripts/compare_ltp_cost.py` | Schedule encryption, custody and storage combinations and sample both endpoints |
 | `scripts/ltp_file_controls.py` | Measure native encrypted file transfers on XFS and tmpfs |
+| `scripts/compare_ltp_groups.py` | Pair the prior application and configurable source and release groups on encrypted LTP |
+| `scripts/report_ltp_groups.py` | Validate raw timing and sync events and rebuild the [group commit report](alma-ltp-groups.md) |
 | `scripts/compare_ltp_sqlite.py` | Run alternating encrypted native file tests and matched WAL page-size controls |
 | `scripts/report_ltp_sqlite.py` | Verify and regenerate the [SQLite performance results](alma-ltp-sqlite.md) |
 | `scripts/report_ltp_cost.py` | Validate all 96 trials and regenerate the [single-hop cost tables](alma-ltp-isolation.md) |

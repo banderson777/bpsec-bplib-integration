@@ -49,7 +49,19 @@ if not five:
 
 # Use the native Rust workers. Only expand the file fixture and give it
 # a release gate after startup, equivalent to the C demo feed gate.
-change('../rust/examples/support/secure_epp_tests.rs',
+fixture = '../rust/examples/support/secure_epp_tests.rs'
+if 'admit_files(p.role, 4);' in Path(fixture).read_text():
+    change(fixture, '        admit_files(p.role, 4);',
+           """        fs::write("source-ready", []).unwrap();
+        while !Path::new("input/release").exists() {
+            thread::sleep(Duration::from_micros(100));
+        }
+        let count = env::var("TEST_MIXED_RECORDS").unwrap_or_else(|_| "129".into())
+            .parse::<usize>().unwrap();
+        assert!((2..=4096).contains(&count));
+        admit_files(p.role, count);""")
+else:
+    change('../rust/examples/support/secure_epp_tests.rs',
        '        for i in 0..4 {\n            let bytes = fs::read(format!("input/',
        '''        fs::write("source-ready", []).unwrap();
         while !Path::new("input/release").exists() {
@@ -60,8 +72,8 @@ change('../rust/examples/support/secure_epp_tests.rs',
         assert!((2..=4096).contains(&count));
         for i in 0..count {
             let bytes = fs::read(format!("input/''')
-if five:
-    change('../rust/examples/support/secure_epp_tests.rs',
+    if five:
+        change('../rust/examples/support/secure_epp_tests.rs',
            '        for i in 0..count {\n            let bytes = fs::read(format!("input/',
            """        for i in 0..count {
             if i == 1 && env::var_os("TEST_FIVE_GAP").is_some() {

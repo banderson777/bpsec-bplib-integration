@@ -485,7 +485,7 @@ static void lookup(void)
     idle();
 }
 /** Check that malformed or unbounded sequence ranges fail before custody lookup. */
-static void ccs_ranges(void)
+static void ccs_ranges(size_t limit)
 {
     BPLib_CT_OpenCcs_t open = {.InProgress=true, .BundlesInCcs=1, .CollectionStartTime=0,
                                .LastLtpActivityMs=50, .MaxTime=250};
@@ -532,6 +532,8 @@ static void ccs_ranges(void)
     /* Roll back an entire accepted range on a mid-batch failure. Then
      * verify one commit per bounded chunk, including the trailing row. */
     const unsigned total=BPLIB_STOR_CT_BATCH_SIZE+1;
+    instance.BundleStorage.ReleaseGroup=limit;
+    const size_t expected=limit ? (total+limit-1)/limit : 2;
     sql("DELETE FROM bundle_data;");
     for (unsigned i=0; i<total; ++i)
     {
@@ -560,16 +562,16 @@ static void ccs_ranges(void)
     sqlite3_commit_hook(instance.BundleStorage.db,count_commit,NULL);
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS);
     assert(drain_notifications==1);
-    assert(commits==2 && instance.Ct.BundleCountInCustody==0 && instance.BundleStorage.BundleCountNotEgressed==0);
+    assert(commits==expected && instance.Ct.BundleCountInCustody==0 && instance.BundleStorage.BundleCountNotEgressed==0);
     assert(scalar("SELECT SUM(egress_attempted) FROM bundle_data")==total);
     for (unsigned i=0; i<total; ++i) assert(releases[i].State==BPLib_CT_Transferred);
-    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS && commits==2);
+    assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS && commits==expected);
     /* Simulate collection after the committed release. The repeated
      * acceptance must not start a transaction or decrement custody twice. */
     use_releases=false;
     queue_lookup_missing=true;
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_SUCCESS);
-    assert(commits==2 && instance.Ct.BundleCountInCustody==0);
+    assert(commits==expected && instance.Ct.BundleCountInCustody==0);
     assert(drain_notifications==1);
     collection.FirstSeqNum=total; collection.SeqRange[0]=2;
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_NOT_FOUND_ERR);
@@ -581,7 +583,7 @@ static void ccs_ranges(void)
     /* A collision may evict a proof, but cannot create one for a different pair. */
     BPLib_CT_RememberRetired(&instance.Ct,7,total+64u*256u);
     assert(BPLib_CT_ProcessBundleSeqCollection(&instance,&collection)==BPLIB_NOT_FOUND_ERR);
-    assert(commits==2 && instance.Ct.BundleCountInCustody==0);
+    assert(commits==expected && instance.Ct.BundleCountInCustody==0);
     assert(drain_notifications==1);
     instance.Ct.NotifyDrained=NULL;
     sqlite3_commit_hook(instance.BundleStorage.db,NULL,NULL);
@@ -809,7 +811,8 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1],"custody_queue")) custody_queue();
     else if (!strcmp(argv[1],"lookup")) lookup();
     else if (!strcmp(argv[1],"refusal_retry")) refusal_retry();
-    else if (!strcmp(argv[1],"ccs_ranges")) ccs_ranges();
+    else if (!strcmp(argv[1],"ccs_ranges")) ccs_ranges(0);
+    else if (!strcmp(argv[1],"ccs_groups")) ccs_ranges(8);
     else { assert(!strcmp(argv[1],"custody_update")); custody(); }
     assert(sqlite3_close(instance.BundleStorage.db)==SQLITE_OK);
     pthread_mutex_destroy(&instance.BundleStorage.lock);
