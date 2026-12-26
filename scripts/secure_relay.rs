@@ -5,7 +5,7 @@ use bpsec_bplib_rust::{
     bpsec,
     bundle::{Bundle, Ipn},
     custody::{self, CustodyTransfer},
-    host_custody::Store,
+    host_custody::{delivery, Store},
 };
 use bpsec_crypto::{SoftwareCryptoProvider, Usage};
 use std::{
@@ -45,6 +45,8 @@ fn main() -> Result<()> {
     let mut store = Store::open(path)?;
     let mut outgoing = Vec::new();
     let mut ready = std::collections::VecDeque::new();
+    let publish = env::var_os("LAB_PUBLISH").is_some();
+    let mut publish_ns = 0u64;
     let mut deliveries = Vec::new();
     let mut receipts = Vec::new();
     let mut verified = Vec::new();
@@ -158,6 +160,16 @@ fn main() -> Result<()> {
                         for f in &deliveries {
                             assert!(store.is_pending(f)?);
                         }
+                        if publish {
+                            let start = Instant::now();
+                            let records: Vec<_> = receipts
+                                .iter()
+                                .zip(&deliveries)
+                                .map(|((_, id), f)| (*id, &f[16..]))
+                                .collect();
+                            delivery::publish(Path::new("."), &records)?;
+                            publish_ns += start.elapsed().as_nanos() as u64;
+                        }
                         deliveries.clear();
                         // No positive control traffic until every member is durable.
                         for (offer, number) in receipts.drain(..) {
@@ -235,6 +247,10 @@ fn main() -> Result<()> {
                 commits = 0;
                 storage_ns = 0;
             }
+            b'P' if publish && !source => {
+                result.extend_from_slice(&publish_ns.to_be_bytes());
+                publish_ns = 0;
+            }
             b'V' => {
                 assert!(
                     outgoing.is_empty()
@@ -252,6 +268,9 @@ fn main() -> Result<()> {
                         let saved = store.pending_frame(*id)?.ok_or("missing delivery")?;
                         let (b, ct) = Bundle::decode_local_with_custody(&saved[16..])?;
                         let i = 17 + offset as u64;
+                        if publish {
+                            delivery::verify(Path::new(&format!("record-{i}.adu")), &saved[16..])?;
+                        }
                         assert_eq!(b.sequence, i);
                         assert_eq!(b.creation_time_ms, epoch);
                         assert_eq!(ct.unwrap().sequence_number, i);

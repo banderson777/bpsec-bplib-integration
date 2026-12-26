@@ -537,6 +537,11 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/report_relay_metrics.py` validates every case and generates the CSV and CLA summary. `demo/test_relay_metrics.py` tests its coverage and rejection checks.
 - `demo/test_hdtn_mtls.py` checks [HDTN client identity, rejection and TLS resource use](alma-hdtn-mtls.md) with real Rust and HDTN peers. Apply `patches/hdtn-mtls.patch` first.
 - `demo/report_relays.py` validates and reports the archived bursts. `demo/test_report_relays.py` checks the tables and rejection cases.
+- `scripts/compare_delivery.py` compares [durable file publication on AlmaLinux](alma-delivery.md) with one-second timers.
+- `demo/test_delivery_publication.py` injects staging, name and directory failures into the C publication path.
+- `demo/report_delivery.py` checks encrypted transfers, publication timing and the directional CLA map.
+- `demo/test_delivery_metrics.py` checks coverage, timing, native trials and simulated contacts.
+- `demo/orbital_links.py` applies range, visibility and a finite link rate to two real UDP paths.
 - `demo/test_mixed_cla.py` drives the [20-node regression](mixed20.md) and checks protected blocks and native relay counters across 19 links.
 - `demo/cla_certs.py` issues short-lived TLS identities for the loopback tests.
 - `demo/profile_cla.py` measures [adjacent-hop latency, socket efficiency and resource use](alma-ltp-cost.md).

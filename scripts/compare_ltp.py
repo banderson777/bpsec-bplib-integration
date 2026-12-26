@@ -85,6 +85,8 @@ def start(build, runtime, node, kind, port, hop, records=COUNT+1, cpu=None, repl
             env["BPNODE_DEMO_FEED_GATE"] = "1"
         prefix = "BPNODE_DEMO_LTP_"
     else:
+        if not source and os.getenv("LAB_FILE_GROUP"):
+            env["RUST_BPNODE_FILE_GROUP"] = os.environ["LAB_FILE_GROUP"]
         host = "rust-wide" if kind == RECEIVERS[2] else "rust-host"
         # Older output trees have a separately compiled 256-slot control.
         if host == "rust-wide" and (build / host).samefile(build / "rust-host"):
@@ -339,7 +341,15 @@ def trial(build, root, receiver, sender, port, workers=False, *, count=COUNT, ch
         # Avoid scanning the trace on each poll while the queue is busy.
         def finished():
             """Confirm the full file exchange before stopping a publication run."""
-            return clear() and (not publication or complete_sessions(trace.read_bytes(), count))
+            if not clear() or (publication and not complete_sessions(trace.read_bytes(), count)):
+                return False
+            if publication and os.getenv("LAB_DURABLE_DRAIN"):
+                if not published:
+                    return False
+                if receiver == "C":
+                    return b"DEMO complete:" in (sink / "log").read_bytes()
+                return drained(sink / "rust-bpnode-in.db", count+1)
+            return True
 
         wait(finished, 30, .001)
         end = time.monotonic_ns()

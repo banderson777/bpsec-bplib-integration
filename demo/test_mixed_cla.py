@@ -13,6 +13,7 @@ import time
 
 import cbor2
 from cla_certs import certificates
+from orbital_links import Contact, Samples, offset
 from test_hdtn_custody import stop_station
 from test_hdtn_ground import configure_route
 from test_ion import bundle, check_delivery, check_security, ion, isolated, require
@@ -105,7 +106,9 @@ def verify(work, peers, mode, offers):
 
 
 def trial(args, work, base, source, mode):
-    """Start the sink first, then each predecessor, with no data path in Python."""
+    """Start sink first. Only the optional orbital datagram emulator handles traffic."""
+    started = time.monotonic()
+    before = os.times()
     peers = layout(source)
     sizes = [32, 256, 1024, 8192] * args.repeat
     offers = [bundle(os.urandom(n)) for n in sizes]
@@ -120,6 +123,7 @@ def trial(args, work, base, source, mode):
         (work / '10' / f'input-{i}').write_bytes(data)
     processes = {}
     with ExitStack() as stack:
+        orbit = Contact(stack, base) if args.orbit else None
         for pos in reversed(range(len(NODES))):
             n = NODES[pos]
             folder = work / str(n)
@@ -132,10 +136,20 @@ def trial(args, work, base, source, mode):
                 station = hdtn(stack, args.hdtn_root, folder, base)
             else:
                 exe = args.c_peer if peers[n] == 'C' else args.rust_peer
-                processes[n] = launch(stack, folder, [exe, str(n), incoming, outgoing, str(base),
+                if orbit and n == 10:
+                    samples = Samples(work)
+                    sent = time.monotonic()
+                local = base + offset(n) if orbit else base
+                processes[n] = launch(stack, folder, [exe, str(n), incoming, outgoing, str(local),
                                                        str(len(sizes)), mode], [b'ready\n'])
+        if orbit:
+            samples.targets[processes[10].pid] = (work/'10').resolve()
         end = time.monotonic() + 45
         while any(p.poll() is None for p in processes.values()):
+            if orbit:
+                if orbit.error:
+                    raise orbit.error
+                samples.poll()
             require(station.poll() is None, 'HDTN exited')
             require(time.monotonic() < end, 'chain timeout')
             for n, proc in processes.items():
@@ -143,6 +157,7 @@ def trial(args, work, base, source, mode):
                     raise RuntimeError(f'node {n} failed')
             time.sleep(0.03)
         require(all(p.returncode == 0 for p in processes.values()), 'peer failure')
+        finished = time.monotonic()
         # Let ION flush pending transfer statistics before bpstats runs on teardown.
         time.sleep(1.5)
     hdtn_log = (work / '14/console.log').read_text(errors='replace')
@@ -160,7 +175,14 @@ def trial(args, work, base, source, mode):
         require(counters[n] == dict(rcv=len(sizes), fwd=len(sizes), xmt=len(sizes)),
                 f'ION {n} count mismatch {counters[n]}')
     digest = verify(work, peers, mode, offers)
-    return dict(source=source, destination=peers[50], profile=mode,
+    extra = {}
+    if orbit:
+        after = os.times()
+        extra.update(contacts=orbit.report(), ready=samples.ready, sampled_max=samples.peak,
+                     lifecycle_s=time.monotonic()-started, exchange_s=finished-sent,
+                     child_cpu_s=(after.children_user-before.children_user +
+                                  after.children_system-before.children_system), license='Apache-2.0')
+    return dict(source=source, destination=peers[50], profile=mode, **extra,
                 ion_counts=counters, hdtn_counts=hdtn_counts, sizes=sizes, delivered=len(sizes), input_sha256=digest,
                 nodes=[dict(node=n, implementation=peers[n], outduct=LINKS.get(n)) for n in NODES])
 
@@ -187,7 +209,9 @@ def main():
     parser.add_argument('--ion-libs', default='')
     parser.add_argument('--port-base', type=int, default=39000)
     parser.add_argument('--repeat', type=int, default=3)
+    parser.add_argument('--orbit', action='store_true', help='emulate a circular pass across links 19 and 20')
     args = parser.parse_args()
+    require(not args.orbit or (args.port_base <= 62240 and args.repeat <= 3), 'orbital contact bounds')
     require(1024 <= args.port_base <= 64000 and 1 <= args.repeat <= 25, 'invalid ports or repeat')
     return isolated(run, args)
 

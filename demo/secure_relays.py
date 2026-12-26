@@ -234,6 +234,9 @@ def exercise(args, case, folder, base, profile, row, sock, stack, clocks, snapsh
             require(admissions+old_calls == 2*len(groups) and receipts == len(groups), 'commit counts')
             phase.update(groups=groups, commits=[admissions+old_calls, receipts],
                          store_ns=[origin_ns+old_ns, dest_ns])
+        if index and os.getenv("LAB_PUBLISH"):
+            phase["publish_ns"], = struct.unpack("!Q", sink.call(b"P", 0))
+            require(phase["publish_ns"] > 0, "missing publication")
         current = meter()
         phase['adjacent_bytes'] = current-total
         require(phase['adjacent_bytes'] >= 65536, 'incomplete link counters')

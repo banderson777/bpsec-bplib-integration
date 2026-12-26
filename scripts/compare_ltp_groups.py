@@ -37,10 +37,10 @@ def paired_plan():
                               25 if lang == 'Rust' else 0)
 
 
-def run(root, target, index, paired=False):
+def run(root, target, index, paired=False, delivery=None):
     """Collect one trial with an isolated cFS namespace and sync traces on tmpfs."""
     if paired:
-        revision, settings = list(paired_plan())[index]
+        revision, settings = delivery[:2] if delivery else list(paired_plan())[index]
         cycle, lang, admit, release, replies, wait = settings
         build = root/revision
     else:
@@ -57,6 +57,8 @@ def run(root, target, index, paired=False):
         row = native.run(build, index, pages=1024, profile=profile)
     if paired:
         row.update(revision=revision, license="Apache-2.0")
+    if delivery:
+        row.update(file_group=delivery[2])
     with target.open("a", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=row, lineterminator="\n")
         if not stream.tell():

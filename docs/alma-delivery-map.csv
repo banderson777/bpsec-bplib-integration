@@ -1,0 +1,241 @@
+cla,tx,rx,missing_lab_adapter,encrypted,direct_custody,custody_pass,access_restart_pass,link_loss_pass,license
+udp,C,C,,pass,pass,direct,direct,direct,Apache-2.0
+udp,C,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+udp,C,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+udp,C,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+udp,Rust,C,,pass,pass,direct,direct,direct,Apache-2.0
+udp,Rust,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+udp,Rust,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+udp,Rust,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+udp,HDTN,C,,pass,pass,direct,direct,direct,Apache-2.0
+udp,HDTN,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+udp,HDTN,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+udp,HDTN,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+udp,ION,C,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+udp,ION,Rust,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+udp,ION,HDTN,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+udp,ION,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+stcp,C,C,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,C,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,C,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,C,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+stcp,Rust,C,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,Rust,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,Rust,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,Rust,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+stcp,HDTN,C,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,HDTN,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,HDTN,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+stcp,HDTN,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+stcp,ION,C,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+stcp,ION,Rust,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+stcp,ION,HDTN,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+stcp,ION,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+v4,C,C,,pass,pass,direct,direct,direct,Apache-2.0
+v4,C,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+v4,C,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+v4,C,ION,rx,,,,,,Apache-2.0
+v4,Rust,C,,pass,pass,direct,direct,direct,Apache-2.0
+v4,Rust,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+v4,Rust,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+v4,Rust,ION,rx,,,,,,Apache-2.0
+v4,HDTN,C,,pass,pass,direct,direct,direct,Apache-2.0
+v4,HDTN,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+v4,HDTN,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+v4,HDTN,ION,rx,,,,,,Apache-2.0
+v4,ION,C,tx,,,,,,Apache-2.0
+v4,ION,Rust,tx,,,,,,Apache-2.0
+v4,ION,HDTN,tx,,,,,,Apache-2.0
+v4,ION,ION,tx+rx,,,,,,Apache-2.0
+tcp,C,C,tx+rx,,,,,,Apache-2.0
+tcp,C,Rust,tx+rx,,,,,,Apache-2.0
+tcp,C,HDTN,tx,,,,,,Apache-2.0
+tcp,C,ION,tx,,,,,,Apache-2.0
+tcp,Rust,C,tx+rx,,,,,,Apache-2.0
+tcp,Rust,Rust,tx+rx,,,,,,Apache-2.0
+tcp,Rust,HDTN,tx,,,,,,Apache-2.0
+tcp,Rust,ION,tx,,,,,,Apache-2.0
+tcp,HDTN,C,rx,,,,,,Apache-2.0
+tcp,HDTN,Rust,rx,,,,,,Apache-2.0
+tcp,HDTN,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+tcp,HDTN,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+tcp,ION,C,rx,,,,,,Apache-2.0
+tcp,ION,Rust,rx,,,,,,Apache-2.0
+tcp,ION,HDTN,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+tcp,ION,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+ltp,C,C,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,C,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,C,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,C,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+ltp,Rust,C,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,Rust,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,Rust,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,Rust,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+ltp,HDTN,C,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,HDTN,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,HDTN,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+ltp,HDTN,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+ltp,ION,C,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+ltp,ION,Rust,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+ltp,ION,HDTN,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+ltp,ION,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+tls,C,C,tx+rx,,,,,,Apache-2.0
+tls,C,Rust,tx,,,,,,Apache-2.0
+tls,C,HDTN,tx,,,,,,Apache-2.0
+tls,C,ION,tx+rx,,,,,,Apache-2.0
+tls,Rust,C,rx,,,,,,Apache-2.0
+tls,Rust,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+tls,Rust,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+tls,Rust,ION,rx,,,,,,Apache-2.0
+tls,HDTN,C,rx,,,,,,Apache-2.0
+tls,HDTN,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+tls,HDTN,HDTN,,pass,pass,direct,direct,direct,Apache-2.0
+tls,HDTN,ION,rx,,,,,,Apache-2.0
+tls,ION,C,tx+rx,,,,,,Apache-2.0
+tls,ION,Rust,tx,,,,,,Apache-2.0
+tls,ION,HDTN,tx,,,,,,Apache-2.0
+tls,ION,ION,tx+rx,,,,,,Apache-2.0
+epp,C,C,,pass,pass,direct,direct,direct,Apache-2.0
+epp,C,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+epp,C,HDTN,rx,,,,,,Apache-2.0
+epp,C,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+epp,Rust,C,,pass,pass,direct,direct,direct,Apache-2.0
+epp,Rust,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+epp,Rust,HDTN,rx,,,,,,Apache-2.0
+epp,Rust,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+epp,HDTN,C,tx,,,,,,Apache-2.0
+epp,HDTN,Rust,tx,,,,,,Apache-2.0
+epp,HDTN,HDTN,tx+rx,,,,,,Apache-2.0
+epp,HDTN,ION,tx,,,,,,Apache-2.0
+epp,ION,C,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+epp,ION,Rust,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+epp,ION,HDTN,rx,,,,,,Apache-2.0
+epp,ION,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+ltpepp,C,C,,pass,pass,direct,direct,direct,Apache-2.0
+ltpepp,C,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+ltpepp,C,HDTN,rx,,,,,,Apache-2.0
+ltpepp,C,ION,rx,,,,,,Apache-2.0
+ltpepp,Rust,C,,pass,pass,direct,direct,direct,Apache-2.0
+ltpepp,Rust,Rust,,pass,pass,direct,direct,direct,Apache-2.0
+ltpepp,Rust,HDTN,rx,,,,,,Apache-2.0
+ltpepp,Rust,ION,rx,,,,,,Apache-2.0
+ltpepp,HDTN,C,tx,,,,,,Apache-2.0
+ltpepp,HDTN,Rust,tx,,,,,,Apache-2.0
+ltpepp,HDTN,HDTN,tx+rx,,,,,,Apache-2.0
+ltpepp,HDTN,ION,tx+rx,,,,,,Apache-2.0
+ltpepp,ION,C,tx,,,,,,Apache-2.0
+ltpepp,ION,Rust,tx,,,,,,Apache-2.0
+ltpepp,ION,HDTN,tx+rx,,,,,,Apache-2.0
+ltpepp,ION,ION,tx+rx,,,,,,Apache-2.0
+ipc,C,C,tx+rx,,,,,,Apache-2.0
+ipc,C,Rust,tx+rx,,,,,,Apache-2.0
+ipc,C,HDTN,tx,,,,,,Apache-2.0
+ipc,C,ION,tx+rx,,,,,,Apache-2.0
+ipc,Rust,C,tx+rx,,,,,,Apache-2.0
+ipc,Rust,Rust,tx+rx,,,,,,Apache-2.0
+ipc,Rust,HDTN,tx,,,,,,Apache-2.0
+ipc,Rust,ION,tx+rx,,,,,,Apache-2.0
+ipc,HDTN,C,rx,,,,,,Apache-2.0
+ipc,HDTN,Rust,rx,,,,,,Apache-2.0
+ipc,HDTN,HDTN,,pass,pass,direct,direct,,Apache-2.0
+ipc,HDTN,ION,rx,,,,,,Apache-2.0
+ipc,ION,C,tx+rx,,,,,,Apache-2.0
+ipc,ION,Rust,tx+rx,,,,,,Apache-2.0
+ipc,ION,HDTN,tx,,,,,,Apache-2.0
+ipc,ION,ION,tx+rx,,,,,,Apache-2.0
+encap,C,C,tx+rx,,,,,,Apache-2.0
+encap,C,Rust,tx+rx,,,,,,Apache-2.0
+encap,C,HDTN,tx,,,,,,Apache-2.0
+encap,C,ION,tx+rx,,,,,,Apache-2.0
+encap,Rust,C,tx+rx,,,,,,Apache-2.0
+encap,Rust,Rust,tx+rx,,,,,,Apache-2.0
+encap,Rust,HDTN,tx,,,,,,Apache-2.0
+encap,Rust,ION,tx+rx,,,,,,Apache-2.0
+encap,HDTN,C,rx,,,,,,Apache-2.0
+encap,HDTN,Rust,rx,,,,,,Apache-2.0
+encap,HDTN,HDTN,,pass,pass,direct,direct,,Apache-2.0
+encap,HDTN,ION,rx,,,,,,Apache-2.0
+encap,ION,C,tx+rx,,,,,,Apache-2.0
+encap,ION,Rust,tx+rx,,,,,,Apache-2.0
+encap,ION,HDTN,tx,,,,,,Apache-2.0
+encap,ION,ION,tx+rx,,,,,,Apache-2.0
+ltpencap,C,C,tx+rx,,,,,,Apache-2.0
+ltpencap,C,Rust,tx+rx,,,,,,Apache-2.0
+ltpencap,C,HDTN,tx,,,,,,Apache-2.0
+ltpencap,C,ION,tx+rx,,,,,,Apache-2.0
+ltpencap,Rust,C,tx+rx,,,,,,Apache-2.0
+ltpencap,Rust,Rust,tx+rx,,,,,,Apache-2.0
+ltpencap,Rust,HDTN,tx,,,,,,Apache-2.0
+ltpencap,Rust,ION,tx+rx,,,,,,Apache-2.0
+ltpencap,HDTN,C,rx,,,,,,Apache-2.0
+ltpencap,HDTN,Rust,rx,,,,,,Apache-2.0
+ltpencap,HDTN,HDTN,,pass,pass,direct,direct,,Apache-2.0
+ltpencap,HDTN,ION,rx,,,,,,Apache-2.0
+ltpencap,ION,C,tx+rx,,,,,,Apache-2.0
+ltpencap,ION,Rust,tx+rx,,,,,,Apache-2.0
+ltpencap,ION,HDTN,tx,,,,,,Apache-2.0
+ltpencap,ION,ION,tx+rx,,,,,,Apache-2.0
+dgr,C,C,tx+rx,,,,,,Apache-2.0
+dgr,C,Rust,tx+rx,,,,,,Apache-2.0
+dgr,C,HDTN,tx+rx,,,,,,Apache-2.0
+dgr,C,ION,tx,,,,,,Apache-2.0
+dgr,Rust,C,tx+rx,,,,,,Apache-2.0
+dgr,Rust,Rust,tx+rx,,,,,,Apache-2.0
+dgr,Rust,HDTN,tx+rx,,,,,,Apache-2.0
+dgr,Rust,ION,tx,,,,,,Apache-2.0
+dgr,HDTN,C,tx+rx,,,,,,Apache-2.0
+dgr,HDTN,Rust,tx+rx,,,,,,Apache-2.0
+dgr,HDTN,HDTN,tx+rx,,,,,,Apache-2.0
+dgr,HDTN,ION,tx,,,,,,Apache-2.0
+dgr,ION,C,rx,,,,,,Apache-2.0
+dgr,ION,Rust,rx,,,,,,Apache-2.0
+dgr,ION,HDTN,rx,,,,,,Apache-2.0
+dgr,ION,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
+spp,C,C,tx+rx,,,,,,Apache-2.0
+spp,C,Rust,tx+rx,,,,,,Apache-2.0
+spp,C,HDTN,tx+rx,,,,,,Apache-2.0
+spp,C,ION,tx,,,,,,Apache-2.0
+spp,Rust,C,tx+rx,,,,,,Apache-2.0
+spp,Rust,Rust,tx+rx,,,,,,Apache-2.0
+spp,Rust,HDTN,tx+rx,,,,,,Apache-2.0
+spp,Rust,ION,tx,,,,,,Apache-2.0
+spp,HDTN,C,tx+rx,,,,,,Apache-2.0
+spp,HDTN,Rust,tx+rx,,,,,,Apache-2.0
+spp,HDTN,HDTN,tx+rx,,,,,,Apache-2.0
+spp,HDTN,ION,tx,,,,,,Apache-2.0
+spp,ION,C,rx,,,,,,Apache-2.0
+spp,ION,Rust,rx,,,,,,Apache-2.0
+spp,ION,HDTN,rx,,,,,,Apache-2.0
+spp,ION,ION,,pass,changed CTEB,opaque,opaque,,Apache-2.0
+file,C,C,tx+rx,,,,,,Apache-2.0
+file,C,Rust,tx+rx,,,,,,Apache-2.0
+file,C,HDTN,tx+rx,,,,,,Apache-2.0
+file,C,ION,tx,,,,,,Apache-2.0
+file,Rust,C,tx+rx,,,,,,Apache-2.0
+file,Rust,Rust,tx+rx,,,,,,Apache-2.0
+file,Rust,HDTN,tx+rx,,,,,,Apache-2.0
+file,Rust,ION,tx,,,,,,Apache-2.0
+file,HDTN,C,tx+rx,,,,,,Apache-2.0
+file,HDTN,Rust,tx+rx,,,,,,Apache-2.0
+file,HDTN,HDTN,tx+rx,,,,,,Apache-2.0
+file,HDTN,ION,tx,,,,,,Apache-2.0
+file,ION,C,rx,,,,,,Apache-2.0
+file,ION,Rust,rx,,,,,,Apache-2.0
+file,ION,HDTN,rx,,,,,,Apache-2.0
+file,ION,ION,,pass,changed CTEB,opaque,opaque,,Apache-2.0
+bibe,C,C,tx+rx,,,,,,Apache-2.0
+bibe,C,Rust,tx+rx,,,,,,Apache-2.0
+bibe,C,HDTN,tx+rx,,,,,,Apache-2.0
+bibe,C,ION,tx,,,,,,Apache-2.0
+bibe,Rust,C,tx+rx,,,,,,Apache-2.0
+bibe,Rust,Rust,tx+rx,,,,,,Apache-2.0
+bibe,Rust,HDTN,tx+rx,,,,,,Apache-2.0
+bibe,Rust,ION,tx,,,,,,Apache-2.0
+bibe,HDTN,C,tx+rx,,,,,,Apache-2.0
+bibe,HDTN,Rust,tx+rx,,,,,,Apache-2.0
+bibe,HDTN,HDTN,tx+rx,,,,,,Apache-2.0
+bibe,HDTN,ION,tx,,,,,,Apache-2.0
+bibe,ION,C,rx,,,,,,Apache-2.0
+bibe,ION,Rust,rx,,,,,,Apache-2.0
+bibe,ION,HDTN,rx,,,,,,Apache-2.0
+bibe,ION,ION,,pass,changed CTEB,opaque,opaque,opaque,Apache-2.0
