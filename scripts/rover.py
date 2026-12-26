@@ -81,7 +81,7 @@ def links(root, flow, port, size, start, end):
             sessions[engine, seq].append((ns, slot, dest, kind, n))
     rows = []
     for edge, (a, b) in enumerate(zip(SLOTS[flow], SLOTS[flow][1:])):
-        times = []
+        times, intervals = [], []
         total = forward = reverse = during = 0
         for packets in sessions.values():
             t, sender, dest, kind, _ = min(packets)
@@ -99,9 +99,18 @@ def links(root, flow, port, size, start, end):
             reports = [ns for ns, slot, _, k, _ in packets if k == 8 and slot == b]
             if reports:
                 times.append((min(reports)-t)/1e6)
+            # Count sessions with a source-side report ACK. The receiver
+            # starts its report before the return propagation delay.
+            acks = [ns for ns, slot, _, k, _ in packets if k == 9 and slot == a]
+            if acks:
+                intervals.extend([(t, 1), (min(acks), -1)])
         require(reverse and times and min(times) > 0, "missing reports")
         times.sort()
-        rows.append(dict(edge=edge+1, data=forward, replies=reverse, observed=len(times),
+        active = peak = 0
+        for _, delta in sorted(intervals):
+            active += delta
+            peak = max(active, peak)
+        rows.append(dict(peak_sessions=peak, acked=len(intervals)//2, edge=edge+1, data=forward, replies=reverse, observed=len(times),
                          packet_bytes=total, useful_pct=size*100/total, overlapping=during,
                          p50_ms=times[(len(times)-1)//2], p95_ms=times[math.ceil(.95*len(times))-1]))
     require(sum(r["packet_bytes"] for r in rows) ==
@@ -120,6 +129,8 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None, contact=
     sizes = {f: (64, 256) if f == "command" else (count, 4096) for f in PATHS}
     if contact:
         sizes = {"science": (6, 4096), "suit": (48, 4096), "command": (2, 256)}
+        if "tx_window" in contact.config:
+            sizes["science"] = (12, 4096)
     keys = [(f, i) for f in PATHS for i in SLOTS[f]]
     for flow, (n, width) in sizes.items():
         root = lab/flow
@@ -163,6 +174,11 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None, contact=
         cmd, env = configure(lab/f, build, meter, rust, f, i, ports[f], sizes[f][0])
         if contact:
             contact.configure(env, f, rust, ports[f])
+            if "tx_window" in contact.config and f == "science":
+                prefix = "RUST_BPNODE_LTP_" if rust else "BPNODE_LTP_"
+                env[prefix+"MAX_ACTIVE_SESSIONS"] = "16"
+                if i == 1:
+                    env[prefix+"TX_WINDOW"] = str(contact.config["tx_window"])
         if suit_window and k == ("suit", 1):
             env["BPNODE_DEMO_SOURCE_CUSTODY_WINDOW"] = str(suit_window)
         if mode == "negative" and k == ("science", 1):
@@ -289,6 +305,7 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None, contact=
             require(payload_error in log(("command", 5)) and reply_error in log(("science", 1)),
                     "missing authentication rejection evidence")
             return dict(build=lang, mode=mode, command_delivered=0, custody_retained=True,
+                        tx_window=contact.config.get("tx_window") if contact else None,
                         bad_command_rejected=True, bad_ccs_rejected=True)
         wait(lambda: sample() or all(published(f, 0 if contact else 7) for f in began), "bulk progress")
         began["command"] = clock()
@@ -404,6 +421,12 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None, contact=
         if contact:
             del result["timers_ms"]
             result["radio"] = contact.verify(flows)
+            if "tx_window" in contact.config:
+                width = contact.config["tx_window"]
+                link = flows["science"]["links"][0]
+                require(link["acked"] == link["data"] and
+                        min(width, 2) <= link["peak_sessions"] <= width,
+                        f"science session overlap {link} vs window {width}")
             result["radio_cpu_s"] = totals["radio"][0]/1e9
             result["radio_writes"] = totals["radio"][1]
         return result
@@ -434,6 +457,8 @@ def main():
     parser.add_argument("--modes", nargs="+", choices=["live", "restart", "negative"], default=["live", "restart"])
     parser.add_argument("--suit-window", type=int, help="C-only suit source custody window")
     parser.add_argument("--radio", action="store_true")
+    parser.add_argument("--tx-window", type=int, choices=range(1, 9),
+                        help="run the 12-record science pipeline profile at this width")
     parser.add_argument("--fifo", action="store_true")
     parser.add_argument("--weights", type=int, nargs=3, default=[1,1,4])
     parser.add_argument("--bps", type=int, default=128000)
@@ -448,7 +473,7 @@ def main():
         require(0 <= args.reserve <= 95 and not (args.fifo and args.reserve)
                 and all(1 <= n <= 100 for n in args.weights) and 8 <= args.slots <= 4096
                 and 8000 <= args.bps <= 1000000000, "invalid radio policy")
-    elif args.fifo or args.reserve is not None or args.weights != [1,1,4] or args.bps != 128000 or args.slots != 128:
+    elif args.tx_window or args.fifo or args.reserve is not None or args.weights != [1,1,4] or args.bps != 128000 or args.slots != 128:
         parser.error("contact options require --radio")
     if args.suit_window is not None:
         require(args.arms == ["C"] and 1 <= args.suit_window <= 1024 and
@@ -466,6 +491,8 @@ def main():
                     with tempfile.TemporaryDirectory(dir=build) as tmp:
                         radio = (rover_radio.Contact(build, Path(tmp), arm, args.port,
                                                      rover_radio.profile(args)) if args.radio else None)
+                        if args.tx_window:
+                            radio.config['tx_window'] = args.tx_window
                         try:
                             result = trial(Path(tmp), build, args.meter.resolve(strict=True), arm,
                                            args.port, args.count, mode, args.suit_window, radio)

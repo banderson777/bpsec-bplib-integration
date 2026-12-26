@@ -24,6 +24,39 @@ class Evidence(unittest.TestCase):
         for table in output.getvalue().strip().split("\n\n"):
             self.assertIn(table, doc)
 
+    def test_pipeline(self):
+        """Reject missing sessions, spurious overlap and silent command starvation."""
+        path = report.RAW.with_name("alma-rover-pipeline.jsonl")
+        with redirect_stdout(StringIO()) as output:
+            report.report(path, pipeline=True)
+        for table in output.getvalue().strip().split("\n\n"):
+            self.assertIn(table, path.with_suffix(".md").read_text())
+        rows = [json.loads(s) for s in path.read_text().splitlines()]
+        live = next(r for r in rows if r["mode"] == "live" and r["radio"]["tx_window"] == 3)
+        link = live["flows"]["science"]["links"][0]
+        for target, key, bad in [(link,"peak_sessions",1), (link,"peak_sessions",4),
+                                 (link,"acked",0), (live["radio"],"cmd_contention",0),
+                                 (live["radio"],"tx_window",2)]:
+            with patch.dict(target,{key:bad}), self.assertRaises(ValueError):
+                report.validate(rows, pipeline=True)
+        with self.assertRaises(ValueError):
+            report.validate(rows[:-1], pipeline=True)
+
+    def test_longer_retry(self):
+        """The diagnostic changes only the science custody timeout at width three."""
+        path = report.RAW.with_name("alma-rover-pipeline-timer.jsonl")
+        rows = [json.loads(s) for s in path.read_text().splitlines()]
+        self.assertEqual([r["build"] for r in rows], ["C","Rust"])
+        for r in rows:
+            radio = r["radio"]
+            self.assertEqual((r["mode"], radio["tx_window"], radio["bps"]), ("live",3,128000))
+            self.assertEqual(radio["timers"], {"science":[3600,40000],
+                                             "suit":[1000,1000], "command":[3600,8000]})
+            self.assertEqual(radio["reserve"], 25)
+            self.assertGreater(radio["cmd_contention"], 0)
+            link = r["flows"]["science"]["links"][0]
+            self.assertEqual((link["peak_sessions"],link["data"],link["acked"]), (3,13,13))
+
     def test_repeat(self):
         """Check the separate Rust FIFO diagnostic repeats without pooling trials."""
         path = report.RAW.with_name("alma-rover-contact-repeat.jsonl")

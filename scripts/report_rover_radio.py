@@ -3,7 +3,6 @@ import json
 import math
 from pathlib import Path
 from statistics import median
-import sys
 
 RAW = Path(__file__).resolve().parents[1]/"docs/alma-rover-contact.jsonl"
 HOPS = {"science": ["20→50"], "suit": ["10→20", "20→40"], "command": ["50→20"]}
@@ -25,24 +24,34 @@ def net(row):
     return useful, udp, udp+28*row["radio"]["packets"]
 
 
-def validate(rows, repeats=False):
+def validate(rows, repeats=False, pipeline=False):
     """Require both stacks, matched policies, complete application overlap and recovery."""
     expected = {(arm, fifo, mode, cycle)
                 for arm in ("C", "Rust") for fifo in (False, True)
                 for mode in ("live", "restart")
                 for cycle in range(1, 4 if mode == "live" else 2)}
     negative = {"C", "Rust"}
+    if pipeline:
+        check(not repeats)
+        expected = {(arm, width, mode, cycle)
+                    for arm in ("C","Rust") for width in (1,2,3)
+                    for mode in ("live","restart")
+                    for cycle in range(1, 4 if mode == "live" else 2)}
+        negative = {(arm, width) for arm in ("C","Rust") for width in (1,2,3)}
     if repeats:
         negative.clear()
         expected = {("Rust",True,"restart",c) for c in (1,2)}
     for r in rows:
         if r["mode"] == "negative":
-            check(r["build"] in negative and r["cycle"] == 1 and r["command_delivered"] == 0)
-            negative.remove(r["build"])
+            control = (r["build"],r["tx_window"]) if pipeline else r["build"]
+            check(control in negative and r["cycle"] == 1 and r["command_delivered"] == 0)
+            negative.remove(control)
             check(all(r[k] is True for k in ("custody_retained","bad_command_rejected","bad_ccs_rejected")))
             continue
         radio = r["radio"]
-        key = r["build"],radio["fifo"],r["mode"],r["cycle"]
+        if pipeline:
+            check(radio["fifo"] is False)
+        key = r["build"],radio["tx_window" if pipeline else "fifo"],r["mode"],r["cycle"]
         check(key in expected)
         expected.remove(key)
         check(radio["weights"] == [1,1,4] and radio["slots"] == 128 and radio["bps"] == 128000)
@@ -64,7 +73,7 @@ def validate(rows, repeats=False):
             check(r["retained"] == r["offline_s"] == r["recovery_s"] == 0)
         sessions = 0
         for name, flow in r["flows"].items():
-            size,count = {"science":(24576,7),"suit":(196608,49),"command":(512,3)}[name]
+            size,count = {"science":(49152,13) if pipeline else (24576,7),"suit":(196608,49),"command":(512,3)}[name]
             check(flow["bytes"] == size and math.isclose(flow["seconds"]*flow["mbps"],size*8e-6))
             check(0 < flow["first_ms"] <= flow["seconds"]*1000 <= r["wall_s"]*1000)
             check(flow["cpu_s"] > 0 and flow["writes"] > 0 and len(flow["links"]) == len(HOPS[name]))
@@ -74,27 +83,34 @@ def validate(rows, repeats=False):
                 check(delay <= e["p50_ms"] <= e["p95_ms"] < 120000)
                 check(e["replies"] > 0 and 0 < e["overlapping"] <= e["data"])
                 check(e["packet_bytes"] > size and math.isclose(e["useful_pct"]*e["packet_bytes"],100*size))
+                if pipeline:
+                    width = radio["tx_window"] if name == "science" else 1
+                    check(0 < e["acked"] <= e["observed"])
+                    check(e["peak_sessions"] == width)
+                    if name == "science":
+                        check(e["acked"] == e["data"])
                 sessions += e["data"]+e["replies"]
         check(radio["packets"] >= sessions and net(r)[2]*8 <= 128000*(r["wall_s"]+3.6))
     check(not expected and not negative)
 
 
-def report(path=RAW):
+def report(path=RAW, pipeline=False):
     """Summarize per-run ratios, per-session quantiles and peak rover PSS."""
     rows = [json.loads(s) for s in path.read_text().splitlines()]
-    validate(rows)
+    validate(rows, pipeline=pipeline)
+    column = "Window" if pipeline else "Queue"
     timing, budget, hops = [], [], []
     for mode in ("live","restart"):
         for lang in ("C","Rust"):
-            for fifo in (True,False):
+            for option in ((1,2,3) if pipeline else (True,False)):
                 group = [r for r in rows if r["mode"] == mode and r["build"] == lang
-                         and r["radio"]["fifo"] == fifo]
+                         and r["radio"]["tx_window" if pipeline else "fifo"] == option]
 
                 def mid(fn):
                     """Median across matched trials, one observation for restart."""
                     return median(fn(r) for r in group)
 
-                label = "FIFO" if fifo else "Priority"
+                label = option if pipeline else ("FIFO" if option else "Priority")
                 prefix = f"| {mode} | {lang} | {label} |"
                 rates = [mid(lambda r: r["flows"][f]["mbps"]*1000) for f in HOPS]
                 first = mid(lambda r:r["flows"]["command"]["first_ms"])
@@ -118,16 +134,22 @@ def report(path=RAW):
                             vals = [r["flows"][f]["links"][i] for r in group]
                             p,q,e = [median(v[k] for v in vals) for k in ("p50_ms","p95_ms","useful_pct")]
                             hops.append(f"| {lang} | {label} | {name} | {p:.1f} | {q:.1f} | {e:.2f} |")
-    print("| Mode | Stack | Queue | First ms | Burst s | Cmd queue p95 ms | Science kbps | Suit kbps | Command kbps | Recovery s |")
+    print(f"| Mode | Stack | {column} | First ms | Burst s | Cmd queue p95 ms | Science kbps | Suit kbps | Command kbps | Recovery s |")
     print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     print(*timing,sep="\n")
-    print("\n| Mode | Stack | Queue | CPU % rover / radio / all | PSS MiB ready / peak | Writes MiB | IPv4 useful % | Drain s |")
+    print(f"\n| Mode | Stack | {column} | CPU % rover / radio / all | PSS MiB ready / peak | Writes MiB | IPv4 useful % | Drain s |")
     print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |")
     print(*budget,sep="\n")
-    print("\n| Stack | Queue | IPN link | p50 ms | p95 ms | UDP useful % |")
+    print(f"\n| Stack | {column} | IPN link | p50 ms | p95 ms | UDP useful % |")
     print("| --- | --- | --- | ---: | ---: | ---: |")
     print(*hops,sep="\n")
 
 
 if __name__ == "__main__":
-    report(Path(sys.argv[1]) if len(sys.argv)>1 else RAW)
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", nargs="?", type=Path)
+    parser.add_argument("--pipeline", action="store_true")
+    args = parser.parse_args()
+    default = RAW.with_name("alma-rover-pipeline.jsonl") if args.pipeline else RAW
+    report(args.path or default, pipeline=args.pipeline)

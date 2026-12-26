@@ -1,5 +1,6 @@
 # Optional LTP convergence layer
 
+See [pipelined LTP sessions](alma-rover-pipeline.md) for transmit windows, receiver sizing, signed custody retry costs and command priority.
 See [shared contact scheduling](alma-rover-contact.md) for rate limits, service weights, command reservations and lunar delays.
 See [concurrent rover operation](alma-rover.md) for simultaneous science, suit relay and command delivery under one BP identity.
 See [group commits and custody releases](alma-ltp-groups.md) for source and release limits, per-endpoint sync activity and simultaneous rover roles.
