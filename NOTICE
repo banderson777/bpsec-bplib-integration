@@ -2,8 +2,9 @@ BPSec / BPLib Integration
 Maintained by banderson777.
 
 The rover test drivers, documentation and measurement data, including
-all docs/alma-rover-replies*.jsonl files, are
-available under the Apache License, Version 2.0 (SPDX: Apache-2.0).
+the docs/alma-rover-replies*.jsonl and docs/alma-rover-checkpoints*.jsonl
+files, are available under the Apache License, Version 2.0
+(SPDX: Apache-2.0).
 See LICENSE. Third-party components retain their respective licenses.
 
 This integration contains local additions and modifications to components from:

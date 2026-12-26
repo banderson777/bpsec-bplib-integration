@@ -85,6 +85,7 @@ def links(root, flow, port, size, start, end):
         times, intervals = [], []
         total = forward = reverse = during = 0
         checkpoint_repeats = repair_checkpoints = 0
+        report_delays, ack_delays, repeat_delays = [], [], []
         for packets in sessions.values():
             t, sender, dest, kind, _ = min(packets)
             if dest not in (port+2+edge, port+12+edge):
@@ -109,6 +110,13 @@ def links(root, flow, port, size, start, end):
             # Count sessions with a source-side report ACK. The receiver
             # starts its report before the return propagation delay.
             acks = [ns for ns, slot, _, k, _ in packets if k == 9 and slot == a]
+            checkpoints = sorted(ns for ns, slot, _, k, _ in packets if k == 3 and slot == a)
+            if checkpoints and reports:
+                report_delays.append((min(reports)-checkpoints[0])/1e6)
+            if len(checkpoints) > 1:
+                repeat_delays.append((checkpoints[1]-checkpoints[0])/1e6)
+            if acks and checkpoints:
+                ack_delays.append((min(acks)-checkpoints[0])/1e6)
             if acks:
                 intervals.extend([(t, 1), (min(acks), -1)])
         require(reverse and times and min(times) > 0, "missing reports")
@@ -118,6 +126,8 @@ def links(root, flow, port, size, start, end):
             active += delta
             peak = max(active, peak)
         rows.append(dict(peak_sessions=peak, acked=len(intervals)//2, edge=edge+1, data=forward, replies=reverse, observed=len(times),
+                         checkpoint_to_report_ms=report_delays, checkpoint_to_ack_ms=ack_delays,
+                         first_repeat_ms=repeat_delays,
                          checkpoint_repeats=checkpoint_repeats, repair_checkpoints=repair_checkpoints,
                          packet_bytes=total, useful_pct=size*100/total, overlapping=during,
                          p50_ms=times[(len(times)-1)//2], p95_ms=times[math.ceil(.95*len(times))-1]))
@@ -187,6 +197,8 @@ def trial(lab, build, meter, lang, port, count, mode, suit_window=None, contact=
                 env[prefix+"MAX_ACTIVE_SESSIONS"] = "16"
                 if i == 1:
                     env[prefix+"TX_WINDOW"] = str(contact.config["tx_window"])
+                    if rust and contact.config.get("rust_science_bps"):
+                        env[prefix+"TX_BPS"] = str(contact.config["rust_science_bps"])
         if suit_window and k == ("suit", 1):
             env["BPNODE_DEMO_SOURCE_CUSTODY_WINDOW"] = str(suit_window)
         if mode == "negative" and k == ("science", 1):
@@ -467,12 +479,17 @@ def main():
     parser.add_argument("--radio", action="store_true")
     parser.add_argument("--tx-window", type=int, choices=range(1, 9),
                         help="run the 12-record science pipeline profile at this width")
+    parser.add_argument("--rust-science-bps", type=int,
+                        help="pace protected Rust science session launches at this bit rate")
     parser.add_argument("--fifo", action="store_true")
     parser.add_argument("--weights", type=int, nargs=3, default=[1,1,4])
     parser.add_argument("--bps", type=int, default=128000)
     parser.add_argument("--slots", type=int, default=128)
     parser.add_argument("--reserve", type=int, help="minimum command percentage, default 25")
     args = parser.parse_args()
+    if args.rust_science_bps is not None:
+        require(args.radio and args.tx_window and args.tx_window > 1 and "Rust" in args.arms
+                and 1 <= args.rust_science_bps <= args.bps, "invalid Rust launch rate")
     if args.radio:
         import rover_radio
         require(args.port <= 65380 and args.count == 1024, "radio uses a fixed lunar workload")
@@ -501,6 +518,8 @@ def main():
                                                      rover_radio.profile(args)) if args.radio else None)
                         if args.tx_window:
                             radio.config['tx_window'] = args.tx_window
+                            if arm == "Rust" and args.rust_science_bps:
+                                radio.config["rust_science_bps"] = args.rust_science_bps
                         try:
                             result = trial(Path(tmp), build, args.meter.resolve(strict=True), arm,
                                            args.port, args.count, mode, args.suit_window, radio)

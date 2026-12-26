@@ -2,6 +2,7 @@
 
 The rover code, documentation and results are available under the [Apache License, Version 2.0](../LICENSE). See [NOTICE](../NOTICE) for third-party attribution.
 
+See [checkpoint timing and launch pacing](alma-rover-checkpoints.md) for the fixed-timer rover results and AlmaLinux regression summary.
 See [signed custody response scheduling](alma-rover-replies.md) for the updated pipeline results and fixed-timer comparison.
 See [pipelined LTP sessions](alma-rover-pipeline.md) for transmit windows, receiver sizing, signed custody retry costs and command priority.
 See [shared contact scheduling](alma-rover-contact.md) for rate limits, service weights, command reservations and lunar delays.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Validate constrained-contact rover trials and reproduce the public comparisons."""
 import json
 import math
@@ -94,6 +95,37 @@ def validate(rows, repeats=False, pipeline=False):
     check(not expected and not negative)
 
 
+def checkpoint_table(rows):
+    """Compare science exchanges on the fixed lunar profile, including retries."""
+    print("| Stack | Window | Launch bps | Runs | Science sessions | Repeats | ACKs after 3.6 s | Max ACK ms |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    groups = {}
+    for row in rows:
+        if row["mode"] == "negative":
+            continue
+        radio = row["radio"]
+        width = radio["tx_window"]
+        bps = radio.get("rust_science_bps", 0)
+        check(not bps or (row["build"] == "Rust" and width > 1 and 0 < bps <= radio["bps"]))
+        hop = row["flows"]["science"]["links"][0]
+        reports, acks = hop["checkpoint_to_report_ms"], hop["checkpoint_to_ack_ms"]
+        repeats = hop["first_repeat_ms"]
+        check(len(reports) == len(acks) == hop["data"] == hop["acked"])
+        check(all(1300 <= t < 120000 for t in reports))
+        check(all(r + 1300 <= a < 120000 for r,a in zip(reports,acks)))
+        check(0 <= len(repeats) <= hop["checkpoint_repeats"])
+        check(bool(repeats) == bool(hop["checkpoint_repeats"]))
+        check(all(3590 <= t < 120000 for t in repeats))
+        key = row["build"], width, bps
+        groups.setdefault(key, []).append(hop)
+    for (arm, width, bps), links in sorted(groups.items()):
+        acks = [t for link in links for t in link["checkpoint_to_ack_ms"]]
+        repeats = sum(link["checkpoint_repeats"] for link in links)
+        late = sum(t >= 3600 for t in acks)
+        print(f"| {arm} | {width} | {bps or 'off'} | {len(links)} | {len(acks)} | "
+              f"{repeats} | {late} | {max(acks):.1f} |")
+
+
 def report(path=RAW, pipeline=False):
     """Summarize per-run ratios, per-session quantiles and peak rover PSS."""
     rows = [json.loads(s) for s in path.read_text().splitlines()]
@@ -143,6 +175,10 @@ def report(path=RAW, pipeline=False):
     print(f"\n| Stack | {column} | IPN link | p50 ms | p95 ms | UDP useful % |")
     print("| --- | --- | --- | ---: | ---: | ---: |")
     print(*hops,sep="\n")
+    if pipeline and any("checkpoint_to_ack_ms" in row["flows"]["science"]["links"][0]
+                        for row in rows if row["mode"] != "negative"):
+        print()
+        checkpoint_table(rows)
 
 
 if __name__ == "__main__":

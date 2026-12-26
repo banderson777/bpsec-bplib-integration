@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Build only in a private, new peers directory under the XFS lab.
 set -euo pipefail
 umask 077
@@ -46,14 +47,22 @@ p.write_text(s)
 p=Path("rust/src/ltp.rs")
 s=p.read_text().replace('    Ok((u64::from_ne_bytes(bytes) >> 1) + 1)', '''    let shift = if std::env::var_os("LAB_ION_REPORT_PORT").is_some() { 33 } else { 1 };
     Ok((u64::from_ne_bytes(bytes) >> shift) + 1)''')
-a=s.index('    socket.connect(peer)?;',s.index('fn exchange('))
-s=s[:a]+'''    let mut reports = peer;
-    if let Ok(value) = std::env::var("LAB_ION_REPORT_PORT") {
-        reports.set_port(value.parse::<u16>().expect("test report port"));
-    }
-    socket.connect(reports)?;
-    let send_lab = |data: &[u8]| socket.send_to(data, peer);
-'''+s[a+len('    socket.connect(peer)?;'):].replace('socket.send(', 'send_lab(')
+# Bind/connect only on first use, but make the lab send adapter visible
+# for both new and reused sockets. Leave unrelated functions untouched.
+start=s.index('fn exchange(')
+end=s.index('struct Block {', start)
+body=s[start:end]
+connect='        socket.connect(peer)?;'
+ready='    let session = random_id()?;'
+assert body.count(connect)==body.count(ready)==1
+body=body.replace(connect, '''        let mut reports = peer;
+        if let Ok(value) = std::env::var("LAB_ION_REPORT_PORT") {
+            reports.set_port(value.parse::<u16>().expect("test report port"));
+        }
+        socket.connect(reports)?;''')
+body=body.replace('socket.send(', 'send_lab(').replace(ready,
+    '    let send_lab = |data: &[u8]| socket.send_to(data, peer);\n'+ready)
+s=s[:start]+body+s[end:]
 p.write_text(s)
 PY
 export CPATH="${JANSSON_HEADER:-/usr/include}:$MLIB" LD_LIBRARY_PATH="$T/base/src/BSL/build/default/src:$QCBOR/lib"

@@ -68,6 +68,41 @@ class Evidence(unittest.TestCase):
         for r in before:
             self.assertGreater(r["flows"]["science"]["links"][0]["data"], 13)
 
+    def test_checkpoint_campaign(self):
+        """The published paced source reaches the requested overlap with no science repeats."""
+        path = report.RAW.with_name("alma-rover-checkpoints.jsonl")
+        with redirect_stdout(StringIO()) as output:
+            report.report(path, pipeline=True)
+        doc = path.with_suffix(".md").read_text()
+        for table in output.getvalue().strip().split("\n\n"):
+            self.assertIn(table, doc)
+        rows = [json.loads(s) for s in path.read_text().splitlines()]
+        for row in rows:
+            self.assertEqual(row["license"], "Apache-2.0")
+            if row["mode"] == "negative":
+                continue
+            radio = row["radio"]
+            rate = 64000 if row["build"] == "Rust" and radio["tx_window"] > 1 else 0
+            self.assertEqual(radio.get("rust_science_bps",0), rate)
+            if row["build"] == "Rust":
+                link = row["flows"]["science"]["links"][0]
+                self.assertEqual((link["data"], link["checkpoint_repeats"]), (13,0))
+                self.assertLess(max(link["checkpoint_to_ack_ms"]),3600)
+        before = [json.loads(s) for s in path.with_name("alma-rover-checkpoints-before.jsonl").read_text().splitlines()]
+        rates = [json.loads(s) for s in path.with_name("alma-rover-checkpoints-rates.jsonl").read_text().splitlines()]
+        self.assertEqual([r["radio"]["rust_science_bps"] for r in rates], [48000,56000,64000])
+        others = [r for r in rows if r["build"] != "Rust" or r["mode"] != "live"
+                  or r["radio"]["tx_window"] != 3]
+        report.validate(others+before, pipeline=True)
+        for row in before+rates:
+            self.assertEqual(row["radio"]["timers"]["science"], [3600,8000])
+            link = row["flows"]["science"]["links"][0]
+            late = sum(t+1300 > 3600 for t in link["checkpoint_to_report_ms"])
+            self.assertEqual(late, link["checkpoint_repeats"])
+            self.assertEqual(bool(late), "rust_science_bps" not in row["radio"])
+        with redirect_stdout(StringIO()), patch.dict(link,{"checkpoint_to_ack_ms":[]}), self.assertRaises(ValueError):
+            report.checkpoint_table(rates)
+
     def test_checkpoint_control(self):
         """Keep packet repeats separate from whole-bundle repeat offers."""
         path = report.RAW.with_name("alma-rover-replies-packets.jsonl")
