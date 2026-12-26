@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Measure delivery through two actual BP relays with a common UDP test interface."""
 import argparse
 from contextlib import ExitStack, contextmanager
@@ -143,7 +144,15 @@ def ion_node(args, folder, node, incoming, outgoing, base):
                         admin('ionadmin', '.')
 
 
-def hdtn_node(args, stack, folder, node, incoming, outgoing, base):
+def client_identity(folder):
+    """Use the HDTN node's own identity and require full server authentication."""
+    return dict(clientCertificateChainPemFile=str(folder/'peer.pem'),
+                clientPrivateKeyPemFile=str(folder/'peer.key'),
+                tryUseTls=True, tlsIsRequired=True, useTlsVersion1_3=True,
+                doX509CertificateVerification=True, verifySubjectAltNameInX509Certificate=True)
+
+
+def hdtn_node(args, stack, folder, node, incoming, outgoing, base, mutual=False):
     """Start one independent HDTN router with a single induct and outduct."""
     root = args.hdtn_root
     configure_route(root, folder, node)
@@ -202,6 +211,8 @@ def hdtn_node(args, stack, folder, node, incoming, outgoing, base):
                   diffieHellmanParametersPemFile=str(folder.parent/'dh.pem'))
     if outgoing == 'tls':
         tx.update(certificationAuthorityPemFileForVerification=str(folder/'ca.pem'))
+        if mutual:
+            tx.update(client_identity(folder))
     config['inductsConfig']['inductVector'] = [rx]
     config['outductsConfig']['outductVector'] = [tx]
     path.write_text(json.dumps(config))
@@ -355,7 +366,8 @@ def trial(args, case, folder, base, row):
             if name == 'ION':
                 stack.enter_context(ion_node(args, path, node, incoming, outgoing, base))
             elif name == 'HDTN':
-                procs.append(hdtn_node(args, stack, path, node, incoming, outgoing, base))
+                procs.append(hdtn_node(args, stack, path, node, incoming, outgoing, base,
+                                       mutual=outgoing == 'tls' and sink == 'Rust'))
             else:
                 exe = args.c_peer if name == 'C' else args.rust_peer
                 environment = dict(os.environ, BPLTP_RX_BUDGET=str(args.rx_budget),

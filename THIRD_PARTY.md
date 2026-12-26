@@ -6,11 +6,13 @@ files when redistributing source or binary packages.
 
 ## Changes to NASA code
 
-The optional [HDTN patch](patches/hdtn-ccsds.patch) applies to
+The optional [HDTN CCSDS patch](patches/hdtn-ccsds.patch) and
+[TCPCLv4 client identity patch](patches/hdtn-mtls.patch) each apply to
 [NASA HDTN f92cec5](https://github.com/nasa/HDTN/tree/f92cec5cad507cb69a3a05188334ba29ffdbbf5e).
-It is distributed separately from the six pinned forks. Retain the
+They are distributed separately from the six pinned forks. Retain the
 [upstream Apache-2.0 license and notices](https://github.com/nasa/HDTN/blob/f92cec5cad507cb69a3a05188334ba29ffdbbf5e/LICENSE.md).
-See the [change description and tests](docs/hdtn-native.md).
+See the [CCSDS changes](docs/hdtn-native.md) and the
+[mutual TLS changes and tests](docs/alma-hdtn-mtls.md).
 
 The December 15 integration merges [BSL 3f5dbe8](https://github.com/NASA-AMMOS/BSL/commit/3f5dbe836)
 and [cFS db65691](https://github.com/nasa/cFS/commit/db65691b9).

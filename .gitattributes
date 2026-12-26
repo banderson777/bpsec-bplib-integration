@@ -1,2 +1,3 @@
 # Preserve the HDTN patch digest on Windows. Context markers precede blank lines and tabs.
 patches/hdtn-ccsds.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
+patches/hdtn-mtls.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

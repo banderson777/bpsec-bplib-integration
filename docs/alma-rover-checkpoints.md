@@ -261,6 +261,8 @@ qualification or a cryptographic module certification.
 
 ## Regression evidence
 
+The [subsequent HDTN client identity fix](alma-hdtn-mtls.md) resolves the TLS failure reported here. The original measurements below remain unchanged.
+
 The native suites passed 143 Rust tests and 27 C tests. The Rust
 example's ignored mixed-file fixture ran via the rover driver. The
 standalone EPP and LTP feature builds passed and the C and Rust radio

@@ -1,0 +1,179 @@
+{
+  "license": "Apache-2.0",
+  "samples": [
+    {
+      "ready": [
+        {
+          "VmRSS": 29616,
+          "VmHWM": 29616,
+          "Threads": 22
+        },
+        {
+          "VmRSS": 10588,
+          "VmHWM": 10588,
+          "Threads": 1
+        }
+      ],
+      "first_bundle_ns": 666905,
+      "loaded": [
+        {
+          "VmRSS": 29952,
+          "VmHWM": 29952,
+          "Threads": 22
+        },
+        {
+          "VmRSS": 10592,
+          "VmHWM": 10592,
+          "Threads": 1
+        }
+      ],
+      "cpu_ns": [
+        [
+          1788358,
+          1926541,
+          758730
+        ],
+        [
+          2063643,
+          1878630,
+          603647
+        ]
+      ],
+      "processes": [
+        1,
+        1
+      ],
+      "burst_ns": [
+        1775477,
+        2035404,
+        2002677
+      ],
+      "tcp": [
+        {
+          "bytes_sent": 72784,
+          "bytes_received": 5760
+        },
+        {
+          "bytes_sent": 72784,
+          "bytes_received": 5760
+        }
+      ]
+    },
+    {
+      "ready": [
+        {
+          "VmRSS": 29480,
+          "VmHWM": 29480,
+          "Threads": 22
+        },
+        {
+          "VmRSS": 10460,
+          "VmHWM": 10460,
+          "Threads": 1
+        }
+      ],
+      "first_bundle_ns": 759938,
+      "loaded": [
+        {
+          "VmRSS": 29808,
+          "VmHWM": 29808,
+          "Threads": 22
+        },
+        {
+          "VmRSS": 10468,
+          "VmHWM": 10468,
+          "Threads": 1
+        }
+      ],
+      "cpu_ns": [
+        [
+          1504751,
+          1674270,
+          583084
+        ],
+        [
+          1598383,
+          1614013,
+          590545
+        ]
+      ],
+      "processes": [
+        1,
+        1
+      ],
+      "burst_ns": [
+        1491499,
+        1584050,
+        2057822
+      ],
+      "tcp": [
+        {
+          "bytes_sent": 72784,
+          "bytes_received": 5760
+        },
+        {
+          "bytes_sent": 72784,
+          "bytes_received": 5760
+        }
+      ]
+    },
+    {
+      "ready": [
+        {
+          "VmRSS": 29644,
+          "VmHWM": 29644,
+          "Threads": 22
+        },
+        {
+          "VmRSS": 10460,
+          "VmHWM": 10460,
+          "Threads": 1
+        }
+      ],
+      "first_bundle_ns": 731985,
+      "loaded": [
+        {
+          "VmRSS": 29980,
+          "VmHWM": 29980,
+          "Threads": 22
+        },
+        {
+          "VmRSS": 10468,
+          "VmHWM": 10468,
+          "Threads": 1
+        }
+      ],
+      "cpu_ns": [
+        [
+          1869520,
+          1584305,
+          570118
+        ],
+        [
+          1556700,
+          1367971,
+          551422
+        ]
+      ],
+      "processes": [
+        1,
+        1
+      ],
+      "burst_ns": [
+        1860757,
+        1547139,
+        1441603
+      ],
+      "tcp": [
+        {
+          "bytes_sent": 72784,
+          "bytes_received": 5760
+        },
+        {
+          "bytes_sent": 72784,
+          "bytes_received": 5760
+        }
+      ]
+    }
+  ]
+}
