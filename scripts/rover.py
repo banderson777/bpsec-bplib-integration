@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Run one IPN rover as three concurrent native LTP workers with disjoint authority."""
 import argparse
 from collections import defaultdict
@@ -83,6 +84,7 @@ def links(root, flow, port, size, start, end):
     for edge, (a, b) in enumerate(zip(SLOTS[flow], SLOTS[flow][1:])):
         times, intervals = [], []
         total = forward = reverse = during = 0
+        checkpoint_repeats = repair_checkpoints = 0
         for packets in sessions.values():
             t, sender, dest, kind, _ = min(packets)
             if dest not in (port+2+edge, port+12+edge):
@@ -95,6 +97,11 @@ def links(root, flow, port, size, start, end):
                 continue
             require(sender == a, "forward route")
             forward += 1
+            # One initial end-of-block checkpoint per all-red session.
+            # Repeating it is distinct from opening another BP retry session.
+            kinds = [k for _, slot, _, k, _ in packets if slot == a]
+            checkpoint_repeats += max(0, kinds.count(3)-1)
+            repair_checkpoints += kinds.count(1)
             during += int(start <= t <= end)
             reports = [ns for ns, slot, _, k, _ in packets if k == 8 and slot == b]
             if reports:
@@ -111,6 +118,7 @@ def links(root, flow, port, size, start, end):
             active += delta
             peak = max(active, peak)
         rows.append(dict(peak_sessions=peak, acked=len(intervals)//2, edge=edge+1, data=forward, replies=reverse, observed=len(times),
+                         checkpoint_repeats=checkpoint_repeats, repair_checkpoints=repair_checkpoints,
                          packet_bytes=total, useful_pct=size*100/total, overlapping=during,
                          p50_ms=times[(len(times)-1)//2], p95_ms=times[math.ceil(.95*len(times))-1]))
     require(sum(r["packet_bytes"] for r in rows) ==

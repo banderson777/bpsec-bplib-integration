@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Validate constrained rover evidence and exercise real LTP gateway mappings."""
 import json
 import os
@@ -41,6 +42,44 @@ class Evidence(unittest.TestCase):
                 report.validate(rows, pipeline=True)
         with self.assertRaises(ValueError):
             report.validate(rows[:-1], pipeline=True)
+
+    def test_signed_reply_matrix(self):
+        """Rebuild all seven-metric tables and confirm fixed-timer custody behavior."""
+        path = report.RAW.with_name("alma-rover-replies.jsonl")
+        with redirect_stdout(StringIO()) as output:
+            report.report(path, pipeline=True)
+        doc = path.with_suffix(".md").read_text()
+        for table in output.getvalue().strip().split("\n\n"):
+            self.assertIn(table, doc)
+        rows = [json.loads(s) for s in path.read_text().splitlines()]
+        for row in rows:
+            if row["build"] == "Rust" and row["mode"] != "negative":
+                link = row["flows"]["science"]["links"][0]
+                self.assertEqual((link["data"], link["acked"]), (13,13))
+                if row["radio"]["tx_window"] > 1:
+                    self.assertLess(link["replies"], 13)
+        # Apply the same full timing, delivery and byte checks to the
+        # previous three-session rows in place of the new live rows.
+        previous = report.RAW.with_name("alma-rover-replies-before.jsonl")
+        before = [json.loads(s) for s in previous.read_text().splitlines()]
+        others = [r for r in rows if r["build"] != "Rust" or r["mode"] != "live"
+                  or r["radio"]["tx_window"] != 3]
+        report.validate(others+before, pipeline=True)
+        for r in before:
+            self.assertGreater(r["flows"]["science"]["links"][0]["data"], 13)
+
+    def test_checkpoint_control(self):
+        """Keep packet repeats separate from whole-bundle repeat offers."""
+        path = report.RAW.with_name("alma-rover-replies-packets.jsonl")
+        rows = [json.loads(s) for s in path.read_text().splitlines()]
+        self.assertEqual([r["revision"] for r in rows], ["previous","updated"])
+        for row, expected in zip(rows, (21,13)):
+            radio = row["radio"]
+            self.assertEqual((row["build"],radio["tx_window"],radio["bps"]), ("Rust",3,128000))
+            self.assertEqual(radio["timers"]["science"], [3600,8000])
+            link = row["flows"]["science"]["links"][0]
+            self.assertEqual((link["data"],link["acked"]), (expected,expected))
+            self.assertEqual((link["checkpoint_repeats"],link["repair_checkpoints"]), (7,0))
 
     def test_longer_retry(self):
         """The diagnostic changes only the science custody timeout at width three."""
