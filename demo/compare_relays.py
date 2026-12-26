@@ -300,7 +300,7 @@ def cpu_snapshot(clocks):
     return [(start + time.monotonic_ns()) // 2, *totals]
 
 
-def batch(sock, base, count, clocks=None, cpu=None, pids=None, sched=None, gate=None, starts=None):
+def batch(sock, base, count, clocks=None, cpu=None, pids=None, sched=None, gate=None, starts=None, profile=None):
     """Time a bounded burst and verify every creation tuple and original payload."""
     frames = [bundle(os.urandom(SIZE), crc=True) for _ in range(count)]
     expected = {tuple(b[0][6]): b[-1][4] for b in map(cbor2.loads, frames)}
@@ -309,12 +309,21 @@ def batch(sock, base, count, clocks=None, cpu=None, pids=None, sched=None, gate=
         gate.wait()
     if pids:
         prior = scheduler_sample(pids)
+    sent, arrivals = [], []
     if clocks:
         before = cpu_snapshot(clocks)
     start = time.monotonic_ns()
     for frame in frames:
+        if profile:
+            sent.append(time.monotonic_ns())
         require(sock.sendto(frame, (HOST, base+32)) == len(frame), 'short send')
-    received = [sock.recv(65535) for _ in frames]
+    if profile:
+        received = []
+        for _ in frames:
+            received.append(sock.recv(65535))
+            arrivals.append(time.monotonic_ns())
+    else:
+        received = [sock.recv(65535) for _ in frames]
     elapsed = time.monotonic_ns() - start
     if clocks:
         delta = [b-a for a, b in zip(before, cpu_snapshot(clocks))]
@@ -324,11 +333,15 @@ def batch(sock, base, count, clocks=None, cpu=None, pids=None, sched=None, gate=
         sched.append([prior, scheduler_sample(pids)])
     if starts is not None:
         starts.append(start)
-    for frame in received:
+    if profile:
+        submitted = dict(zip(expected, sent))
+    for i, frame in enumerate(received):
         data = cbor2.loads(frame)
         require(data[0][3] == [2, [50, 1]] and data[0][4] == [2, [10, 1]]
                 and data[-1][0] == 1 and data[-1][4] == expected.pop(tuple(data[0][6]), None),
                 'unexpected or duplicate delivery')
+        if profile:
+            profile.delivery(data[-1], arrivals[i] - submitted[tuple(data[0][6])])
     require(not expected, 'missing delivery')
     return [elapsed, hashlib.sha256(b''.join(frames)).hexdigest()]
 
@@ -341,6 +354,10 @@ def trial(args, case, folder, base, row):
         row['plan'] = plan
     for node in (16, 17):
         (folder/str(node)).mkdir()
+    profile = None
+    if getattr(args, 'resources', False):
+        from relay_metrics import Profile
+        profile = Profile(case, folder, base, args.network, row)
     if mode == 'tls':
         certificates(folder, (16, 17))
         if source == 'HDTN':
@@ -400,7 +417,9 @@ def trial(args, case, folder, base, row):
             if args.scheduler_stats:
                 pids = peers
         time.sleep(0.25)
-        batch(sock, base, 1)
+        if profile:
+            profile.ready(relay_clocks(folder))
+        first = batch(sock, base, 1)
         # The peers can exit immediately on final delivery. Sample only
         # complete bursts while both endpoints still have work outstanding.
         clocks = relay_clocks(folder) if args.cpu else None
@@ -408,8 +427,14 @@ def trial(args, case, folder, base, row):
         sched = []
         gate = getattr(args, 'gate', None)
         starts = [] if gate is not None else None
-        results = [batch(sock, base, COUNT, clocks, cpu, pids, sched, gate, starts) for _ in range(ROUNDS-1)]
-        results.append(batch(sock, base, COUNT, gate=gate, starts=starts))
+        if profile:
+            profile.sample(clocks, first[0])
+        results = []
+        for _ in range(ROUNDS-1):
+            results.append(batch(sock, base, COUNT, clocks, cpu, pids, sched, gate, starts, profile))
+            if profile:
+                profile.sample(clocks)
+        results.append(batch(sock, base, COUNT, gate=gate, starts=starts, profile=profile))
         if starts is not None:
             row['starts_ns'] = starts
         if pids:
@@ -426,12 +451,18 @@ def trial(args, case, folder, base, row):
         try:
             sock.recv(65535)
         except TimeoutError:
+            if profile:
+                profile.finish(case, COUNT, SIZE, ROUNDS)
             return results
         raise RuntimeError('extra delivery')
 
 
 def run(args):
     """Run selected cells in distinct directories and record failures explicitly."""
+    if getattr(args, 'resources', False):
+        from relay_metrics import private_network
+        args.network = private_network()
+    failed = False
     for i, case in enumerate(cases()):
         name = '-'.join(case)
         if args.select and name not in args.select:
@@ -448,11 +479,12 @@ def run(args):
                 row['rx'] = [args.rx_budget, args.rx_sessions, args.rx_wait_ms]
             row['samples'] = trial(args, case, folder, args.port + 110*i, row)
         except (AssertionError, RuntimeError, OSError, subprocess.SubprocessError, ValueError) as error:
+            failed = True
             row['error'] = type(error).__name__ + ' ' + str(error)
         with (args.out/'results.jsonl').open('a') as stream:
             print(json.dumps(row), file=stream)
         print(name, row.get('error', 'OK'), flush=True)
-    return 0
+    return int(failed and getattr(args, 'resources', False))
 
 
 def concurrent(args):
@@ -490,6 +522,8 @@ def main():
     parser.add_argument('--select', nargs='*')
     parser.add_argument('--ion-backlog', type=int, default=COUNT,
                         help='pending LTP blocks at the ION receiver (default one burst)')
+    parser.add_argument('--resources', action='store_true',
+                        help='measure per-node Linux costs and adjacent bytes in a private network')
     parser.add_argument('--cpu', action='store_true', help='measure live Linux node CPU on all but the last burst')
     parser.add_argument('--rx-budget', type=int, default=32, help='LTP datagrams per poll (1..32)')
     parser.add_argument('--rx-sessions', type=int, default=2, help='LTP receive slots (1..16)')
@@ -501,6 +535,9 @@ def main():
     parser.add_argument('--concurrent-rust-cpus', metavar='POLICY',
                         help='run synchronized C/C and Rust/Rust LTP pairs with this second placement')
     args = parser.parse_args()
+    if args.resources:
+        require(args.concurrent_rust_cpus is None, 'resource profiles need a single isolated matrix')
+        args.cpu = True
     if args.concurrent_rust_cpus is not None:
         require(args.select is None, 'concurrent mode chooses its own cases')
         args.second_plan = placement(args.concurrent_rust_cpus, os.sched_getaffinity(0))

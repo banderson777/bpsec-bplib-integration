@@ -14,6 +14,10 @@ They are distributed separately from the six pinned forks. Retain the
 See the [CCSDS changes](docs/hdtn-native.md) and the
 [mutual TLS changes and tests](docs/alma-hdtn-mtls.md).
 
+The [independent Apache-2.0 HDTN fork](https://github.com/banderson777/HDTN/tree/072b5518094dba4b079bfc0ad310585acee6e8ef)
+includes both changes and retains the NASA notices. Use either that
+revision or a clean upstream checkout with both patches applied once.
+
 The December 15 integration merges [BSL 3f5dbe8](https://github.com/NASA-AMMOS/BSL/commit/3f5dbe836)
 and [cFS db65691](https://github.com/nasa/cFS/commit/db65691b9).
 See the [validation results](docs/standards-profiles.md).

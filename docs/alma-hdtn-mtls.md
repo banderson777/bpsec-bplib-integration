@@ -7,6 +7,8 @@ previously failing HDTN client to Rust server. This change supplies
 the missing client identity in HDTN. Rust's production TLS module
 and the peer's configured node check are unchanged.
 
+The [full resource matrix](alma-cla-resources.md) adds per-direction counters for all 85 cases using the [combined fork](https://github.com/banderson777/HDTN/tree/072b5518094dba4b079bfc0ad310585acee6e8ef).
+
 ## Why the connection failed
 
 In the [previous run](alma-rover-checkpoints.md#regression-evidence),

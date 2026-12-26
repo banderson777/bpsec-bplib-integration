@@ -1,5 +1,7 @@
 # Two-node throughput across C, Rust, HDTN and ION
 
+See the [85-case resource comparison](alma-cla-resources.md) for per-direction CPU, memory, latency, efficiency and security with the combined HDTN fork.
+
 For the later [HDTN client certificate fix and successful mutual TLS rerun](alma-hdtn-mtls.md), build HDTN with the linked patch before using the current driver. The results below use the original HDTN build.
 
 The four implementations exchanged BPv7 traffic in **all 16 directions**
