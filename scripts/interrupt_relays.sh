@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 umask 077
+window=()
+if [[ -n ${LAB_CUSTODY_WINDOW:-} ]]; then
+    [[ $LAB_CUSTODY_WINDOW =~ ^[1-8]$ ]] || exit 2
+    window=(--custody-window "$LAB_CUSTODY_WINDOW")
+fi
 : "${T:?}" "${H:?}" "${I:?}" "${ION_BSL:?}"
 pids=()
 for ion in 0 1; do
@@ -21,7 +26,7 @@ PY
         name=middle-$ion-$parity
         python3 -u demo/compare_relays.py --ion-root "$I" --ion-libs "$ION_BSL" --hdtn-root "$H" \
             --c-peer "$T/peers/build/mixed_cla_peer" --rust-peer "$T/peers/rpeer" --port 20500 \
-            --out "$T/$name" --secure-endpoint "$T/peers/target/release/examples/secure_relay" \
+            --out "$T/$name" --secure-endpoint "$T/peers/target/release/examples/secure_relay" "${window[@]}" \
             --interrupt-link "${flags[@]}" --select "${selected[@]}" >"$T/$name.out" 2>&1 &
         pids+=("$!")
     done

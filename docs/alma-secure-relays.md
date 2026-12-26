@@ -4,6 +4,9 @@ AlmaLinux 10.3 · 26 December 2026 UTC · Apache-2.0
 
 [All 240 candidate pairs](alma-secure-coverage.csv) · [582 measured phases](alma-secure-relays.csv) · [100 relay option trials](alma-relay-options.csv) · [Raw counters](alma-secure-relays.jsonl) · [Plain 85-case comparison](alma-cla-resources.md)
 
+The [SQLite follow-up](alma-custody-windows.md) reruns this matrix with grouped admissions
+and peer-bound release, plus isolated LTP and native C and Rust file comparisons.
+
 ## Which paths work?
 
 Each of 15 CLA profiles has 16 ordered combinations of C, Rust, HDTN and ION, including self pairs.

@@ -13,7 +13,7 @@ use std::{
     io::{self, Read, Write},
     net::UdpSocket,
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -43,6 +43,13 @@ fn main() -> Result<()> {
     let mac = SoftwareCryptoProvider::load("bib", Usage::Integrity)?;
     let path = Path::new("custody.db");
     let mut store = Store::open(path)?;
+    let mut outgoing = Vec::new();
+    let mut ready = std::collections::VecDeque::new();
+    let mut deliveries = Vec::new();
+    let mut receipts = Vec::new();
+    let mut verified = Vec::new();
+    let mut commits = 0u64;
+    let mut storage_ns = 0u64;
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     output.write_all(b"READY")?;
@@ -80,6 +87,27 @@ fn main() -> Result<()> {
         frame.extend_from_slice(&plain);
         let mut result = Vec::new();
         match head[0] {
+            b'P' | b'B' if source && durable => {
+                assert!(outgoing.len() < 8 && ready.is_empty());
+                outgoing.push((seq, frame, bpsec::protect(&enc, &plain)?));
+                if head[0] == b'B' {
+                    let batch: Vec<_> = outgoing
+                        .iter()
+                        .map(|(_, f, w)| (f.as_slice(), w.as_slice()))
+                        .collect();
+                    let start = Instant::now();
+                    let t = now();
+                    store.admit_protected_offers(PEER, &batch, t, t + 1000)?;
+                    storage_ns += start.elapsed().as_nanos() as u64;
+                    commits += 1;
+                    ready.extend(outgoing.drain(..).map(|(id, _, wire)| (id, wire)));
+                }
+            }
+            b'G' if source && durable => {
+                let (id, wire) = ready.pop_front().ok_or("uncommitted offer")?;
+                assert_eq!(id, seq);
+                result = wire;
+            }
             b'S' if source => {
                 result = bpsec::protect(&enc, &plain)?;
                 if durable {
@@ -111,7 +139,7 @@ fn main() -> Result<()> {
                 }
                 assert!(now() >= due);
             }
-            b'D' if !source => {
+            b'D' | b'F' | b'L' if !source => {
                 let opened = bpsec::unprotect(&enc, &packet)?;
                 let (got, offer) = Bundle::decode_local_with_custody(&opened)?;
                 assert_eq!(got, bundle);
@@ -119,16 +147,34 @@ fn main() -> Result<()> {
                 if let Some(ct) = offer {
                     let mut delivered = (seq as u128).to_be_bytes().to_vec();
                     delivered.extend_from_slice(&opened);
-                    store.accept(&delivered)?;
-                    assert!(store.is_pending(&delivered)?);
-                    let ccs = custody::encode_acceptance(Ipn(50, 0), ct, now(), seq)?;
-                    let signed =
-                        add_payload_bib_with_scope(&ccs, &mac, Ipn(50, 0), IntegrityScope::FULL)?;
-                    assert_eq!(ack.send(&signed)?, signed.len());
-                    result.extend_from_slice(&(signed.len() as u32).to_be_bytes());
+                    assert!(deliveries.len() < 8);
+                    deliveries.push(delivered);
+                    receipts.push((ct, seq));
+                    if head[0] != b'F' {
+                        let start = Instant::now();
+                        store.accept_batch(&deliveries)?;
+                        storage_ns += start.elapsed().as_nanos() as u64;
+                        commits += 1;
+                        for f in &deliveries {
+                            assert!(store.is_pending(f)?);
+                        }
+                        deliveries.clear();
+                        // No positive control traffic until every member is durable.
+                        for (offer, number) in receipts.drain(..) {
+                            let ccs = custody::encode_acceptance(Ipn(50, 0), offer, now(), number)?;
+                            let signed = add_payload_bib_with_scope(
+                                &ccs,
+                                &mac,
+                                Ipn(50, 0),
+                                IntegrityScope::FULL,
+                            )?;
+                            assert_eq!(ack.send(&signed)?, signed.len());
+                            result.extend_from_slice(&(signed.len() as u32).to_be_bytes());
+                        }
+                    }
                 }
             }
-            b'A' if source && durable => {
+            b'A' | b'J' | b'K' if source && durable => {
                 let mut buf = [0u8; 17000];
                 let n = ack.recv(&mut buf)?;
                 let ccs = verify_payload_bib_with_scope(
@@ -137,6 +183,13 @@ fn main() -> Result<()> {
                     Ipn(50, 0),
                     IntegrityScope::FULL,
                 )?;
+                let admin = Bundle::decode_legacy_admin(&ccs)?;
+                let clock = now();
+                assert_eq!(admin.sequence, seq);
+                assert!(
+                    admin.creation_time_ms <= clock
+                        && clock - admin.creation_time_ms <= admin.lifetime_ms
+                );
                 let signals = custody::decode_ccs_bundle(&ccs, Ipn(50, 0), Ipn(10, 0))?;
                 assert!(custody::confirms_acceptance_at(
                     &signals,
@@ -154,14 +207,42 @@ fn main() -> Result<()> {
                     .is_err());
                     assert!(store.is_pending(&frame)?);
                 }
-                store.release_matching_offers(PEER, |f| f == frame)?;
-                assert!(!store.is_pending(&frame)?);
+                if head[0] == b'A' {
+                    store.release_matching_offers(PEER, |f| f == frame)?;
+                    assert!(!store.is_pending(&frame)?);
+                } else {
+                    assert!(verified.len() < 8);
+                    verified.push(frame);
+                    if head[0] == b'K' {
+                        let exact: Vec<_> = verified.iter().map(Vec::as_slice).collect();
+                        let start = Instant::now();
+                        store.release_verified_offers(PEER, &exact)?;
+                        storage_ns += start.elapsed().as_nanos() as u64;
+                        commits += 1;
+                        for f in verified.drain(..) {
+                            assert!(!store.is_pending(&f)?);
+                        }
+                    }
+                }
             }
             b'X' if !source => {
                 assert!(bpsec::unprotect(&enc, &packet).is_err());
                 assert!(store.pending_sequences(0, 1)?.is_empty());
             }
+            b'M' => {
+                result.extend_from_slice(&commits.to_be_bytes());
+                result.extend_from_slice(&storage_ns.to_be_bytes());
+                commits = 0;
+                storage_ns = 0;
+            }
             b'V' => {
+                assert!(
+                    outgoing.is_empty()
+                        && ready.is_empty()
+                        && deliveries.is_empty()
+                        && receipts.is_empty()
+                        && verified.is_empty()
+                );
                 drop(store);
                 store = Store::open(path)?;
                 let rows = store.pending_sequences(0, 100)?;

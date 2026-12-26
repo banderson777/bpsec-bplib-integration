@@ -116,6 +116,9 @@ def exercise(args, case, folder, base, profile, row, sock, stack, clocks, snapsh
     if middle:
         require(row['profile']['boundary'] == 'IPv4', 'not an IP link')
         row['interrupt_link'] = True
+    window = args.custody_window
+    if window:
+        row['window'] = window
     row['opaque'] = tunnel
     row['boundary'] = row.pop('profile')['boundary']
     row['ready'] = resources(peers())
@@ -139,8 +142,24 @@ def exercise(args, case, folder, base, profile, row, sock, stack, clocks, snapsh
         first = snapshot(peers())
         prior_cpu = 0
         begin = CLOCK()
-        for seq in range(16*index+1, 16*index+17):
-            frame = source.call(b'S', seq)
+        end = 16*index+16
+        last = 0
+        grouped = index and window
+        old_calls = old_ns = 0
+        groups = []
+        for seq in range(end-15, end+1):
+            if grouped:
+                if seq > last:
+                    # Isolate the interrupted offer. All other outstanding
+                    # groups, including the short tail, commit without a sleep.
+                    first_id = seq
+                    last = seq if seq in (33, 34) else min(seq+window-1, end)
+                    groups.append(last-seq+1)
+                    for i in range(seq, last+1):
+                        source.call(b'B' if i == last else b'P', i)
+                frame = source.call(b'G', seq)
+            else:
+                frame = source.call(b'S', seq)
             outgoing = bundle(frame, crc=True) if tunnel and index else frame
             if seq == 34:
                 lost = CLOCK()
@@ -158,6 +177,8 @@ def exercise(args, case, folder, base, profile, row, sock, stack, clocks, snapsh
                 else:
                     prior_cpu = snapshot(peers())[3] - first[3]
                     phase['old_source'] = resources(peers())[2]
+                    if grouped:
+                        old_calls, old_ns = struct.unpack('!QQ', source.call(b'M', 0))
                     source.stop()
                     require(source.proc.returncode == -signal.SIGKILL, 'source still alive')
                     source = start('source')
@@ -185,11 +206,19 @@ def exercise(args, case, folder, base, profile, row, sock, stack, clocks, snapsh
                 if expected != actual:
                     row['changed_cteb'] = True
                     raise ValueError('custody transfer block changed in transit')
-            ack = sink.call(b'D', seq, received)
+            op = (b'L' if seq == last else b'F') if grouped else b'D'
+            ack = sink.call(op, seq, received)
             if index:
-                require(len(ack) == 4 and int.from_bytes(ack, 'big') > 0, 'no signed acceptance')
-                phase['return_bytes'] += int.from_bytes(ack, 'big')+28
-                source.call(b'A', seq)
+                if grouped and seq < last:
+                    require(not ack, 'premature acceptance')
+                    continue
+                start_id = first_id if grouped else seq
+                require(len(ack) == 4*(seq-start_id+1), 'incomplete acceptance group')
+                for i, (length,) in enumerate(struct.iter_unpack('!I', ack), start_id):
+                    require(length > 0, 'missing acceptance')
+                    phase['return_bytes'] += length+28
+                    command_id = (b'K' if i == seq else b'J') if grouped else b'A'
+                    source.call(command_id, i)
                 if seq == 34:
                     phase['recovery_ns'] = CLOCK()-lost
                     phase['resume_ns'] = phase['recovery_ns']-phase['pause_ns']
@@ -199,6 +228,12 @@ def exercise(args, case, folder, base, profile, row, sock, stack, clocks, snapsh
         cpu = [v-u for u, v in zip(first, snapshot(peers()))]
         cpu[3] += prior_cpu
         phase['cpu_ns'] = cpu
+        if grouped:
+            admissions, origin_ns = struct.unpack('!QQ', source.call(b'M', 0))
+            receipts, dest_ns = struct.unpack('!QQ', sink.call(b'M', 0))
+            require(admissions+old_calls == 2*len(groups) and receipts == len(groups), 'commit counts')
+            phase.update(groups=groups, commits=[admissions+old_calls, receipts],
+                         store_ns=[origin_ns+old_ns, dest_ns])
         current = meter()
         phase['adjacent_bytes'] = current-total
         require(phase['adjacent_bytes'] >= 65536, 'incomplete link counters')

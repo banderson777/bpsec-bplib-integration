@@ -539,6 +539,8 @@ def main():
     parser.add_argument('--select', nargs='*')
     parser.add_argument('--ion-backlog', type=int, default=COUNT,
                         help='pending LTP blocks at the ION receiver (default one burst)')
+    parser.add_argument('--custody-window', type=int, choices=range(1, 9),
+                        help='commit this many simultaneous protected offers (default legacy serial)')
     parser.add_argument('--interrupt-link', action='store_true',
                         help='drop traffic at the IPv4 inter-relay CLA instead of access UDP')
     parser.add_argument('--opaque-custody', action='store_true',
@@ -558,6 +560,7 @@ def main():
     parser.add_argument('--concurrent-rust-cpus', metavar='POLICY',
                         help='run synchronized C/C and Rust/Rust LTP pairs with this second placement')
     args = parser.parse_args()
+    require(not args.custody_window or args.secure_endpoint, 'window requires secure endpoints')
     require(not args.interrupt_link or args.secure_endpoint, 'link outage requires secure endpoints')
     require(not args.opaque_custody or args.secure_endpoint, 'opaque mode requires secure endpoints')
     if args.secure_endpoint:

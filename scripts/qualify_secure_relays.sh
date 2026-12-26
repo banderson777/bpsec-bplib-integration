@@ -3,13 +3,18 @@
 # Use only on a prepared lab with fresh output directories. Keep the raw files private.
 set -euo pipefail
 umask 077
+window=()
+if [[ -n ${LAB_CUSTODY_WINDOW:-} ]]; then
+    [[ $LAB_CUSTODY_WINDOW =~ ^[1-8]$ ]] || exit 2
+    window=(--custody-window "$LAB_CUSTODY_WINDOW")
+fi
 : "${T:?}" "${H:?}" "${I:?}" "${ION_BSL:?}"
 run_grid() {
     local id=$1
     shift
     python3 -u demo/compare_relays.py --ion-root "$I" --ion-libs "$ION_BSL" --hdtn-root "$H" \
         --c-peer "$T/peers/build/mixed_cla_peer" --rust-peer "$T/peers/rpeer" --port 20500 \
-        --out "$T/$id" --secure-endpoint "$T/peers/target/release/examples/secure_relay" "$@"
+        --out "$T/$id" --secure-endpoint "$T/peers/target/release/examples/secure_relay" "${window[@]}" "$@"
 }
 groups() {
     python3 - "$1" <<'PY'

@@ -54,7 +54,8 @@ def protected(row):
     require(row['boundary'] == boundary(mode) and row['tamper'] is True, 'boundary or tamper check')
     phases = row['phases']
     if gap:
-        require(row['changed_cteb'] is True and row['pending'] == [1, 1, 0, 0]
+        offered = row.get('window', 1)
+        require(row['changed_cteb'] is True and row['pending'] == [offered, offered, 0, 0]
                 and len(phases) == 1 and 'samples' not in row, 'silent custody release')
     else:
         require(row['verified_ccs'] == 32 and row['wrong_ccs_rejected'] is True

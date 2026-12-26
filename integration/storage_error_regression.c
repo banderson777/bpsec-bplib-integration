@@ -226,6 +226,41 @@ static void egress_retry(unsigned only)
         idle();assert(pthread_mutex_trylock(&instance.BundleStorage.lock)==0);assert(pthread_mutex_unlock(&instance.BundleStorage.lock)==0);
     }
 }
+/* SPDX-License-Identifier: Apache-2.0 */
+/** Cross the eight-ID chunk boundary. A later failure rolls back earlier
+ * updates. A repeated ID, a replay and the NULL tail cannot change counts. */
+static void grouped_release(void)
+{
+    fixture(false, true);
+    sql("DELETE FROM bundle_data; WITH RECURSIVE ids(n) AS "
+        "(SELECT 1 UNION ALL SELECT n+1 FROM ids WHERE n<11) "
+        "INSERT INTO bundle_data(id,bundle_id,action_timestamp,retransmit_timestamp,"
+        "retransmit_trigger,egress_attempted,is_custodial,bundle_bytes) "
+        "SELECT n,n-1,0,100,3000,0,1,10 FROM ids;");
+    instance.BundleStorage.BundleCountNotEgressed = 11;
+    BPLib_STOR_CtUpdateBatch_t batch = {.Size=11};
+    for (size_t i=0; i<batch.Size; ++i)
+    {
+        batch.BundleIDs[i] = i == 10 ? 1 : i+1;
+        batch.Ops[i] = BPLIB_CT_MARK_DELETE;
+    }
+    sql("CREATE TRIGGER reject_tail BEFORE UPDATE ON bundle_data WHEN OLD.bundle_id=10 "
+        "BEGIN SELECT RAISE(FAIL,'injected tail failure'); END;");
+    assert(BPLib_SQL_UpdateCustodialBundles(&instance,&batch) != BPLIB_SUCCESS);
+    assert(instance.BundleStorage.BundleCountNotEgressed == 11);
+    assert(scalar("SELECT sum(egress_attempted) FROM bundle_data") == 0);
+    idle();
+    sql("DROP TRIGGER reject_tail;");
+    for (int pass=0; pass<2; ++pass)
+    {
+        assert(BPLib_SQL_UpdateCustodialBundles(&instance,&batch) == BPLIB_SUCCESS);
+        assert(instance.BundleStorage.BundleCountNotEgressed == 1);
+        assert(scalar("SELECT sum(egress_attempted) FROM bundle_data") == 10);
+        assert(scalar("SELECT egress_attempted FROM bundle_data WHERE bundle_id=0") == 0);
+        idle();
+    }
+}
+
 /** Exercise rollback and retry for mixed custody update operations. */
 static void custody(void)
 {
@@ -813,7 +848,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1],"refusal_retry")) refusal_retry();
     else if (!strcmp(argv[1],"ccs_ranges")) ccs_ranges(0);
     else if (!strcmp(argv[1],"ccs_groups")) ccs_ranges(8);
-    else { assert(!strcmp(argv[1],"custody_update")); custody(); }
+    else { assert(!strcmp(argv[1],"custody_update")); grouped_release(); custody(); }
     assert(sqlite3_close(instance.BundleStorage.db)==SQLITE_OK);
     pthread_mutex_destroy(&instance.BundleStorage.lock);
     puts("PASS atomic error propagation, rollback, cleanup, accounting, and successful retry");

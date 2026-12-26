@@ -10,7 +10,7 @@ from compare_relays import cases
 from test_ion import require
 
 
-def outstanding(folder):
+def outstanding(folder, offered=1):
     """Independently verify persistence after rejecting a rewritten custody request."""
     counts = []
     for role in ('source', 'sink'):
@@ -18,7 +18,7 @@ def outstanding(folder):
         with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as db:
             counts.append(db.execute('SELECT count(*) FROM records WHERE frame IS NOT NULL').fetchone()[0])
             counts.append(db.execute('SELECT count(*) FROM custody_retry').fetchone()[0])
-    require(counts == [1, 1, 0, 0], 'unexpected pending state')
+    require(counts == [offered, offered, 0, 0], 'unexpected pending state')
     return counts
 
 
@@ -37,7 +37,7 @@ def collect(root):
             if run == 'iondirect':
                 require(row.get('changed_cteb') and row.pop('error') ==
                         'ValueError custody transfer block changed in transit', 'unrecognized gap')
-                row['pending'] = outstanding(path.parent/'-'.join(case))
+                row['pending'] = outstanding(path.parent/'-'.join(case), row.get('window', 1))
             require('error' not in row, f"{run} {case} failed")
             yield dict(row, run=run, license='Apache-2.0')
 

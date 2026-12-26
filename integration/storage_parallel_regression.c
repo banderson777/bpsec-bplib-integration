@@ -5,6 +5,8 @@
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 
 static BPLib_Instance_t instances[2];
@@ -106,9 +108,54 @@ static void overlap(unsigned failure)
     for(unsigned n=0;n<2;++n)assert(sqlite3_next_stmt(instances[n].BundleStorage.db,NULL)==NULL);
     assert(pthread_mutex_lock(&gate)==0);pause_first=false;assert(pthread_mutex_unlock(&gate)==0);
 }
+/* SPDX-License-Identifier: Apache-2.0 */
+/** Two SQL handles share one real WAL. A waiting writer cannot invalidate
+ * the first writer's duplicate snapshot while it encodes a frame. */
+static void concurrent_wal(void)
+{
+    char path[] = "/tmp/bplib-writers-XXXXXX";
+    int fd = mkstemp(path);
+    assert(fd >= 0 && close(fd) == 0);
+    for (unsigned n=0; n<2; ++n)
+    {
+        assert(BPLib_SQL_Init(&instances[n],path) == BPLIB_SUCCESS);
+        assert(pthread_mutex_init(&instances[n].BundleStorage.lock,NULL) == 0);
+    }
+    Task a={0,101,1,0}, b={1,102,1,0};
+    pthread_t thread;
+    pause_first=true;
+    entered=resume_first=false;
+    assert(pthread_create(&thread,NULL,store,&a)==0);
+    assert(pthread_mutex_lock(&gate)==0);
+    while (!entered) assert(pthread_cond_wait(&changed,&gate)==0);
+    assert(pthread_mutex_unlock(&gate)==0);
+    sqlite3 *other = instances[1].BundleStorage.db;
+    assert(sqlite3_busy_timeout(other,0) == SQLITE_OK);
+    assert(scalar(1,"SELECT count(*) FROM bundle_data")==0);
+    assert(sqlite3_exec(other,"BEGIN IMMEDIATE",NULL,NULL,NULL)==SQLITE_BUSY);
+    assert(pthread_mutex_lock(&gate)==0);
+    resume_first=true;
+    assert(pthread_cond_signal(&changed)==0);
+    assert(pthread_mutex_unlock(&gate)==0);
+    assert(pthread_join(thread,NULL)==0 && a.status==BPLIB_SUCCESS);
+    pause_first=false;
+    store(&b);
+    assert(b.status==BPLIB_SUCCESS);
+    assert(scalar(0,"SELECT count(*) FROM bundle_recovery")==2);
+    assert(scalar(1,"SELECT count(*) FROM bundle_data")==2);
+    for (unsigned n=0; n<2; ++n)
+    {
+        assert(sqlite3_close(instances[n].BundleStorage.db)==SQLITE_OK);
+        assert(pthread_mutex_destroy(&instances[n].BundleStorage.lock)==0);
+    }
+    assert(unlink(path)==0);
+    memset(instances,0,sizeof(instances));
+}
+
 /** Create independent stores and run nominal and faulted overlap scenarios. */
 int main(void)
 {
+    concurrent_wal();
     for(unsigned n=0;n<2;++n)
     {
         assert(BPLib_SQL_Init(&instances[n],":memory:")==BPLIB_SUCCESS);
