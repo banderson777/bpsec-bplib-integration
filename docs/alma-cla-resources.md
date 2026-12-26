@@ -1,12 +1,16 @@
 # Resources and performance across 85 DTN relay pairs
 
-26 December 2026 UTC · AlmaLinux 10.3 · [All 85 rows as CSV](alma-cla-resources.csv) · [Measurements as JSON Lines](alma-cla-resources.jsonl) · [Patched HDTN fork](https://github.com/banderson777/HDTN/tree/072b5518094dba4b079bfc0ad310585acee6e8ef)
+26 December 2026 UTC · AlmaLinux 10.3 · [All 85 rows as CSV](alma-cla-resources.csv) · [Measurements as JSON Lines](alma-cla-resources.jsonl) · [Patched HDTN fork](https://github.com/banderson777/HDTN/tree/8656d924f853ebf1f2ff4c9c393f7953e8767ddf)
 
 **All 85 supported directions passed in one sweep** across C, Rust,
 HDTN and ION. The driver verified 4,165 deliveries including 85 warm-ups
 and independently checked all 4,080 timed payload CRCs. The 15 profiles
 cover every ordered pair supported by this lab, including same-stack
 links. A missing combination means this fixture has no adapter for it.
+
+The [protected follow-up](alma-secure-relays.md) lists all 240 candidate directions,
+measures encrypted delivery, persistence and recovery, and compares Rust TCPCL
+segment sizes and LTP socket reuse.
 
 ## Findings for deployment
 
@@ -341,7 +345,7 @@ Use the [relay build instructions](alma-relays.md#reproduce) and the
 [combined dependencies and mission build](alma-hdtn-mtls.md#reproduction).
 This run used integration baseline `e75b833` plus this instrumentation,
 BPNode `8ec0858`, Rust `8ba1538`, ION `bf306f1` and NASA HDTN
-`f92cec5` with the two project patches. The [published fork](https://github.com/banderson777/HDTN/tree/072b5518094dba4b079bfc0ad310585acee6e8ef)
+`f92cec5` with the two project patches. The [published fork](https://github.com/banderson777/HDTN/tree/8656d924f853ebf1f2ff4c9c393f7953e8767ddf)
 adds the fork introduction and modification notices to the same
 patched sources. Use the fork directly. Do not apply the patches twice.
 
@@ -359,7 +363,7 @@ set -euo pipefail
 umask 077
 export HDTN_SOURCE_ROOT="$H"
 export LD_LIBRARY_PATH="$PREFIX/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-git -C "$H" checkout --detach 072b5518094dba4b079bfc0ad310585acee6e8ef
+git -C "$H" checkout --detach 8656d924f853ebf1f2ff4c9c393f7953e8767ddf
 cmake -S "$H" -B "$H/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG -g0" -DCMAKE_PREFIX_PATH="$PREFIX" \
   -Dlibzmq_INCLUDE="$PREFIX/include" -Dlibzmq_LIB="$PREFIX/lib64/libzmq.so" \

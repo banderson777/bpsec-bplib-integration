@@ -528,6 +528,10 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/test_hdtn_native.py` tests native HDTN transit and custody, including refusal and recovery. See the [runbook](hdtn-native.md).
 - `demo/test_ion.py` runs the [ION interoperability matrix](ion-interop.md) using C and Rust endpoints and native ION and HDTN UDP nodes.
 - `demo/compare_relays.py` runs the [two-node relay grid](alma-relays.md) with C, Rust, HDTN and ION.
+- `demo/secure_relays.py` coordinates the [protected relay matrix](alma-secure-relays.md) with the Rust endpoints in `scripts/secure_relay.rs`.
+- `scripts/qualify_secure_relays.sh` exercises access loss and restart. `scripts/interrupt_relays.sh` interrupts the IPv4 CLA.
+- `scripts/compare_relay_options.sh` and `scripts/compare_secure_options.sh` alternate Rust peer settings.
+- `demo/collect_secure_relays.py` checks rejected offers. `demo/report_secure_relays.py` validates the matrix and exports CSV. `demo/test_secure_relays.py` checks evidence integrity.
 - `demo/relay_metrics.py` measures adjacent bytes, CPU and memory for the [full resource matrix](alma-cla-resources.md).
 - `demo/report_relay_metrics.py` validates every case and generates the CSV and CLA summary. `demo/test_relay_metrics.py` tests its coverage and rejection checks.
 - `demo/test_hdtn_mtls.py` checks [HDTN client identity, rejection and TLS resource use](alma-hdtn-mtls.md) with real Rust and HDTN peers. Apply `patches/hdtn-mtls.patch` first.

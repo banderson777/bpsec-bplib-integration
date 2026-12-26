@@ -103,6 +103,9 @@ def ion_node(args, folder, node, incoming, outgoing, base):
         if node == 16:
             extra += (f"a outduct bibe ipn:17.0 bibeclo\na plan ipn:17.0 1000000000\n"
                       f"a planduct ipn:17.0 udp {dest}\na planduct ipn:17.0 bibe ipn:17.0\n")
+    if getattr(args, 'secure_endpoint', None):
+        # Only the endpoints in this lab are authorized to accept these offers.
+        protocols += 'a cbraccept custodian ipn:999.0\n'
     (folder/'bprc').write_text(
         f"1\na scheme ipn 'ipnfw' 'ipnadminep'\na endpoint ipn:{node}.0 x\n"
         f"a endpoint ipn:{node}.1 q\n{protocols}"
@@ -224,7 +227,8 @@ def hdtn_node(args, stack, folder, node, incoming, outgoing, base, mutual=False)
                   '--hdtn-config-file=hdtn.json', '--contact-plan-file=plan.json'],
                   [f'New Outduct Next Hop is {peer}'.encode(),
                    b'Ingress sending bundles to egress for outductArrayIndex=0'],
-                  dict(os.environ, HDTN_SOURCE_ROOT=str(root)))
+                  dict(os.environ, HDTN_SOURCE_ROOT=str(root),
+                       **({'HDTN_CCS_TRANSIT': '1'} if getattr(args, 'secure_endpoint', None) else {})))
 
 
 def sibling_group(cpu):
@@ -349,6 +353,7 @@ def batch(sock, base, count, clocks=None, cpu=None, pids=None, sched=None, gate=
 def trial(args, case, folder, base, row):
     """Start the receiver first, warm up the route and collect three bursts."""
     mode, source, sink = case
+    secure = getattr(args, 'secure_endpoint', None)
     plan = args.plan if local_ltp(case) else (None, None, None)
     if local_ltp(case):
         row['plan'] = plan
@@ -397,13 +402,20 @@ def trial(args, case, folder, base, row):
                 environment.pop("LAB_HDTN_V4", None)
                 if incoming == 'v4' and source == 'HDTN' and name == 'C':
                     environment["LAB_HDTN_V4"] = '1'
+                if incoming == 'ltp' and source == 'ION':
+                    # The lab adapter also limits report serials for ION's unsigned-int decoder.
+                    # The passive receiver replies to the observed socket, never to this hint.
+                    environment["LAB_ION_REPORT_PORT"] = str(base+33)
                 if outgoing == 'ltp' and sink == 'ION':
                     log = (folder/'17/ion.log').read_text()
                     match = re.search(r'udplso is running, local=[0-9.]+:(\d+) ', log)
                     require(match is not None, 'missing ION report source')
                     environment["LAB_ION_REPORT_PORT"] = match[1]
+                count = (2 if secure else 1) + COUNT*ROUNDS
+                if secure and args.interrupt_link and node == 16 and mode in ('udp', 'epp'):
+                    count += 1  # Unreliable ingress consumed the lost attempt.
                 procs.append(launch(stack, path, [exe, str(node), incoming, outgoing, str(base),
-                                                    str(1+COUNT*ROUNDS), 'relay'], [b'ready\n'], environment))
+                                                   str(count), 'relay'], [b'ready\n'], environment))
         pids = None
         if local_ltp(case):
             peers = [p.pid for p in reversed(procs)]
@@ -417,31 +429,36 @@ def trial(args, case, folder, base, row):
             if args.scheduler_stats:
                 pids = peers
         time.sleep(0.25)
-        if profile:
-            profile.ready(relay_clocks(folder))
-        first = batch(sock, base, 1)
-        # The peers can exit immediately on final delivery. Sample only
-        # complete bursts while both endpoints still have work outstanding.
-        clocks = relay_clocks(folder) if args.cpu else None
-        cpu = []
-        sched = []
-        gate = getattr(args, 'gate', None)
-        starts = [] if gate is not None else None
-        if profile:
-            profile.sample(clocks, first[0])
-        results = []
-        for _ in range(ROUNDS-1):
-            results.append(batch(sock, base, COUNT, clocks, cpu, pids, sched, gate, starts, profile))
+        if secure:
+            from secure_relays import exercise
+            results = exercise(args, case, folder, base, profile, row, sock, stack,
+                               relay_clocks(folder), cpu_snapshot)
+        else:
             if profile:
-                profile.sample(clocks)
-        results.append(batch(sock, base, COUNT, gate=gate, starts=starts, profile=profile))
-        if starts is not None:
-            row['starts_ns'] = starts
-        if pids:
-            row['sched'] = sched
-        if clocks:
-            row['cpu_ns'] = cpu
-            row['processes'] = list(map(len, clocks))
+                profile.ready(relay_clocks(folder))
+            first = batch(sock, base, 1)
+            # The peers can exit immediately on final delivery. Sample only
+            # complete bursts while both endpoints still have work outstanding.
+            clocks = relay_clocks(folder) if args.cpu else None
+            cpu = []
+            sched = []
+            gate = getattr(args, 'gate', None)
+            starts = [] if gate is not None else None
+            if profile:
+                profile.sample(clocks, first[0])
+            results = []
+            for _ in range(ROUNDS-1):
+                results.append(batch(sock, base, COUNT, clocks, cpu, pids, sched, gate, starts, profile))
+                if profile:
+                    profile.sample(clocks)
+            results.append(batch(sock, base, COUNT, gate=gate, starts=starts, profile=profile))
+            if starts is not None:
+                row['starts_ns'] = starts
+            if pids:
+                row['sched'] = sched
+            if clocks:
+                row['cpu_ns'] = cpu
+                row['processes'] = list(map(len, clocks))
         for proc in procs:
             if proc.args[0] in (args.c_peer, args.rust_peer):
                 require(proc.wait(5) == 0, 'peer exit')
@@ -451,7 +468,7 @@ def trial(args, case, folder, base, row):
         try:
             sock.recv(65535)
         except TimeoutError:
-            if profile:
+            if profile and not secure:
                 profile.finish(case, COUNT, SIZE, ROUNDS)
             return results
         raise RuntimeError('extra delivery')
@@ -522,6 +539,12 @@ def main():
     parser.add_argument('--select', nargs='*')
     parser.add_argument('--ion-backlog', type=int, default=COUNT,
                         help='pending LTP blocks at the ION receiver (default one burst)')
+    parser.add_argument('--interrupt-link', action='store_true',
+                        help='drop traffic at the IPv4 inter-relay CLA instead of access UDP')
+    parser.add_argument('--opaque-custody', action='store_true',
+                        help='carry the complete protected custody BPDU as opaque outer BP payload')
+    parser.add_argument('--secure-endpoint', type=lambda p: Path(p).resolve(),
+                        help='use the compiled secure_relay fixture with private resource accounting')
     parser.add_argument('--resources', action='store_true',
                         help='measure per-node Linux costs and adjacent bytes in a private network')
     parser.add_argument('--cpu', action='store_true', help='measure live Linux node CPU on all but the last burst')
@@ -535,6 +558,11 @@ def main():
     parser.add_argument('--concurrent-rust-cpus', metavar='POLICY',
                         help='run synchronized C/C and Rust/Rust LTP pairs with this second placement')
     args = parser.parse_args()
+    require(not args.interrupt_link or args.secure_endpoint, 'link outage requires secure endpoints')
+    require(not args.opaque_custody or args.secure_endpoint, 'opaque mode requires secure endpoints')
+    if args.secure_endpoint:
+        require(args.secure_endpoint.is_file() and not args.scheduler_stats, 'secure endpoint options')
+        args.resources = True
     if args.resources:
         require(args.concurrent_rust_cpus is None, 'resource profiles need a single isolated matrix')
         args.cpu = True

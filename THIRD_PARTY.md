@@ -14,7 +14,7 @@ They are distributed separately from the six pinned forks. Retain the
 See the [CCSDS changes](docs/hdtn-native.md) and the
 [mutual TLS changes and tests](docs/alma-hdtn-mtls.md).
 
-The [independent Apache-2.0 HDTN fork](https://github.com/banderson777/HDTN/tree/072b5518094dba4b079bfc0ad310585acee6e8ef)
+The [independent Apache-2.0 HDTN fork](https://github.com/banderson777/HDTN/tree/8656d924f853ebf1f2ff4c9c393f7953e8767ddf)
 includes both changes and retains the NASA notices. Use either that
 revision or a clean upstream checkout with both patches applied once.
 
