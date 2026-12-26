@@ -1,4 +1,54 @@
-# NASA BPSec (BSL) + BPLib integration
+# BPSec and BPLib integration in C
+
+This project runs a delay-tolerant network (DTN) on a Linux workstation.
+NASA BPLib handles bundles, the Bundle Security Library (BSL) protects
+payloads, and BPNode runs inside NASA's core Flight System (cFS).
+Use the five-node lab to see how data moves from a source through three
+relays to a destination when links come and go.
+
+## What the C version supports
+
+- **Protected transfers.** The source protects the payload and the destination
+  checks it. The three relays forward bundles without endpoint keys.
+- **Store and forward.** Each node runs in its own cFS process. The lab tracks
+  custody so you can check when nodes release stored data after handoff.
+- **Recovery tests.** Separate scenarios exercise interrupted TCP links, relay
+  and endpoint restarts, storage failures and rejection of invalid security data.
+- **Video demonstrations.** The standalone Python simulations use their own
+  authenticated records and shared keys. Use the native lab to exercise BSL.
+- **Transport options.** Use TCP or enable the optional LTP and EPP builds.
+
+## Quick start — run a five-node transfer
+
+Use an Ubuntu 24.04 x86-64 terminal, including Ubuntu under WSL2. Keep the
+checkout in the Linux filesystem in a path without spaces. The first build
+needs internet access. Run these commands in one terminal.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git build-essential cmake ninja-build pkg-config rsync \
+  libssl-dev libjansson-dev libsqlite3-dev python3 python3-venv unzip
+mkdir -p ~/src
+cd ~/src
+git clone --recurse-submodules https://github.com/banderson777/bpsec-bplib-integration.git
+cd bpsec-bplib-integration
+bash scripts/bootstrap.sh --native-test
+```
+
+Already cloned? From the repository root, run
+`git submodule update --init --recursive` and then the final command above.
+
+The script builds the C components, creates a Python environment, runs the
+integration tests and starts all five processes. The baseline checks that the
+received files match the originals and that outstanding custody drains to zero.
+Look for **Build complete** and **Python environment** at the end. Inspect the
+latest `build/runs/baseline.*` directory for run artifacts.
+
+For Windows setup, release ZIPs and troubleshooting, see the
+[beginner quick start](docs/quickstart.md). To control each node yourself,
+follow the separate-terminal instructions below.
+
+## Further reading
 
 [Mixed C and Rust protected LTP tests](docs/ltp-interop.md) · [Lunar LTP timers, segmentation and outage tests](docs/ltp-lunar.md)
 
@@ -10,14 +60,6 @@ The guide covers the C and Rust builds, supported wire profile and live tests.
 See the [custody and security profile matrix](docs/standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
 
 See the [signed post-quantum transfer qualification](docs/alma10-pq.md) for the five-node C and Rust results, reproduction steps and limits.
-
-This workspace combines NASA AMMOS BSL, NASA BPLib, and the cFS BPNode app
-with TCP and optional LTP and EPP convergence layers and Python video simulations.
-The optional five-node lab adds BSL payload security to BPNode at its endpoints,
-with keyless relays and isolated cFS runtimes. Its automated five-process
-transfer, custody drain, link/relay recovery, endpoint restart, security rejection,
-storage-failure, and IV-restart checks pass on native Linux. The separate Python simulations
-use their own authenticated record format and shared keys.
 
 The [custody timing tests](docs/custody-send-timing.md) compare active
 contact rollover and failed sends with an acknowledged transfer that loses
@@ -50,8 +92,6 @@ See the [December 14 review and regression results](docs/review-2026-12-14.md) f
 
 ## Download and run
 
-See the [beginner quick start](docs/quickstart.md) for Ubuntu 24.04 / Windows WSL2.
-Clone with `--recurse-submodules`, then run `bash scripts/bootstrap.sh --native-test`.
 The [publication guide](docs/publishing.md) explains how all component changes are
 saved to GitHub and how complete-source release archives include their dependencies.
 
