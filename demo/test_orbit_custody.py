@@ -15,7 +15,7 @@ from confined_orbit import check_domain, prepare
 from orbit_evidence import audit, domains, progression, queues
 from cla_certs import certificates
 from orbit_meter import RouteMeter
-from orbital_links import Contact, offset
+from orbital_links import Contact, offset, policies
 from relay_metrics import private_network
 from secure_relays import Endpoint, check_cteb
 from test_ion import check_security, damage, ion, isolated, require
@@ -198,7 +198,7 @@ def trial(args, work, base, variant):
         certificates(back)
     processes = {}
     with ExitStack() as stack:
-        contact = Contact(stack, base, args.reverse)
+        contact = Contact(stack, base, args.reverse, peers, args.link_policy, args.selectors)
         try:
             frames = exercise(args, stack, work, peers, base, processes, result)
             for node, proc in processes.items():
@@ -214,6 +214,9 @@ def trial(args, work, base, variant):
                     print(path.parent.relative_to(work), path.read_text(errors='replace')[-300:], file=sys.stderr)
             raise
     result['contacts'] = contact.report()
+    if args.link_policy != 'off':
+        result['policy'] = args.link_policy
+        result['lanes'] = [lane.stats for lane in contact.lanes.values()]
     verify_relays(work, peers, frames, result)
     if args.routed:
         audit(work, peers, COUNT, result)
@@ -231,6 +234,8 @@ def run(args):
     os.environ['BPLTP_FORWARD_SLOTS'] = str(args.forward_slots)
     os.environ['BPLTP_TX_SESSIONS'] = str(args.tx_sessions)
     os.environ['BPLTP_RX_SESSIONS'] = str(args.rx_sessions)
+    os.environ['BPLTP_PRIORITY'] = '0' if args.link_policy == 'off' else '1'
+    args.selectors = policies(args.priority_libs) if args.link_policy == 'priority' else None
     args.network = private_network()
     rows = []
     with tempfile.TemporaryDirectory(prefix='orbit20-') as tmp:
@@ -258,7 +263,15 @@ def main():
                         help='bound frames including active send per LTP relay, zero for serial')
     parser.add_argument('--tx-sessions', type=int, default=1, help='concurrent single-segment sessions per outduct')
     parser.add_argument('--rx-sessions', type=int, default=2, help='receiver slots per LTP induct')
+    parser.add_argument('--link-policy', choices=('off', 'fifo', 'priority'), default='off',
+                        help='use marked FIFO or native priority at packet boundaries')
+    parser.add_argument('--priority-libs', type=lambda p: Path(p).resolve(),
+                        help='trusted selector directory from scripts/build_priority.sh')
     args = parser.parse_args()
+    if args.link_policy != 'off' and not args.routed:
+        parser.error('marked traffic needs the dedicated --routed reverse path')
+    if (args.link_policy == 'priority') != bool(args.priority_libs):
+        parser.error('only priority mode requires --priority-libs')
     if not 1 <= args.tx_sessions <= args.rx_sessions <= 16 or args.tx_sessions > max(1, args.forward_slots):
         parser.error('use 1 <= tx <= rx <= 16 and reserve at least one forward slot per concurrent session')
     if not 0 <= args.forward_slots <= 64 or (args.forward_slots and not args.routed):

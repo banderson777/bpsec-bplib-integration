@@ -6,6 +6,7 @@
  * No wire struct casts. Bound every SDNV and require exact datagram lengths.
  */
 #include "bplib_ltp_cla.h"
+#include "bplib_ltp_priority.h"
 #ifdef BPNODE_ENABLE_EPP
 #include "bplib_epp_cla.h"
 #endif
@@ -132,6 +133,15 @@ static size_t encode(uint8_t *p, unsigned type, const uint64_t *fields, unsigned
 
 /* CCSDS 734.1-B-1 B2 maps every LTP segment, including reports and
  * their acknowledgments, to exactly one EPP data unit on enabled links. */
+static _Thread_local unsigned traffic_mode;
+
+int BP_LtpSetThreadTraffic(unsigned mode)
+{
+    if (mode > 2) return -1;
+    traffic_mode = mode;
+    return 0;
+}
+
 static int transmit(int fd, int epp, const struct sockaddr_in *dest, const uint8_t *header,
                     size_t h, const void *body, size_t size)
 {
@@ -155,6 +165,22 @@ static int transmit(int fd, int epp, const struct sockaddr_in *dest, const uint8
     if (size) vec[count++] = (struct iovec){(void *)body, size};
     struct msghdr msg = {.msg_iov = vec, .msg_iovlen = count,
                          .msg_name = (void *)dest, .msg_namelen = dest ? sizeof(*dest) : 0};
+    /* Tag the native LTP segment before EPP encapsulation. No changes to
+     * authenticated bytes, and no socket-wide state leaking between sends. */
+    union { struct cmsghdr align; uint8_t bytes[CMSG_SPACE(sizeof(int))]; } aux;
+    if (traffic_mode)
+    {
+        int tos = (header[0] >= REPORT ? BP_LTP_CS5 :
+                   (traffic_mode == 2 ? BP_LTP_CS4 : 0)) << 2;
+        memset(&aux, 0, sizeof(aux));
+        msg.msg_control = aux.bytes;
+        msg.msg_controllen = sizeof(aux.bytes);
+        struct cmsghdr *item = CMSG_FIRSTHDR(&msg);
+        item->cmsg_level = IPPROTO_IP;
+        item->cmsg_type = IP_TOS;
+        item->cmsg_len = CMSG_LEN(sizeof(tos));
+        memcpy(CMSG_DATA(item), &tos, sizeof(tos));
+    }
     return sendmsg(fd, &msg, 0) == (ssize_t)(prefix + h + size) ? 0 : -1;
 }
 

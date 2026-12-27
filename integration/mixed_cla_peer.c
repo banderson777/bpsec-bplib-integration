@@ -230,9 +230,12 @@ static unsigned long long realtime_ns(void)
 
 /** Only this worker uses the outduct. As in serial mode a CLA failure
  * fails the peer process, including a producer blocked on a full ring. */
+static unsigned traffic_mode;
+
 static void *forward_ltp(void *arg)
 {
     ForwardQueue *q = arg;
+    CHECK(!BP_LtpSetThreadTraffic(traffic_mode));
     for (unsigned i = 0; i < q->count;) {
         acquire(&q->ready);
         unsigned n = 1;
@@ -315,6 +318,10 @@ int main(int argc, char **argv)
     bool reverse = !strcmp(argv[6], "reverse");
     bool timed = reverse || !strcmp(argv[6], "timed");
     CHECK(!timed || (node >= 11 && node <= 28));
+    const char *priority = getenv("BPLTP_PRIORITY");
+    CHECK(!priority || !strcmp(priority, "0") || !strcmp(priority, "1"));
+    traffic_mode = priority && *priority == '1' ? (reverse ? 2 : 1) : 0;
+    CHECK(!BP_LtpSetThreadTraffic(traffic_mode));
     const char *slots = getenv("BPLTP_FORWARD_SLOTS");
     unsigned capacity = slots && strcmp(slots, "0") ? setting("BPLTP_FORWARD_SLOTS", 0, 64) : 0;
     unsigned width = setting("BPLTP_TX_SESSIONS", 1, BP_LTP_WINDOW_MAX);

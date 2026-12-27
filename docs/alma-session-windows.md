@@ -1,5 +1,8 @@
 # Per-outduct LTP session windows on the 20-node orbital route
 
+The [priority follow-up](alma-priority.md) compares FIFO and class-based
+scheduling on the same contacts. The recommendation below applies to FIFO.
+
 **Keep one session per outduct on this particular contact plan.** Four
 sessions filled both moving links in parallel, but the last verified
 custody release took **5.207 seconds** versus **4.464 seconds** with one

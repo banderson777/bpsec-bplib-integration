@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="660" viewBox="0 0 1080 660" font-family="DejaVu Sans, sans-serif">
+<title>Signed response time by record position on the orbital route</title>
+<rect width="1080" height="660" fill="#f6f8fb"/>
+<text x="40" y="47" font-size="29" fill="#163248" font-weight="700" text-anchor="start">Priority scheduling clears the early custody delays</text>
+<text x="40" y="82" font-size="17" fill="#163248" font-weight="400" text-anchor="start">Signed response time by record  ·  4 LTP sessions  ·  16 outstanding offers  ·  six passes per policy</text>
+<text x="760" y="134" font-size="17" fill="#ae5121" font-weight="700" text-anchor="start">■ FIFO</text>
+<text x="885" y="134" font-size="17" fill="#007a72" font-weight="700" text-anchor="start">■ Priority</text>
+<text x="40" y="134" font-size="17" fill="#163248" font-weight="700" text-anchor="start">Median elapsed time (ms)</text>
+<path d="M87 521.0h948" stroke="#ced8df"/>
+<text x="74" y="526.0" font-size="15" fill="#163248" font-weight="400" text-anchor="end">0</text>
+<path d="M87 464.3333333333333h948" stroke="#ced8df"/>
+<text x="74" y="469.3333333333333" font-size="15" fill="#163248" font-weight="400" text-anchor="end">100</text>
+<path d="M87 407.6666666666667h948" stroke="#ced8df"/>
+<text x="74" y="412.6666666666667" font-size="15" fill="#163248" font-weight="400" text-anchor="end">200</text>
+<path d="M87 351.0h948" stroke="#ced8df"/>
+<text x="74" y="356.0" font-size="15" fill="#163248" font-weight="400" text-anchor="end">300</text>
+<path d="M87 294.33333333333337h948" stroke="#ced8df"/>
+<text x="74" y="299.33333333333337" font-size="15" fill="#163248" font-weight="400" text-anchor="end">400</text>
+<path d="M87 237.66666666666669h948" stroke="#ced8df"/>
+<text x="74" y="242.66666666666669" font-size="15" fill="#163248" font-weight="400" text-anchor="end">500</text>
+<path d="M87 181.0h948" stroke="#ced8df"/>
+<text x="74" y="186.0" font-size="15" fill="#163248" font-weight="400" text-anchor="end">600</text>
+<text x="119" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">1</text>
+<rect x="99" y="474.5461980833333" width="19" height="46.45380191666667" rx="3" fill="#ae5121"/>
+<rect x="120" y="470.2162859" width="19" height="50.7837141" rx="3" fill="#007a72"/>
+<text x="178" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">2</text>
+<rect x="158" y="250.14949976666668" width="19" height="270.8505002333333" rx="3" fill="#ae5121"/>
+<text x="168" y="240.14949976666668" font-size="15" fill="#ae5121" font-weight="700" text-anchor="middle">478</text>
+<rect x="179" y="482.1471137" width="19" height="38.8528863" rx="3" fill="#007a72"/>
+<text x="237" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">3</text>
+<rect x="217" y="214.30879756666667" width="19" height="306.69120243333333" rx="3" fill="#ae5121"/>
+<text x="227" y="204.30879756666667" font-size="15" fill="#ae5121" font-weight="700" text-anchor="middle">541</text>
+<rect x="238" y="482.65744803333337" width="19" height="38.34255196666666" rx="3" fill="#007a72"/>
+<text x="296" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">4</text>
+<rect x="276" y="210.49882301666668" width="19" height="310.5011769833333" rx="3" fill="#ae5121"/>
+<text x="286" y="200.49882301666668" font-size="15" fill="#ae5121" font-weight="700" text-anchor="middle">548</text>
+<rect x="297" y="482.1900285" width="19" height="38.8099715" rx="3" fill="#007a72"/>
+<text x="355" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">5</text>
+<rect x="335" y="287.84708165" width="19" height="233.15291835" rx="3" fill="#ae5121"/>
+<text x="345" y="277.84708165" font-size="15" fill="#ae5121" font-weight="700" text-anchor="middle">411</text>
+<rect x="356" y="482.40618746666667" width="19" height="38.593812533333335" rx="3" fill="#007a72"/>
+<text x="414" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">6</text>
+<rect x="394" y="482.90613225" width="19" height="38.09386775" rx="3" fill="#ae5121"/>
+<rect x="415" y="482.14018336666663" width="19" height="38.85981663333334" rx="3" fill="#007a72"/>
+<text x="473" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">7</text>
+<rect x="453" y="481.82353796666666" width="19" height="39.17646203333334" rx="3" fill="#ae5121"/>
+<rect x="474" y="482.68182801666666" width="19" height="38.318171983333336" rx="3" fill="#007a72"/>
+<text x="532" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">8</text>
+<rect x="512" y="483.8716889" width="19" height="37.1283111" rx="3" fill="#ae5121"/>
+<rect x="533" y="482.52218668333336" width="19" height="38.47781331666666" rx="3" fill="#007a72"/>
+<text x="591" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">9</text>
+<rect x="571" y="483.24637875" width="19" height="37.75362125" rx="3" fill="#ae5121"/>
+<rect x="592" y="482.63160973333333" width="19" height="38.368390266666665" rx="3" fill="#007a72"/>
+<text x="650" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">10</text>
+<rect x="630" y="483.1044213833333" width="19" height="37.89557861666666" rx="3" fill="#ae5121"/>
+<rect x="651" y="482.52003505" width="19" height="38.47996495" rx="3" fill="#007a72"/>
+<text x="709" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">11</text>
+<rect x="689" y="484.39702884999997" width="19" height="36.60297115" rx="3" fill="#ae5121"/>
+<rect x="710" y="481.94419518333336" width="19" height="39.055804816666665" rx="3" fill="#007a72"/>
+<text x="768" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">12</text>
+<rect x="748" y="483.4684795" width="19" height="37.5315205" rx="3" fill="#ae5121"/>
+<rect x="769" y="482.48464133333334" width="19" height="38.515358666666664" rx="3" fill="#007a72"/>
+<text x="827" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">13</text>
+<rect x="807" y="483.27040315" width="19" height="37.72959685" rx="3" fill="#ae5121"/>
+<rect x="828" y="481.7847249833333" width="19" height="39.215275016666666" rx="3" fill="#007a72"/>
+<text x="886" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">14</text>
+<rect x="866" y="482.7726598666667" width="19" height="38.227340133333335" rx="3" fill="#ae5121"/>
+<rect x="887" y="482.11917675" width="19" height="38.88082325" rx="3" fill="#007a72"/>
+<text x="945" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">15</text>
+<rect x="925" y="482.7354361" width="19" height="38.2645639" rx="3" fill="#ae5121"/>
+<rect x="946" y="483.06223758333334" width="19" height="37.937762416666665" rx="3" fill="#007a72"/>
+<text x="1004" y="548" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">16</text>
+<rect x="984" y="482.37955215" width="19" height="38.620447850000005" rx="3" fill="#ae5121"/>
+<rect x="1005" y="482.45866221666665" width="19" height="38.54133778333333" rx="3" fill="#007a72"/>
+<text x="555" y="582" font-size="16" fill="#163248" font-weight="700" text-anchor="middle">Record in burst</text>
+<text x="40" y="623" font-size="16" fill="#163248" font-weight="400" text-anchor="start">Measured from the destination frame check through durable processing, signed return and source release.</text>
+</svg>

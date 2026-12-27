@@ -33,12 +33,26 @@ def counters(chain):
     return counts[0], counts[1]+counts[2]
 
 
-def trial(binary, work, network, spec, base, seconds):
+def trial(binary, work, network, spec, base, seconds, diagnostic=None):
     """Measure after negotiation, through drain, before closing either endpoint."""
     src, dst, cla, width, size = spec
     chain = rules(cla, base, network)
     args = [binary, src, dst, cla, 'stream', str(base+34), str(size), str(seconds), str(width)]
-    with subprocess.Popen(args, cwd=work, env=dict(os.environ, PAIR_STREAM='1'),
+    env = dict(os.environ, PAIR_STREAM='1')
+    for key in ('PAIR_ACTIVE', 'PAIR_VECTOR', 'PAIR_WIDE', 'PAIR_DIAG'):
+        env.pop(key, None)
+    if diagnostic is not None:
+        require(diagnostic in ('sleep', 'active', 'vector', 'vector-active', 'wide'), 'diagnostic')
+        env['PAIR_DIAG'] = '1'
+        if 'active' in diagnostic:
+            env['PAIR_ACTIVE'] = '1'
+        if 'vector' in diagnostic:
+            require(src == 'Rust' and cla == 'epp', 'vector sender')
+            env['PAIR_VECTOR'] = '1'
+        if diagnostic == 'wide':
+            require(cla == 'v4', 'segment sensitivity')
+            env['PAIR_WIDE'] = '1'
+    with subprocess.Popen(args, cwd=work, env=env,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         try:
             def read(timeout):

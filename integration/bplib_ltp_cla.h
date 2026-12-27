@@ -7,6 +7,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/** Opt in on each socket owner. Use custody only on a dedicated signal route.
+ * 0 disables marking, 1 selects data, 2 selects custody. Control is automatic. */
+int BP_LtpSetThreadTraffic(unsigned mode);
+
 #define BP_LTP_MAX 17000u
 typedef struct BP_LtpRx BP_LtpRx;
 

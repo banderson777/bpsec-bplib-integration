@@ -17,7 +17,7 @@ use std::{
     ffi::{c_char, c_void, CString},
     io,
     net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
-    os::fd::IntoRawFd,
+    os::fd::{AsRawFd, IntoRawFd},
     path::Path,
     sync::Barrier,
     thread,
@@ -40,6 +40,7 @@ extern "C" {
     ) -> *mut c_void;
     fn pair_send(link: *mut c_void, data: *const u8, n: usize);
     fn pair_receive(link: *mut c_void, buf: *mut u8, cap: usize) -> usize;
+    fn pair_vector(fd: i32, header: *const u8, h: usize, data: *const u8, n: usize);
     fn pair_close(link: *mut c_void);
 }
 struct Native(*mut c_void);
@@ -53,8 +54,9 @@ impl Drop for Native {
 enum Link {
     C(Native),
     Stcp(TcpStream),
-    Tcp(Box<dyn Transport>, SessionInit),
+    Tcp(Box<dyn Transport>, SessionInit, usize),
     Packet(epp::Channel),
+    Vector(UdpSocket),
     Udp(UdpSocket),
     Receiver(Box<ltp::Receiver>),
     Sender(SocketAddrV4, u64, bool),
@@ -114,15 +116,26 @@ fn open(lang: &str, mode: &str, port: u16, tx: bool, source: bool, sync: &Barrie
             } else {
                 None
             };
+            let segment = if env::var_os("PAIR_WIDE").is_some() {
+                LIMIT
+            } else {
+                512
+            };
             let init = SessionInit {
                 node_id: format!("ipn:{node}.0"),
                 keepalive_seconds: 0,
-                segment_mru: 512,
+                segment_mru: segment as u64,
                 transfer_mru: LIMIT as u64,
             };
             let (socket, other) = negotiate(stream.unwrap(), tx, &init, tls.as_ref())?;
             assert_eq!(other.node_id, format!("ipn:{peer}.0"));
-            Link::Tcp(socket, if tx { other } else { init })
+            Link::Tcp(socket, if tx { other } else { init }, segment)
+        }
+        "epp" if tx && env::var_os("PAIR_VECTOR").is_some() => {
+            let socket = UdpSocket::bind(addr(local))?;
+            socket.connect(addr(remote))?;
+            socket.set_nonblocking(true)?;
+            Link::Vector(socket)
         }
         "epp" => Link::Packet(epp::Channel::open(addr(local), addr(remote))?),
         "ltp" | "ltpepp" if tx => Link::Sender(addr(port), node.into(), mode == "ltpepp"),
@@ -145,6 +158,11 @@ fn open(lang: &str, mode: &str, port: u16, tx: bool, source: bool, sync: &Barrie
     })
 }
 
+thread_local! {
+    // Diagnostic counters apply only on the receiving benchmark thread.
+    static IDLE: std::cell::Cell<Option<(bool,u64,u64)>> = const {std::cell::Cell::new(None)};
+}
+
 impl Link {
     /// Submit exactly one protected bundle.
     fn send(&mut self, i: u64, wire: &[u8]) -> io::Result<()> {
@@ -160,8 +178,24 @@ impl Link {
                 Ok(())
             }
             Self::Stcp(s) => write_stcp_frame(s, wire, LIMIT),
-            Self::Tcp(s, p) => send_bundle(s, p, i, 512, wire),
+            Self::Tcp(s, p, segment) => send_bundle(s, p, i, *segment, wire),
             Self::Packet(c) => c.send(wire),
+            Self::Vector(sock) => {
+                let mut header = [0u8; 8];
+                let n = epp::header(epp::Protocol::Bundle, wire.len(), &mut header)?;
+                // SAFETY: The C helper borrows both slices and the connected socket
+                // for exactly one synchronous sendmsg, retaining no pointers.
+                unsafe {
+                    pair_vector(
+                        sock.as_raw_fd(),
+                        header.as_ptr(),
+                        n,
+                        wire.as_ptr(),
+                        wire.len(),
+                    )
+                };
+                Ok(())
+            }
             Self::Sender(p, e, w) => {
                 let send = if *w { ltp::send_epp } else { ltp::send };
                 send(*p, *e, wire, Duration::from_secs(1))
@@ -194,7 +228,7 @@ impl Link {
                     return Ok(buf[..n].to_vec());
                 }
                 Self::Stcp(s) => return read_stcp_frame(s, LIMIT),
-                Self::Tcp(s, p) => return receive_bundle(s, p, LIMIT).map(|(_, wire)| wire),
+                Self::Tcp(s, p, _) => return receive_bundle(s, p, LIMIT).map(|(_, wire)| wire),
                 Self::Packet(c) => c.poll(&mut buf, admit)?,
                 Self::Receiver(r) => r.poll_burst(admit)?,
                 _ => unreachable!(),
@@ -202,7 +236,22 @@ impl Link {
             if ready {
                 return Ok(wire);
             }
-            thread::sleep(Duration::from_micros(50));
+            if let Some((active, empty, ns)) = IDLE.get() {
+                if active {
+                    std::hint::spin_loop();
+                    IDLE.set(Some((active, empty + 1, ns)));
+                } else {
+                    let start = Instant::now();
+                    thread::sleep(Duration::from_micros(50));
+                    IDLE.set(Some((
+                        active,
+                        empty + 1,
+                        ns + start.elapsed().as_nanos() as u64,
+                    )));
+                }
+            } else {
+                thread::sleep(Duration::from_micros(50));
+            }
         }
         Err(io::ErrorKind::TimedOut.into())
     }
@@ -476,6 +525,9 @@ fn stream(args: &[String]) {
             let mut bins = vec![0u64; seconds];
             let mut hist = vec![0u64; 100002];
             let mut received = 0;
+            if env::var_os("PAIR_DIAG").is_some() {
+                IDLE.set(Some((env::var_os("PAIR_ACTIVE").is_some(), 0, 0)));
+            }
             gate.wait();
             while let Ok((start, submitted)) = rx.recv() {
                 for _ in 0..4 {
@@ -493,7 +545,10 @@ fn stream(args: &[String]) {
                     received += 1;
                 }
             }
-            finished.send((received, bins, hist)).unwrap();
+            let (_, empty, sleep_ns) = IDLE.get().unwrap_or_default();
+            finished
+                .send((received, bins, hist, empty, sleep_ns))
+                .unwrap();
             gate.wait();
         });
         let mut link = open(&args[1], &args[3], port, true, true, &sync).unwrap();
@@ -511,7 +566,7 @@ fn stream(args: &[String]) {
             sent += 4;
         }
         drop(tx);
-        let (received, bins, hist) = drained.recv().unwrap();
+        let (received, bins, hist, empty, sleep_ns) = drained.recv().unwrap();
         let elapsed = begin.elapsed().as_nanos();
         let used = cpu() - before;
         assert_eq!(sent, received);
@@ -527,7 +582,7 @@ fn stream(args: &[String]) {
         let peak = memory("VmHWM:");
         let p50 = percentile(50);
         let p95 = percentile(95);
-        signal(&format!("{{\"records\":{sent},\"elapsed_ns\":{elapsed},\"bins\":{bins:?},\"cpu_us\":{used},\"ready_kib\":{rss},\"peak_kib\":{peak},\"p50_us\":{p50},\"p95_us\":{p95},\"repeats\":{repeats}}}"));
+        signal(&format!("{{\"records\":{sent},\"elapsed_ns\":{elapsed},\"bins\":{bins:?},\"cpu_us\":{used},\"ready_kib\":{rss},\"peak_kib\":{peak},\"p50_us\":{p50},\"p95_us\":{p95},\"repeats\":{repeats},\"empty\":{empty},\"sleep_ns\":{sleep_ns}}}"));
         sync.wait();
         other.join().unwrap();
     });

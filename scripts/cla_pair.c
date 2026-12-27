@@ -48,7 +48,7 @@ Link *pair_open(const char *mode, unsigned node, unsigned peer, uint16_t port, b
         snprintf(id, sizeof(id), "ipn:%u.0", node);
         CHECK(v4 || !strcmp(mode, "stcp"));
         CHECK(BPLib_TCPCLA_InitConfig(&l->tcp, BP_LTP_MAX, 0,
-              v4 ? BPLib_TCPCLA_TCPCLV4 : BPLib_TCPCLA_STCP, id, 512, BP_LTP_MAX, 0) == BPLIB_SUCCESS);
+              v4 ? BPLib_TCPCLA_TCPCLV4 : BPLib_TCPCLA_STCP, id, getenv("PAIR_WIDE") ? BP_LTP_MAX : 512, BP_LTP_MAX, 0) == BPLIB_SUCCESS);
         CHECK(BPLib_TCPCLA_Attach(&l->tcp, fd) == BPLIB_SUCCESS);
         if (v4) CHECK(BPLib_TCPCLA_SessionStart(&l->tcp, tx, WAIT) == BPLIB_SUCCESS);
     } else if (!strcmp(mode, "epp")) {
@@ -83,6 +83,16 @@ void pair_send(Link *l, const uint8_t *data, size_t n)
     else if (l->packet) CHECK(!BP_EppSend(l->packet, data, n));
     else if (l->udp >= 0) CHECK(send(l->udp, data, n, 0) == (ssize_t)n);
     else CHECK(!(l->wrapped ? BP_LtpSendEpp : BP_LtpSend)(HOST, l->port, l->node, data, n, 1000));
+}
+
+/** Diagnostic counterpart to BP_EppSend. The Rust fixture supplies its
+ * own header, connected socket and borrowed frame, without concatenating. */
+void pair_vector(int fd, const uint8_t *header, size_t h, const uint8_t *data, size_t n)
+{
+    CHECK(h && h <= 8 && n && n <= BP_LTP_MAX);
+    struct iovec vec[] = {{(void *)header, h}, {(void *)data, n}};
+    struct msghdr msg = {.msg_iov = vec, .msg_iovlen = 2};
+    CHECK(sendmsg(fd, &msg, 0) == (ssize_t)(h + n));
 }
 
 /** Borrow one bounded window from the line-rate fixture. */

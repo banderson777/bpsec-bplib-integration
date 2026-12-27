@@ -15,6 +15,9 @@ on the shared orbital path.
 
 ![Five-second goodput on uncapped AlmaLinux loopback](alma-uncapped.svg)
 
+The [matched diagnostic trials](alma-stream-diagnosis.md) isolate the
+effect of idle backoff, EPP sender copies and TCPCLv4 segment size.
+
 ## How to read the comparison
 
 These runs used **no configured bandwidth cap, orbital delays or traffic
@@ -182,6 +185,10 @@ stream configurations together cover all 15 lab profiles. These are
 separate experiments with different boundaries.
 
 ## Workload, counters and reproduction
+
+Use integration revision `de4a238` for the historical build commands
+below. The newer [diagnostic fixture](alma-stream-diagnosis.md#evidence-and-reproduction)
+selects segment size at runtime instead of patching source.
 
 The stream driver cycles through 256 distinct BPv7 frames with CRC32C
 prepared before timing. Each arrival must match the next expected frame
