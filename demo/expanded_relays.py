@@ -89,8 +89,14 @@ def collect(conn, stream):
             ext = read(conn, int.from_bytes(read(conn, 4), 'big'))
             require(not ext or (len(ext) == 13 and ext[0] <= 1 and ext[1:5] == b'\0\1\0\10'),
                     'unexpected extension')
+            declared = int.from_bytes(ext[5:], 'big') if ext else None
+            require(declared is None or 0 < declared <= 65536, 'transfer length')
         size = int.from_bytes(read(conn, 8), 'big')
         require(tag == first and 0 < size <= 65536-len(data), 'segment length or id')
+        if declared is not None:
+            total = len(data)+size
+            require(total <= declared and bool(flags & 1) == (total == declared),
+                    'inconsistent transfer length')
         data.extend(read(conn, size))
         conn.sendall(struct.pack('!BBQQ', 2, flags, tag, len(data)))
         if flags & 1:
@@ -206,7 +212,7 @@ def start(stack, path, log, env, command):
     require(proc.poll() is None, f'{command[0]} startup')
 
 
-def external(stack, path, name, node, base, mode):
+def external(stack, path, name, node, base, mode, sink):
     """Use each project's routing controls and a distinct work directory."""
     peer = 17 if node == 16 else 50
     port, target = base+node*2, base+peer*2
@@ -218,6 +224,9 @@ def external(stack, path, name, node, base, mode):
         start(stack, path, log, env, list(args))
 
     if name == 'Hardy':
+        # Keep one session and one transfer in flight for single-session peers.
+        limits = ('  max-idle-connections: 1\n  max-outstanding-transfers: 1\n'
+                  if node == 16 and sink in ('C', 'Rust', 'Unibo') else '')
         grpc = base+60+node
         routes = path/'routes'
         routes.write_text('ipn:50.* via ipn:17.0\n' if node == 16 else '')
@@ -241,7 +250,7 @@ peers: ["{HOST}:{target}"]
 cla:
   listeners: ["{HOST}:{port}"]
   segment-mru: 16384
-''')
+{limits}''')
         run('hardy-bpa-server', '-c', 'bpa.toml')
         run('hardy-tcpclv4-server', '-c', 'cla.yaml')
     elif name == 'Unibo':
@@ -260,6 +269,9 @@ cla:
                            stderr=subprocess.STDOUT, check=True, timeout=5)
     else:
         require(name == 'ud3tn', 'unknown relay')
+        env.pop('UD3TN_TCPCLV3_RX_ONLY', None)
+        if mode == 'tcp' and node == 17:
+            env['UD3TN_TCPCLV3_RX_ONLY'] = '1'
         env['LAB_SECRET'] = secrets.token_hex(24)
         proto = 'tcpclv3' if mode == 'tcp' else 'mtcp'
         inc, out = ('mtcp', proto) if node == 16 else (proto, 'mtcp')
@@ -304,7 +316,7 @@ def measure(args, row, folder, base):
         for node, name, incoming, outgoing in [(17, sink, mode, 'udp'), (16, source, 'udp', mode)]:
             path = folder/str(node)
             if name in NEW:
-                external(stack, path, name, node, base, mode)
+                external(stack, path, name, node, base, mode, sink)
             elif name == 'ION':
                 stack.enter_context(ion_node(args, path, node, incoming, outgoing, base))
             elif name == 'HDTN':

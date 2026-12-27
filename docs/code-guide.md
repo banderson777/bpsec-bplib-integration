@@ -527,6 +527,8 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/test_hdtn_profiles.py` exercises the extended HDTN security roles with both compiled peers.
 - `demo/test_hdtn_native.py` tests native HDTN transit and custody, including refusal and recovery. See the [runbook](hdtn-native.md).
 - `demo/test_ion.py` runs the [ION interoperability matrix](ion-interop.md) using C and Rust endpoints and native ION and HDTN UDP nodes.
+- `demo/report_qualification.py` combines the [114 current results](alma-qualification.md). `demo/test_qualification.py` checks the evidence gates and TCPCLv4 collector.
+- `integration/tcpclv3_induct.h` reassembles bounded TCPCLv3 records on optional passive contacts with [the µD3TN patch](../patches/ud3tn-tcpclv3-rx.patch). `demo/test_tcpclv3_induct.c` exercises the reader using socket pairs.
 - `demo/expanded_relays.py` tests Hardy, µD3TN and Unibo-BP. `demo/report_expanded.py` exports the [expanded matrix](alma-expanded.md). `demo/test_expanded.py` verifies framing and case coverage.
 - `demo/compare_relays.py` runs the [two-node relay grid](alma-relays.md) with C, Rust, HDTN and ION.
 - `scripts/alternate_custody_windows.sh` rotates protected LTP offer windows. `demo/report_custody_windows.py` exports the [storage measurements](alma-custody-windows.md) and `demo/test_custody_windows.py` verifies both campaigns.

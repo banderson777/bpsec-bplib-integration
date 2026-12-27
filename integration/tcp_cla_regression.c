@@ -28,6 +28,41 @@ static void raw(BPLib_TCPCLA_t *c, const void *data, size_t size)
     assert(write(c->SocketFd, data, size) == (ssize_t)size);
 }
 
+/** Verify multipart length, exact final boundary, item type and flags. */
+static void transfer_length(void)
+{
+    for (unsigned trial = 0; trial < 11; ++trial)
+    {
+        BPLib_TCPCLA_t a, b;
+        pair(&a, &b, true);
+        uint8_t data[] = {
+            1,2, 0,0,0,0,0,0,0,1, 0,0,0,13,
+            0,0,1,0,8, 0,0,0,0,0,0,0,5,
+            0,0,0,0,0,0,0,3,'a','b','c',
+            1,1, 0,0,0,0,0,0,0,1, 0,0,0,0,0,0,0,2,'d','e'
+        };
+        switch (trial) {
+            case 1: data[14] = 1; break; /* recognized critical item */
+            case 2: data[26] = 4; break;
+            case 3: data[26] = 6; break;
+            case 4: data[26] = 3; break;
+            case 5: data[26] = 0; break;
+            case 6: data[26] = 65; break;
+            case 7: data[13] = 26; break;
+            case 8: data[14] = 2; break;
+            case 9: data[16] = 9; break;
+            case 10: data[18] = 7; break;
+        }
+        raw(&a, data, sizeof(data));
+        char out[64]; size_t size = 0;
+        BPLib_Status_t status = BPLib_TCPCLA_Receive(&b, out, sizeof(out), &size, 100);
+        if (trial <= 1) assert(status == BPLIB_SUCCESS && size == 5 && !memcmp(out, "abcde", 5));
+        else assert(status != BPLIB_SUCCESS && !size && !b.PendingCount);
+        BPLib_TCPCLA_Destroy(&a);
+        BPLib_TCPCLA_Destroy(&b);
+    }
+}
+
 static volatile sig_atomic_t interruptions;
 /** Handle the periodic test signal and bound the number of injected interrupts. */
 static void interrupt_wait(int signo)
@@ -369,7 +404,7 @@ static void ion_stcp(void)
 /** Run timeout, bounds, dispatch, and connection lifecycle regressions. */
 int main(void)
 {
-    ion_stcp(); interrupted_timeouts(); timeouts(); limits_and_disconnect(); concurrent(); duplex_backpressure(CONSUME_DURING_SEND); duplex_backpressure(PEER_DISCONNECT);
+    transfer_length(); ion_stcp(); interrupted_timeouts(); timeouts(); limits_and_disconnect(); concurrent(); duplex_backpressure(CONSUME_DURING_SEND); duplex_backpressure(PEER_DISCONNECT);
     duplex_backpressure(INGRESS_DEADLINE); delayed_ack(); startup_cleanup(); peer_session_end();
     return 0;
 }

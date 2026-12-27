@@ -437,7 +437,22 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
         if (status != BPLIB_SUCCESS) return LAB_FAILURE(status, "ingress_wait", 0);
         status = transfer(cla, extensions, sizeof(extensions), false, timeout_ms);
         if (status != BPLIB_SUCCESS) return status;
-        if (get32(extensions)) return BPLIB_UNIMPLEMENTED;
+        /* RFC 9174 5.2.5.1. The only supported transfer item is a
+         * single fixed-size Transfer Length. Reject all other lists
+         * before allocating a bundle or acknowledging any part. */
+        cla->RxDeclaredLength = 0;
+        if (get32(extensions))
+        {
+            uint8_t item[13];
+            if (get32(extensions) != sizeof(item)) return BPLIB_UNIMPLEMENTED;
+            status = transfer(cla, item, sizeof(item), false, timeout_ms);
+            if (status != BPLIB_SUCCESS) return status;
+            if (item[0] > 1 || item[1] || item[2] != 1 || item[3] || item[4] != 8)
+                return BPLIB_UNIMPLEMENTED;
+            cla->RxDeclaredLength = get64(item + 5);
+            if (!cla->RxDeclaredLength || cla->RxDeclaredLength > cla->TransferMru ||
+                cla->RxDeclaredLength > cla->MaxBundleSize) return BPLIB_BUF_LEN_ERROR;
+        }
         cla->RxData = malloc(cla->MaxBundleSize);
         if (!cla->RxData) return BPLIB_NO_STOR_ERR;
         cla->RxSize = 0;
@@ -450,6 +465,13 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
     if (len == 0 || len > cla->SegmentMru ||
         cla->RxSize > cla->TransferMru || len > cla->TransferMru - cla->RxSize ||
         len > cla->MaxBundleSize - cla->RxSize) return BPLIB_BUF_LEN_ERROR;
+    if (cla->RxDeclaredLength)
+    {
+        uint64_t total = cla->RxSize + len; /* already bounded by the transfer MRU */
+        if (total > cla->RxDeclaredLength ||
+            ((flags & END_FLAG) != 0) != (total == cla->RxDeclaredLength))
+            return BPLIB_BUF_LEN_ERROR;
+    }
     status = transfer(cla, cla->RxData + cla->RxSize, (size_t)len, false, timeout_ms);
     if (status != BPLIB_SUCCESS) return status;
     cla->RxSize += (size_t)len;
@@ -696,7 +718,7 @@ static void close_unlocked(BPLib_TCPCLA_t *cla)
     cla->TransferMru = cla->ConfigTransferMru;
     cla->KeepaliveInterval = cla->ConfigKeepaliveInterval;
     cla->NextTransferId = 1;
-    free(cla->RxData); cla->RxData = NULL; cla->RxSize = 0;
+    free(cla->RxData); cla->RxData = NULL; cla->RxSize = 0; cla->RxDeclaredLength = 0;
 }
 
 /** Discard the completed FIFO only when its owner explicitly closes the contact. */

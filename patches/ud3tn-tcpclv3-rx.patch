@@ -1,0 +1,105 @@
+diff --git a/components/cla/posix/cla_tcpclv3.c b/components/cla/posix/cla_tcpclv3.c
+index 8727a11..d42fd02 100644
+--- a/components/cla/posix/cla_tcpclv3.c
++++ b/components/cla/posix/cla_tcpclv3.c
+@@ -5,4 +5,5 @@
+ #include "cla/posix/cla_tcpclv3.h"
+ #include "cla/posix/cla_tcpclv3_proto.h"
++#include "tcpclv3_induct.h"
+ 
+ #include "bundle6/parser.h"
+@@ -80,4 +81,5 @@ struct tcpclv3_contact_parameters {
+ 
+ 	struct tcpclv3_parser tcpclv3_parser;
++	struct bplab_v3_rx *induct;
+ 
+ 	struct cla_tcp_rate_limit_config rl_config;
+@@ -105,4 +107,18 @@ static enum ud3tn_result cla_tcpclv3_perform_handshake(
+ 		return UD3TN_FAIL;
+ 
++	// Explicit, passive, one-way contact only. The sender socket and
++	// default bidirectional contacts retain their original negotiation.
++	const char *rx = getenv("UD3TN_TCPCLV3_RX_ONLY");
++	free(param->induct);
++	param->induct = NULL;
++	if (rx && !strcmp(rx, "1") && param->opportunistic && !param->eid) {
++		param->induct = calloc(1, sizeof(*param->induct));
++		if (!param->induct) {
++			free(header);
++			return UD3TN_FAIL;
++		}
++		header[5] = 1;
++	}
++
+ 	hal_semaphore_release(param->param_semphr);
+ 
+@@ -120,7 +136,4 @@ static enum ud3tn_result cla_tcpclv3_perform_handshake(
+ 	char header_buf[8];
+ 
+-	// NOTE: Currently we do not use the negotiated parameters as we
+-	// disable all optional features and thus do not have to check against
+-	// them.
+ 	if (tcp_recv_all(socket, header_buf, 8) <= 0 ||
+ 			memcmp(header_buf, "dtn!", 4) != 0 ||
+@@ -131,4 +144,7 @@ static enum ud3tn_result cla_tcpclv3_perform_handshake(
+ 	}
+ 
++	if (param->induct)
++		param->induct->ack = (header_buf[5] & 1) != 0;
++
+ 	uint8_t cur_byte;
+ 	struct sdnv_state sdnv_state;
+@@ -378,4 +394,5 @@ static void tcpclv3_link_management_task(void *p)
+ 	free(param->cla_addr);
+ 	hal_semaphore_delete(param->param_semphr);
++	free(param->induct);
+ 	free(param);
+ }
+@@ -394,4 +411,5 @@ static void launch_connection_management_task(
+ 
+ 	contact_params->config = tcpclv3_config;
++	contact_params->induct = NULL;
+ 
+ 	if (sock < 0) {
+@@ -806,4 +824,6 @@ static enum cla_begin_packet_result tcpclv3_begin_packet(struct cla_link *link,
+ 	ASSERT(param->state == TCPCLV3_ESTABLISHED);
+ 
++	if (param->induct)
++		return CLA_BEGIN_PACKET_FAIL;
+ 	uint8_t header_buffer[1 + MAX_SDNV_SIZE];
+ 
+@@ -861,4 +881,27 @@ static enum ud3tn_result tcpclv3_send_packet_data(
+  */
+ 
++static enum ud3tn_result read_contact(struct cla_link *link, uint8_t *buf,
++				       size_t length, size_t *count)
++{
++	struct tcpclv3_contact_parameters *param =
++		(struct tcpclv3_contact_parameters *)link;
++	struct bplab_v3_rx *rx = param->induct;
++
++	if (!rx)
++		return cla_tcp_read(link, buf, length, count);
++	if (rx->offset == rx->end &&
++	    !bplab_v3_record(rx, param->link.connection_socket)) {
++		link->config->vtable->cla_disconnect_handler(link);
++		return UD3TN_FAIL;
++	}
++	if (length > rx->end - rx->offset)
++		length = rx->end - rx->offset;
++	memcpy(buf, rx->frame + rx->offset, length);
++	rx->offset += length;
++	if (count)
++		*count = length;
++	return UD3TN_OK;
++}
++
+ const struct cla_vtable tcpclv3_vtable = {
+ 	.cla_name_get = tcpclv3_name_get,
+@@ -881,5 +924,5 @@ const struct cla_vtable tcpclv3_vtable = {
+ 			&tcpclv3_forward_to_specific_parser,
+ 
+-	.cla_read = cla_tcp_read,
++	.cla_read = read_contact,
+ 
+ 	.cla_disconnect_handler = cla_tcp_disconnect_handler,

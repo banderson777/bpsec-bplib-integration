@@ -1,5 +1,7 @@
 # Seven-implementation BPv7 relay matrix on AlmaLinux
 
+The [follow-up qualification](alma-qualification.md) reruns all 114 cases and describes the fixes, configuration changes and remaining uncertainty. This page retains the original baseline.
+
 **23 of 29 new direct cases passed with the upstream configurations.**
 The [matrix CSV](alma-expanded/matrix.csv) contains 114 measured cases.
 36 of the 42 fresh TCPCL and MTCP cases passed. The remaining 72 measured

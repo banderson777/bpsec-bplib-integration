@@ -60,6 +60,7 @@ typedef struct
     uint8_t *RxData;
     size_t RxSize;
     uint64_t RxId;
+    uint64_t RxDeclaredLength; /* zero when not supplied */
     BPLib_TCPCLA_Pending_t *PendingHead, *PendingTail;
     unsigned PendingCount;
 } BPLib_TCPCLA_t;
