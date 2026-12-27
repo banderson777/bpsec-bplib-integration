@@ -34,7 +34,7 @@ def offset(node):
 class Contact:
     """Delay, serialize or drop datagrams. Never generate reports or inspect bundle contents."""
 
-    def __init__(self, stack, base):
+    def __init__(self, stack, base, reverse=None):
         """Bind the two original peer ports and restrict both ends to the test's loopback peers."""
         self.stop = threading.Event()
         self.pending = []
@@ -44,12 +44,16 @@ class Contact:
         self.error = None
         self.stats = []
         self.serial = 0
-        for link in range(2):
-            port = base+40+1202*link
+        for link in range(2 if reverse is None else 4):
+            # The second pair carries signed bundles over the same moving links.
+            back = link >= 2
+            index = link % 2
+            port = reverse+1238+1202*index if back else base+40+1202*index
             sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
             sock.bind((HOST, port))
-            self.sockets[sock] = link, (HOST, port-1), (HOST, port+1200)
-            self.stats.append(dict(hop=[19+link, 20+link], outage=[0, 0], delivered=[0, 0],
+            self.sockets[sock] = link, (HOST, port-1), (HOST, port+(-1200 if back else 1200))
+            self.stats.append(dict(hop=([20+index, 19+index] if back else [19+index, 20+index]),
+                                   outage=[0, 0], delivered=[0, 0],
                                    udp_bytes=[0, 0], min_km=ORBIT, max_km=0., last_s=0.))
         self.worker = threading.Thread(target=self.run)
         self.worker.start()
@@ -72,7 +76,7 @@ class Contact:
                     link = self.sockets[sock][0]
                     stats = self.stats[link]
                     elapsed = now-self.first
-                    if slant(link, elapsed) is None:
+                    if slant(link % 2, elapsed) is None:
                         stats['outage'][direction] += 1
                         continue
                     if sock.sendto(data, dest) != len(data):
@@ -97,7 +101,7 @@ class Contact:
         if self.first is None:
             self.first = now
         elapsed = now-self.first
-        distance = slant(link, elapsed)
+        distance = slant(link % 2, elapsed)
         stats = self.stats[link]
         if distance is None:
             stats['outage'][direction] += 1
@@ -107,7 +111,7 @@ class Contact:
         stats['max_km'] = max(distance, stats['max_km'])
         if len(self.pending) >= 256:
             raise RuntimeError('orbital link queue exceeded')
-        key = link, direction
+        key = link % 2, direction ^ int(link >= 2)
         finish = max(self.available.get(key, now), now)+(len(data)+28)*8/RATE
         self.available[key] = finish
         self.serial += 1
@@ -117,7 +121,8 @@ class Contact:
     def report(self):
         """Require a real blackout, acquisition, reverse reports and range variation."""
         for s in self.stats:
-            if not (s['outage'][0] and min(s['delivered']) and s['min_km'] < s['max_km']):
+            if not ((s['hop'][0] > s['hop'][1] or s['outage'][0]) and
+                    min(s['delivered']) and s['min_km'] < s['max_km']):
                 raise RuntimeError(f'incomplete orbital exercise {s}')
         return self.stats
 
@@ -125,16 +130,19 @@ class Contact:
 class Samples:
     """Measure processes in the disposable node directories, excluding this proxy."""
 
-    def __init__(self, work):
+    def __init__(self, work, reverse=None):
         """Record ready peers, including ION processes with a shared working directory."""
         self.work = work.resolve()
+        roots = {self.work}
+        if reverse is not None:
+            roots.add(reverse.resolve())
         self.targets = {}
         for path in Path('/proc').glob('[0-9]*/cwd'):
             try:
                 folder = Path(os.readlink(path))
             except OSError:
                 continue
-            if folder.parent == self.work and folder.name.isdigit():
+            if folder.parent in roots and folder.name.isdigit():
                 self.targets[int(path.parent.name)] = folder
         self.peak = {}
         self.ready = self.poll()

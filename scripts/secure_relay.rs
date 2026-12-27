@@ -7,8 +7,9 @@ use bpsec_bplib_rust::{
     custody::{self, CustodyTransfer},
     host_custody::{delivery, Store},
     read_stcp_frame,
-    tcpcl::{send_bundle, SessionInit},
+    tcpcl::{receive_bundle, send_bundle, SessionInit},
     tcpcl_tls::negotiate,
+    write_stcp_frame,
 };
 use bpsec_crypto::{SoftwareCryptoProvider, Usage};
 use std::{
@@ -39,9 +40,31 @@ fn main() -> Result<()> {
     };
     let epoch: u64 = args[2].parse()?;
     let port: u16 = args[3].parse()?;
-    let ack = UdpSocket::bind(("127.0.0.1", if source { port } else { port + 1 }))?;
-    ack.connect(("127.0.0.1", if source { port + 1 } else { port }))?;
-    ack.set_read_timeout(Some(Duration::from_secs(4)))?;
+    // In routed mode there is no endpoint-to-endpoint UDP socket.
+    let reverse = args.get(4).map(|s| s.parse::<u16>()).transpose()?;
+    let ack = if reverse.is_none() {
+        let socket = UdpSocket::bind(("127.0.0.1", if source { port } else { port + 1 }))?;
+        socket.connect(("127.0.0.1", if source { port + 1 } else { port }))?;
+        socket.set_read_timeout(Some(Duration::from_secs(4)))?;
+        Some(socket)
+    } else {
+        None
+    };
+    let return_listener = match (source, reverse) {
+        (true, Some(base)) => Some(TcpListener::bind((
+            "127.0.0.1",
+            base.checked_add(20).ok_or("return port")?,
+        ))?),
+        _ => None,
+    };
+    let mut feedback = None;
+    let mut sender = None;
+    let local = SessionInit {
+        node_id: "ipn:10.0".into(),
+        keepalive_seconds: 0,
+        segment_mru: 512,
+        transfer_mru: 17000,
+    };
     let enc = SoftwareCryptoProvider::load("bcb", Usage::Confidentiality)?;
     let mac = SoftwareCryptoProvider::load("bib", Usage::Integrity)?;
     let path = Path::new("custody.db");
@@ -106,12 +129,6 @@ fn main() -> Result<()> {
                         stream.set_nodelay(true)?;
                         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
                         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-                        let local = SessionInit {
-                            node_id: "ipn:10.0".into(),
-                            keepalive_seconds: 0,
-                            segment_mru: 512,
-                            transfer_mru: 17000,
-                        };
                         let (socket, peer) = negotiate(stream, true, &local, None)?;
                         assert_eq!(peer.node_id, "ipn:11.0");
                         session = Some((socket, peer));
@@ -221,14 +238,33 @@ fn main() -> Result<()> {
                         deliveries.clear();
                         // No positive control traffic until every member is durable.
                         for (offer, number) in receipts.drain(..) {
-                            let ccs = custody::encode_acceptance(Ipn(50, 0), offer, now(), number)?;
+                            let encode = if reverse.is_some() {
+                                custody::encode_routed_acceptance
+                            } else {
+                                custody::encode_acceptance
+                            };
+                            let ccs = encode(Ipn(50, 0), offer, now(), number)?;
                             let signed = add_payload_bib_with_scope(
                                 &ccs,
                                 &mac,
                                 Ipn(50, 0),
                                 IntegrityScope::FULL,
                             )?;
-                            assert_eq!(ack.send(&signed)?, signed.len());
+                            if let Some(base) = reverse {
+                                if sender.is_none() {
+                                    let tcp = TcpStream::connect((
+                                        "127.0.0.1",
+                                        base.checked_add(2456).ok_or("return port")?,
+                                    ))?;
+                                    tcp.set_nodelay(true)?;
+                                    tcp.set_write_timeout(Some(Duration::from_secs(5)))?;
+                                    sender = Some(tcp);
+                                }
+                                write_stcp_frame(sender.as_mut().unwrap(), &signed, 17000)?;
+                                std::fs::write(format!("signed-{number}"), &signed)?;
+                            } else {
+                                assert_eq!(ack.as_ref().unwrap().send(&signed)?, signed.len());
+                            }
                             result.extend_from_slice(&(signed.len() as u32).to_be_bytes());
                         }
                     }
@@ -236,7 +272,23 @@ fn main() -> Result<()> {
             }
             b'A' | b'J' | b'K' if source && durable => {
                 let mut buf = [0u8; 17000];
-                let n = ack.recv(&mut buf)?;
+                let n = if let Some(bound) = &return_listener {
+                    if feedback.is_none() {
+                        let (tcp, _) = bound.accept()?;
+                        tcp.set_nodelay(true)?;
+                        tcp.set_read_timeout(Some(Duration::from_secs(5)))?;
+                        tcp.set_write_timeout(Some(Duration::from_secs(5)))?;
+                        let (socket, peer) = negotiate(tcp, false, &local, None)?;
+                        assert_eq!(peer.node_id, "ipn:11.0");
+                        feedback = Some(socket);
+                    }
+                    let (_, wire) = receive_bundle(feedback.as_mut().unwrap(), &local, buf.len())?;
+                    buf[..wire.len()].copy_from_slice(&wire);
+                    std::fs::write(format!("received-{seq}"), &wire)?;
+                    wire.len()
+                } else {
+                    ack.as_ref().unwrap().recv(&mut buf)?
+                };
                 let ccs = verify_payload_bib_with_scope(
                     &buf[..n],
                     &mac,

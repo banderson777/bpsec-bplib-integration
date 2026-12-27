@@ -53,24 +53,31 @@ def launch(stack, folder, command, markers, env=None):
     raise RuntimeError(f'node {folder.name} startup failed (status {status}) {detail}')
 
 
-def hdtn(stack, root, folder, base, *, transit=False):
-    """Route UDP ingress to the adjacent ION TCPCLv3 induct."""
+def hdtn(stack, root, folder, base, *, transit=False, reverse=False, prefix=()):
+    """Configure one direction of the UDP and TCPCLv3 link between ION relays."""
     configure_route(root, folder, 14)
     path = folder / 'hdtn.json'
     config = json.loads(path.read_text())
     config['inductsConfig']['inductVector'][0]['boundPort'] = base + 28
     template = root / 'config_files/hdtn/hdtn_ingress1tcpcl_port4556_egress1tcpcl_port4558flowid2.json'
-    duct = json.loads(template.read_text())['outductsConfig']['outductVector'][0]
-    duct.update(nextHopNodeId=15, remoteHostname='127.0.0.1', remotePort=base + 30)
+    tcp = json.loads(template.read_text())
+    peer, target = (13, 10) if reverse else (15, 50)
+    if reverse:
+        config.update(zmqBoundRouterPubSubPortPath=base+14, zmqBoundTelemApiPortPath=base+16)
+        induct = tcp['inductsConfig']['inductVector'][0]
+        induct['boundPort'] = base+28
+        config['inductsConfig']['inductVector'] = [induct]
+    duct = (config if reverse else tcp)['outductsConfig']['outductVector'][0]
+    duct.update(nextHopNodeId=peer, remoteHostname='127.0.0.1', remotePort=base+2*peer)
     config['outductsConfig']['outductVector'] = [duct]
     path.write_text(json.dumps(config))
     contacts = [dict(contact=i, source=a, dest=b, startTime=0, endTime=600,
                      rateBitsPerSec=10000000, owlt=1)
-                for i, (a, b) in enumerate([(14, 15), (15, 50)], 1)]
+                for i, (a, b) in enumerate([(14, peer), (peer, target)], 1)]
     (folder / 'plan.json').write_text(json.dumps(dict(contacts=contacts)))
-    return launch(stack, folder, [root / 'build/module/hdtn_one_process/hdtn-one-process',
+    return launch(stack, folder, [*prefix, root / 'build/module/hdtn_one_process/hdtn-one-process',
                   '--hdtn-config-file=hdtn.json', '--contact-plan-file=plan.json'],
-                  [b'New Outduct Next Hop is 15', b'Ingress sending bundles to egress for outductArrayIndex=0'],
+                  [f'New Outduct Next Hop is {peer}'.encode(), b'Ingress sending bundles to egress for outductArrayIndex=0'],
                   dict(os.environ, HDTN_SOURCE_ROOT=str(root),
                        **({'HDTN_CCS_TRANSIT': '1'} if transit else {})))
 
@@ -107,13 +114,15 @@ def verify(work, peers, mode, offers):
     return hashlib.sha256(b''.join(offers)).hexdigest()
 
 
-def relay_counts(work, count):
+def relay_counts(work, count, *, udp=False):
     """Require native ION and HDTN statistics to account for the complete batch."""
     hdtn_log = (work / '14/console.log').read_text(errors='replace')
     hdtn_counts = {}
-    for name in ('m_ingressBundleCount:', 'totalBundlesSentAndAcked'):
+    # UDP completion is a send callback. Only TCPCL has a peer transfer ACK.
+    completion = 'totalBundlesAcked' if udp else 'totalBundlesSentAndAcked'
+    for name in ('m_ingressBundleCount:', completion):
         counts = re.findall(rf'{name}\s+(\d+)\b', hdtn_log)
-        require(counts and int(counts[-1]) == count, f'HDTN count mismatch {name}')
+        require(counts and int(counts[-1]) == count, f'HDTN count mismatch {name} {counts}')
         hdtn_counts[name.rstrip(':')] = int(counts[-1])
     counters = {}
     for n in (13, 15, 16):

@@ -1,5 +1,7 @@
 # Mixed 20-node convergence-layer regression
 
+The [bidirectional orbital test](alma-return.md) includes SELinux confinement, signed custody feedback and cumulative rates through all 19 hops.
+
 See the [AlmaLinux orbital rerun](alma-orbit.md) for encrypted endpoint custody,
 source restart, one-second timers and per-hop measurements with the updated HDTN and ION builds.
 

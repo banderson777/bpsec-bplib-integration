@@ -1,5 +1,7 @@
 # Encrypted custody across a 20-node lunar relay route
 
+The [confined follow-up](alma-return.md) routes signed acceptances back across all 19 links and measures source goodput through every receiver.
+
 27 December 2026 UTC · [Apache License 2.0](../LICENSE) for this lab and report.
 Third-party projects retain their own licenses.
 

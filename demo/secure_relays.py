@@ -19,11 +19,14 @@ CLOCK = time.monotonic_ns
 class Endpoint:
     """Exchange bounded records with one private compiled endpoint."""
 
-    def __init__(self, stack, exe, root, role, epoch, base):
+    def __init__(self, stack, exe, root, role, epoch, base, *, prefix=(), reverse=None):
         """Connect the test control pipes. Actual CCS uses a separate UDP socket."""
         self.role = role
         self.path = root/role
-        self.proc = subprocess.Popen([exe, role, str(epoch), str(base+61)], cwd=self.path,
+        command = [*prefix, exe, role, str(epoch), str(base+61)]
+        if reverse is not None:
+            command.append(str(reverse))
+        self.proc = subprocess.Popen(command, cwd=self.path,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
                                      stderr=stack.enter_context((self.path/'events').open('ab')))
         stack.callback(self.stop)

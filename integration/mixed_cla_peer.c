@@ -31,6 +31,7 @@ typedef struct {
     int fd;
     uint16_t port;
     unsigned node;
+    bool ion_stcp;
 } Link;
 
 /** Require a bounded decimal setting before announcing the induct. */
@@ -68,11 +69,13 @@ static uint64_t monotonic_ms(void)
 
 /** Bind each induct before announcing readiness. The adjacent port belongs
  * to the upstream sender on a managed EPP channel. */
-static void setup(Link *l, const char *mode, unsigned node, unsigned base, bool active)
+static void setup(Link *l, const char *mode, unsigned node, unsigned base, bool active, bool reverse)
 {
     l->node = node;
     l->active = active;
-    l->port = base + 2 * (active ? (node == 28 ? 50 : node + 1) : node);
+    unsigned next = reverse ? node - 1 : (node == 28 ? 50 : node + 1);
+    l->ion_stcp = reverse ? node == 12 : node == 17;
+    l->port = base + 2 * (active ? next : node);
     l->v4 = !strcmp(mode, "v4");
     l->stream = l->v4 || !strcmp(mode, "stcp");
     l->wrapped = !strcmp(mode, "ltpepp");
@@ -94,7 +97,7 @@ static void setup(Link *l, const char *mode, unsigned node, unsigned base, bool 
         CHECK(l->packet);
     } else if (l->wrapped || !strcmp(mode, "ltp")) {
         if (!active) {
-            l->rx = (l->wrapped ? BP_LtpOpenEpp : BP_LtpOpen)(HOST, l->port, HOST, node - 1);
+            l->rx = (l->wrapped ? BP_LtpOpenEpp : BP_LtpOpen)(HOST, l->port, HOST, reverse ? node + 1 : node - 1);
             CHECK(l->rx);
             l->budget = setting("BPLTP_RX_BUDGET", 32, 32);
             l->wait_ms = setting("BPLTP_RX_WAIT_MS", 1000, WAIT_MS);
@@ -126,7 +129,7 @@ static size_t receive_link(Link *l, uint8_t *buf)
     }
     if (l->stream) {
         size_t size = 0;
-        BPLib_Status_t status = (!l->v4 && l->node == 17 ? BPLib_TCPCLA_ReceiveIonStcp : BPLib_TCPCLA_Receive)(
+        BPLib_Status_t status = (!l->v4 && l->ion_stcp ? BPLib_TCPCLA_ReceiveIonStcp : BPLib_TCPCLA_Receive)(
             &l->tcp, buf, LIMIT, &size, WAIT_MS);
         CHECK(status == BPLIB_SUCCESS);
         return size;
@@ -205,8 +208,11 @@ int main(int argc, char **argv)
     if (!strcmp(argv[2], "ltp") || !strcmp(argv[3], "ltp") ||
         !strcmp(argv[2], "ltpepp") || !strcmp(argv[3], "ltpepp")) place_peer();
     Link in = {0}, out = {0};
-    setup(&in, argv[2], node, base, false);
-    setup(&out, argv[3], node, base, true);
+    bool reverse = !strcmp(argv[6], "reverse");
+    bool timed = reverse || !strcmp(argv[6], "timed");
+    CHECK(!timed || (node >= 11 && node <= 28));
+    setup(&in, argv[2], node, base, false, reverse);
+    setup(&out, argv[3], node, base, true, reverse);
     if (source || sink) {
         bool bib = !strcmp(argv[6], "bib");
         CHECK(bib || !strcmp(argv[6], "bcb"));
@@ -221,6 +227,11 @@ int main(int argc, char **argv)
         char name[48];
         snprintf(name, sizeof(name), "input-%u", i);
         size_t n = source ? load(name, buf, LIMIT) : receive_link(&in, buf);
+        if (timed) {
+            struct timespec ts;
+            CHECK(!clock_gettime(CLOCK_REALTIME, &ts));
+            printf("arrival %u %lld%09ld\n", i, (long long)ts.tv_sec, ts.tv_nsec);
+        }
         if (!source && !relay) save("wire", i, buf, n);
         if (source || sink) {
             size_t m = 0;

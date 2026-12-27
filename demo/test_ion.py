@@ -35,7 +35,7 @@ def udp(port=0):
 
 
 @contextmanager
-def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', relay=False, transit=False):
+def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', relay=False, transit=False, reverse=False, prefix=()):
     """Start one private ION instance and stop only its local services."""
     work.mkdir(mode=0o700)
     if policy:
@@ -62,6 +62,12 @@ def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', 
     out = f'{HOST}:{port}'
     protocols = ''.join(f'a protocol {name} 1400 100\n'
                         for name in sorted({incoming, outduct}))
+    extra = ''
+    clo = outduct+'clo'
+    if reverse and outduct == 'tcp':
+        # tcpcli owns the active TCPCLv3 connection as well as the local induct.
+        extra = f'a induct tcp {HOST}:{bind_port+1} tcpcli\n'
+        clo = "''"
     if transit:
         # The destination alone may accept offers from ipn:10.0 in this lab.
         protocols += 'a cbraccept custodian ipn:999.0\n'
@@ -69,9 +75,10 @@ def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', 
         f"1\na scheme ipn 'ipnfw' 'ipnadminep'\na endpoint ipn:{node}.0 x\n"
         f"a endpoint ipn:{node}.1 q\n{protocols}"
         f"a induct {incoming} {HOST}:{address[1]} {incoming}cli\n"
-        f"a outduct {outduct} {out} {outduct}clo\n"
+        f"a outduct {outduct} {out} {clo}\n{extra}"
         f"{policy}s\n")
-    route = f'a exit 50 50 ipn:{peer}.0\n' if relay else ''
+    target = 10 if reverse else 50
+    route = f'a exit {target} {target} ipn:{peer}.0\n' if relay else ''
     (work / 'ipnrc').write_text(f'a plan {peer} {outduct}/{out}\n{route}')
     with (work / 'console.log').open('wb') as log:
         options = dict(cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -79,7 +86,7 @@ def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', 
 
         def admin(command, filename):
             """Run a node-scoped ION administration command."""
-            subprocess.run([command, filename], check=True, timeout=25, **options)
+            subprocess.run([*prefix, command, filename], check=True, timeout=25, **options)
 
         echo = None
         try:
@@ -95,7 +102,7 @@ def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', 
                     'ION rejected an administration command')
             yield address
             if relay:
-                subprocess.run(['bpstats'], check=True, timeout=5, **options)
+                subprocess.run([*prefix, 'bpstats'], check=True, timeout=5, **options)
         finally:
             if echo is not None:
                 stop_station(echo)

@@ -11,6 +11,8 @@ import sys
 import tempfile
 import time
 
+from confined_orbit import check_domain, prepare
+from orbit_evidence import audit, domains, progression
 from cla_certs import certificates
 from orbit_meter import RouteMeter
 from orbital_links import Contact, offset
@@ -57,19 +59,24 @@ def verify_relays(work, peers, frames, result):
     result['refusals'] = refused
 
 
-def transport(args, stack, work, peers, base, node):
+def transport(args, stack, work, peers, base, node, back=False):
     """Launch one fixed-route relay, enabling only endpoint custody."""
     incoming, outgoing = LINKS[node-1], LINKS[node]
+    prefix = getattr(args, 'prefix', ())
+    peer = node-1 if back else node+1
+    if back:
+        incoming, outgoing = outgoing, incoming
     folder = work/str(node)
     if peers[node] == 'ION':
-        return stack.enter_context(ion(args, folder, node, node+1, base+2*(node+1),
+        return stack.enter_context(ion(args, folder, node, peer, base+2*peer,
                                        induct=(incoming, base+2*node), outduct=outgoing,
-                                       relay=True, transit=True))
+                                       relay=True, transit=True, reverse=back, prefix=prefix))
     if peers[node] == 'HDTN':
-        return hdtn(stack, args.hdtn_root, folder, base, transit=True)
+        return hdtn(stack, args.hdtn_root, folder, base, transit=True, reverse=back, prefix=prefix)
     exe = args.c_peer if peers[node] == 'C' else args.rust_peer
-    return launch(stack, folder, [exe, str(node), incoming, outgoing, str(base+offset(node)),
-                                  str(COUNT), 'bcb'], [b'ready\n'])
+    mode = ('reverse' if back else 'timed') if args.routed else 'bcb'
+    return launch(stack, folder, [*prefix, exe, str(node), incoming, outgoing, str(base+offset(node)),
+                                  str(COUNT), mode], [b'ready\n'])
 
 
 def endpoints(args, stack, work, base):
@@ -81,7 +88,8 @@ def endpoints(args, stack, work, base):
         material = os.urandom(size)
         for role in ('source', 'sink'):
             (work/role/name).write_bytes(material)
-    sink = Endpoint(stack, args.secure_endpoint, work, 'sink', epoch, base)
+    sink = Endpoint(stack, args.secure_endpoint, work, 'sink', epoch, base,
+                    prefix=getattr(args, 'prefix', ()), reverse=args.reverse)
     sink.call(b'N', base+offset(50)+100)
     return sink, epoch
 
@@ -92,11 +100,18 @@ def exercise(args, stack, work, peers, base, processes, result):
     for n in reversed(NODES[2:-1]):
         processes[n] = transport(args, stack, work, peers, base, n)
 
+    if args.routed:
+        for n in NODES[3:-1]:
+            processes[-n] = transport(args, stack, work/'back', peers, args.reverse, n, True)
+
     def start():
         """Use the same epoch, port, keys and store on both source launches."""
-        return Endpoint(stack, args.secure_endpoint, work, 'source', epoch, base)
+        return Endpoint(stack, args.secure_endpoint, work, 'source', epoch, base,
+                    prefix=getattr(args, 'prefix', ()), reverse=args.reverse)
 
     source = start()
+    if args.routed:
+        check_domain(source.proc.pid, args.level)
     lost = CLOCK()
     first = source.call(b'S', 17)
     require(source.call(b'C', base+22) == b'closed', 'expected unavailable first hop')
@@ -106,7 +121,14 @@ def exercise(args, stack, work, peers, base, processes, result):
     processes[11] = transport(args, stack, work, peers, base, 11)
     source = start()
     require(not source.call(b'C', base+22), 'first hop still down')
-    meter = RouteMeter(stack, args.network, base, work)
+    if args.routed:
+        for n in (11, 12):
+            processes[-n] = transport(args, stack, work/'back', peers, args.reverse, n, True)
+    meter = RouteMeter(stack, args.network, base, work, args.reverse)
+    if args.routed:
+        result['confined'] = domains(meter, work, args.level, peers)
+        result.update(domain='container_t', denied_other_label=True, restart_confined=True,
+                      enforcing=True, fips=True, window=args.window)
     require(source.call(b'R', 17) == first, 'restart lost exact ciphertext')
     result['retry_ns'] = CLOCK()-lost
     require(result['retry_ns'] >= 999000000, 'early restart retry')
@@ -114,22 +136,25 @@ def exercise(args, stack, work, peers, base, processes, result):
     initial = meter.cpu()
     begin = CLOCK()
     sent = time.time_ns()
-    ccs_ip = 0
-    for group in range(17, 17+COUNT, 4):
-        for seq in range(group, group+4):
+    signed_bytes = 0
+    responses = []
+    for group in range(17, 17+COUNT, args.window):
+        for seq in range(group, group+args.window):
             starts[seq] = CLOCK()
             frame = first if seq == 17 else source.call(b'S', seq)
             frames.append(frame)
             source.call(b'T', seq, frame)
-        for seq in range(group, group+4):
+        for seq in range(group, group+args.window):
             wire = sink.call(b'W', seq)
             elapsed.append(CLOCK()-starts[seq])
             verify_frame(frames[seq-17], wire, result)
+            received = CLOCK()
             ack, = struct.unpack('!I', sink.call(b'D', seq, wire))
             require(ack > 0, 'missing custody signal')
-            ccs_ip += ack+28
+            signed_bytes += ack
             source.call(b'A', seq)
             release.append(CLOCK()-starts[seq])
+            responses.append(CLOCK()-received)
     finished = CLOCK()
     cpu = {n: (ns-initial[n])/1e9 for n, ns in meter.cpu().items()}
     source.call(b'V', 0)
@@ -140,9 +165,14 @@ def exercise(args, stack, work, peers, base, processes, result):
     require(len(list((work/'50').glob('record-*.adu'))) == COUNT, 'file count')
     time.sleep(.15)
     hops = meter.report(SIZE*COUNT, sent)
+    if args.routed:
+        progression(work, meter, frames, sent, hops)
+        result.update(ccs_bytes=signed_bytes, response_ns=responses)
+    else:
+        result['ccs_ip'] = signed_bytes+28*COUNT
     result.update(links=hops, ready=meter.samples.ready, peak=meter.samples.peak,
                   cpu_s=cpu, cpu_pct=sum(cpu.values())*1e11/(finished-begin),
-                  exchange_ns=finished-begin, recovery_ns=finished-lost, ccs_ip=ccs_ip,
+                  exchange_ns=finished-begin, recovery_ns=finished-lost,
                   latency_ns=elapsed, release_ns=release, publish_ns=publish, accept_ns=accept,
                   delivered=COUNT, size=SIZE, source_pending=0, reopened=COUNT,
                   tamper_rejected=['BCB', 'CCS'], exact_retry=True)
@@ -158,23 +188,35 @@ def trial(args, work, base, variant):
         if peers[n] != 'ION':
             (work/str(n)).mkdir()
     certificates(work)
+    args.reverse = base+4000 if args.routed else None
+    if args.routed:
+        back = work/'back'
+        back.mkdir()
+        for n in NODES[1:-1]:
+            if peers[n] != 'ION':
+                (back/str(n)).mkdir()
+        certificates(back)
     processes = {}
     with ExitStack() as stack:
-        contact = Contact(stack, base)
+        contact = Contact(stack, base, args.reverse)
         try:
             frames = exercise(args, stack, work, peers, base, processes, result)
             for node, proc in processes.items():
-                if peers[node] in ('C', 'Rust'):
+                if peers[abs(node)] in ('C', 'Rust'):
                     require(proc.wait(timeout=8) == 0, f'failed {node}')
             require(processes[14].poll() is None, 'HDTN exited')
+            if args.routed:
+                require(processes[-14].poll() is None, 'reverse HDTN exited')
             time.sleep(1.5)
         except Exception:
-            for path in sorted(work.glob('[0-9]*/*')):
+            for path in sorted(work.glob('**/[0-9]*/*')):
                 if path.name in ('events', 'console.log'):
-                    print(path.parent.name, path.read_text(errors='replace')[-300:], file=sys.stderr)
+                    print(path.parent.relative_to(work), path.read_text(errors='replace')[-300:], file=sys.stderr)
             raise
     result['contacts'] = contact.report()
     verify_relays(work, peers, frames, result)
+    if args.routed:
+        audit(work, peers, COUNT, result)
     return result
 
 
@@ -183,10 +225,14 @@ def run(args):
     os.environ['LAB_PUBLISH'] = '1'
     args.network = private_network()
     rows = []
-    for i, variant in enumerate(('C', 'Rust', 'Rust', 'C', 'C', 'Rust')):
-        with tempfile.TemporaryDirectory(prefix='custody20-') as tmp:
-            print('layout', variant, file=sys.stderr, flush=True)
-            rows.append(dict(trial(args, Path(tmp), 21000+200*i, variant), round=i//2+1))
+    with tempfile.TemporaryDirectory(prefix='orbit20-') as tmp:
+        root = Path(tmp)
+        if args.routed:
+            prepare(args, root)
+        for i, variant in enumerate(('C', 'Rust', 'Rust', 'C', 'C', 'Rust')[:args.rounds*2]):
+            with tempfile.TemporaryDirectory(dir=root) as folder:
+                print('layout', variant, i, args.window, file=sys.stderr, flush=True)
+                rows.append(dict(trial(args, Path(folder), 21000+200*i, variant), round=i//2+1))
     print(json.dumps(rows, indent=2))
     return 0
 
@@ -197,6 +243,9 @@ def main():
     for option in ('ion-root', 'hdtn-root', 'c-peer', 'rust-peer', 'secure-endpoint'):
         parser.add_argument('--'+option, type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument('--ion-libs', default='')
+    parser.add_argument('--routed', action='store_true', help='confine all workers and return CCS over 19 links')
+    parser.add_argument('--rounds', type=int, choices=(1, 2, 3), default=3)
+    parser.add_argument('--window', type=int, choices=(4, 16), default=4)
     return isolated(run, parser.parse_args())
 
 
