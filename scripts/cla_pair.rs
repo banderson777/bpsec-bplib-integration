@@ -203,7 +203,40 @@ impl Link {
             _ => unreachable!(),
         }
     }
-    /// Apply the same idle backoff for both packet implementations.
+    /// Keep the four-frame submission boundary and time each verified frame.
+    /// Never read into the next group. Diagnostics retain the old idle policy.
+    fn receive_group(
+        &mut self,
+        buffer: &mut [u8; epp::MAX_BUNDLE + 9],
+        mut verify: impl FnMut(&[u8]),
+    ) -> io::Result<()> {
+        if let Self::Packet(channel) = self {
+            if IDLE.get().is_none() {
+                let mut remaining = 4;
+                let end = Instant::now() + WAIT;
+                while remaining > 0 {
+                    if Instant::now() >= end {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    let n = channel.drain(buffer, remaining, |data| {
+                        verify(data);
+                        Ok(())
+                    })?;
+                    remaining -= n;
+                    if n == 0 {
+                        channel.wait_readable(end.saturating_duration_since(Instant::now()))?;
+                    }
+                }
+                return Ok(());
+            }
+        }
+        for _ in 0..4 {
+            verify(&self.receive()?);
+        }
+        Ok(())
+    }
+
+    /// Wait only when a bounded nonblocking turn produces no bundle.
     fn receive(&mut self) -> io::Result<Vec<u8>> {
         let end = Instant::now() + WAIT;
         let mut buf = [0; epp::MAX_BUNDLE + 9];
@@ -235,6 +268,20 @@ impl Link {
             };
             if ready {
                 return Ok(wire);
+            }
+            if IDLE.get().is_none() {
+                let left = end.saturating_duration_since(Instant::now());
+                match self {
+                    Self::Packet(c) => {
+                        c.wait_readable(left)?;
+                        continue;
+                    }
+                    Self::Receiver(r) => {
+                        r.wait_readable(left)?;
+                        continue;
+                    }
+                    _ => (),
+                }
             }
             if let Some((active, empty, ns)) = IDLE.get() {
                 if active {
@@ -528,12 +575,12 @@ fn stream(args: &[String]) {
             if env::var_os("PAIR_DIAG").is_some() {
                 IDLE.set(Some((env::var_os("PAIR_ACTIVE").is_some(), 0, 0)));
             }
+            let mut buffer = [0; epp::MAX_BUNDLE + 9];
             gate.wait();
             while let Ok((start, submitted)) = rx.recv() {
-                for _ in 0..4 {
-                    let wire = link.receive().unwrap();
+                link.receive_group(&mut buffer, |wire| {
                     assert_eq!(
-                        wire.as_slice(),
+                        wire,
                         shared[received % shared.len()].as_slice(),
                         "frame {received}"
                     );
@@ -543,7 +590,8 @@ fn stream(args: &[String]) {
                     }
                     hist[(now - submitted).as_micros().min(100001) as usize] += 1;
                     received += 1;
-                }
+                })
+                .unwrap();
             }
             let (_, empty, sleep_ns) = IDLE.get().unwrap_or_default();
             finished

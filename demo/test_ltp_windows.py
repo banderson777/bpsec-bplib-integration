@@ -86,13 +86,41 @@ def challenge(peer, cancel):
         require(q['windows'] == [1, 4] and q['repeats'] == [0, 1], 'wrong retry accounting')
 
 
+def split_port(peer):
+    """Check both data and retry destinations when ION uses a distinct report socket."""
+    base = 20400
+    frame = bytes(range(32))
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp)/'19'
+        path.mkdir()
+        data, reports = [stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+                         for _ in range(2)]
+        data.bind((HOST, base+40))
+        data.settimeout(3)
+        reports.bind((HOST, base+41))
+        env = dict(os.environ, LAB_ION_REPORT_PORT=str(base+41), BPLTP_TX_SESSIONS='1')
+        proc = launch(stack, path, [peer, '19', 'udp', 'ltp', str(base), '1', 'timed'],
+                      [b'ready\n'], env)
+        data.sendto(frame, (HOST, base+38))
+        packet, addr = data.recvfrom(1024)
+        tag, cp = decode(packet, frame)
+        require(addr == (HOST, base+39), 'wrong return socket')
+        require(data.recvfrom(1024) == (packet, addr), 'misdirected retry')
+        reports.sendto(b'\x08'+tag+b'\x01'+cp+b'\x20\x00\x01\x00\x20', addr)
+        require(data.recvfrom(1024) == (b'\x09'+tag+b'\x01', addr), 'misdirected ACK')
+        require(proc.wait(timeout=3) == 0, 'split port exit')
+
+
 def main():
     """Run both implementations and reject unsafe limits before readiness."""
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('c-peer', 'rust-peer'):
         parser.add_argument('--'+name, type=lambda v: Path(v).resolve(), required=True)
+    parser.add_argument('--split-port', action='store_true', help='require the ION lab adapter')
     args = parser.parse_args()
     private_network()
+    if args.split_port:
+        split_port(args.rust_peer)
     for peer in (args.c_peer, args.rust_peer):
         for slots, width in [(16, '0'), (16, '17'), (2, '3'), (0, '2'), (4, '4x')]:
             proc = subprocess.run([peer, '19', 'udp', 'ltp', '20100', '1', 'timed'],

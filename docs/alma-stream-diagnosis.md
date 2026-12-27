@@ -1,5 +1,7 @@
 # Why Rust trailed C in some uncapped CLA trials
 
+The [event-driven follow-up](alma-readiness.md) tests native vectored transmission and bounded socket readiness against these original settings. Use integration `9cae187` and Rust `ee7238ea` to rebuild this historical fixture.
+
 **The reproducible gap was BP/EPP.** In three matched rounds Rust
 trailed C by 14% at 4 KiB and 55% at 16 KiB. Most of the larger gap
 came from how often the benchmark receiver went to sleep. A second,

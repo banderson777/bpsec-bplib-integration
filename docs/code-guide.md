@@ -552,6 +552,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/test_forward_queue.py` drives live mixed LTP queue tests. `demo/test_forward_report.py` checks worker evidence.
 - `integration/bplib_ltp_priority.h` selects the next LTP class. `scripts/build_priority.sh` builds C and Rust selectors for the shared contact emulator.
 - `demo/test_priority.py` checks marking and service order. `demo/report_priority.py` audits [orbital priority results](alma-priority.md). `demo/test_priority_report.py` tests both priority and stream evidence.
+- `demo/compare_readiness.py` runs matched binaries. `demo/report_readiness.py` audits [event-driven packet results](alma-readiness.md). `demo/test_readiness.py` checks evidence and build labels.
 - `demo/diagnose_stream.py` and `demo/report_stream_diagnosis.py` isolate [uncapped adapter costs](alma-stream-diagnosis.md).
 - `demo/report_session_windows.py` generates the [LTP window results](alma-session-windows.md). `demo/test_session_report.py` checks TCP overlap and session evidence.
 - `demo/test_ltp_windows.py` drives both LTP outducts with reordered, missing and duplicate reports.

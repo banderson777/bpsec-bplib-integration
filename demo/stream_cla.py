@@ -50,7 +50,7 @@ def trial(binary, work, network, spec, base, seconds, diagnostic=None):
             require(src == 'Rust' and cla == 'epp', 'vector sender')
             env['PAIR_VECTOR'] = '1'
         if diagnostic == 'wide':
-            require(cla == 'v4', 'segment sensitivity')
+            require(cla in ('v4', 'tls'), 'segment sensitivity')
             env['PAIR_WIDE'] = '1'
     with subprocess.Popen(args, cwd=work, env=env,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
@@ -79,7 +79,7 @@ def trial(binary, work, network, spec, base, seconds, diagnostic=None):
     return result
 
 
-def run(binary, specs, seconds, output):
+def run(binary, specs, seconds, output, wide=False):
     """Keep secrets ephemeral and output only verified measurements."""
     network = private_network()
     with tempfile.TemporaryDirectory() as tmp, output.open('x') as out:
@@ -89,7 +89,7 @@ def run(binary, specs, seconds, output):
         certificates(root, (10, 50))
         for i, spec in enumerate(specs):
             print(i+1, *spec, flush=True)
-            row = trial(binary, root/'run', network, spec, 25000+100*i, seconds)
+            row = trial(binary, root/'run', network, spec, 25000+100*i, seconds, 'wide' if wide else None)
             print(json.dumps(row), file=out, flush=True)
 
 
@@ -98,6 +98,7 @@ if __name__ == '__main__':
     parser.add_argument('binary', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--seconds', type=int, default=5)
+    parser.add_argument('--wide', action='store_true', help='17,000 byte TCPCLv4 segments')
     parser.add_argument('--select', nargs='+')
     args = parser.parse_args()
     require(1 <= args.seconds <= 120, 'duration')
@@ -105,4 +106,5 @@ if __name__ == '__main__':
     if args.select:
         cases = [s for s in cases if '-'.join(map(str, s)) in args.select]
         require(len(cases) == len(args.select), 'selection')
-    run(args.binary.resolve(), cases, args.seconds, args.output)
+    require(not args.wide or all(s[2] in ('v4', 'tls') for s in cases), 'wide needs TCPCLv4 selection')
+    run(args.binary.resolve(), cases, args.seconds, args.output, args.wide)

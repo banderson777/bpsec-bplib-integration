@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="660" viewBox="0 0 1080 660" font-family="DejaVu Sans, sans-serif">
+<title>Uncapped loopback payload rates by adapter and size</title>
+<rect width="1080" height="660" fill="#f8fafc"/>
+<text x="32" y="42" font-size="29" fill="#163248" font-weight="700" text-anchor="start">Uncapped two-node goodput on AlmaLinux</text>
+<text x="32" y="75" font-size="18" fill="#163248" font-weight="400" text-anchor="start">Five-second average in Mbit/s   ·   logarithmic scale   ·   same-implementation pairs</text>
+<text x="32" y="111" font-size="16" fill="#163248" font-weight="700" text-anchor="start">Payload</text>
+<text x="194" y="111" font-size="16" fill="#345585" font-weight="700" text-anchor="start">○ C 4 KiB</text>
+<text x="342" y="111" font-size="16" fill="#345585" font-weight="700" text-anchor="start">● C 16 KiB</text>
+<text x="490" y="111" font-size="16" fill="#b04e15" font-weight="700" text-anchor="start">○ Rust 4 KiB</text>
+<text x="638" y="111" font-size="16" fill="#b04e15" font-weight="700" text-anchor="start">● Rust 16 KiB</text>
+<text x="936" y="111" font-size="16" fill="#163248" font-weight="700" text-anchor="middle">C</text>
+<text x="1013" y="111" font-size="16" fill="#163248" font-weight="700" text-anchor="middle">Rust</text>
+<text x="975" y="132" font-size="14" fill="#163248" font-weight="400" text-anchor="middle">16 KiB</text>
+<path d="M205.0 140v416" stroke="#cbd5df" stroke-width="1"/>
+<text x="205.0" y="581" font-size="14" fill="#32485f" font-weight="700" text-anchor="middle">50</text>
+<path d="M257.6802492411967 140v416" stroke="#cbd5df" stroke-width="1"/>
+<text x="257.6802492411967" y="581" font-size="14" fill="#32485f" font-weight="700" text-anchor="middle">100</text>
+<path d="M341.1764688171377 140v416" stroke="#cbd5df" stroke-width="1"/>
+<text x="341.1764688171377" y="581" font-size="14" fill="#32485f" font-weight="700" text-anchor="middle">300</text>
+<path d="M432.68024924119675 140v416" stroke="#007a68" stroke-width="2"/>
+<text x="432.68024924119675" y="581" font-size="14" fill="#007a68" font-weight="700" text-anchor="middle">1,000</text>
+<path d="M516.1764688171377 140v416" stroke="#cbd5df" stroke-width="1"/>
+<text x="516.1764688171377" y="581" font-size="14" fill="#32485f" font-weight="700" text-anchor="middle">3,000</text>
+<path d="M607.6802492411967 140v416" stroke="#cbd5df" stroke-width="1"/>
+<text x="607.6802492411967" y="581" font-size="14" fill="#32485f" font-weight="700" text-anchor="middle">10,000</text>
+<path d="M691.1764688171377 140v416" stroke="#cbd5df" stroke-width="1"/>
+<text x="691.1764688171377" y="581" font-size="14" fill="#32485f" font-weight="700" text-anchor="middle">30,000</text>
+<path d="M782.6802492411967 140v416" stroke="#cbd5df" stroke-width="1"/>
+<text x="782.6802492411967" y="581" font-size="14" fill="#32485f" font-weight="700" text-anchor="middle">100,000</text>
+<text x="32" y="167" font-size="16" fill="#163248" font-weight="700" text-anchor="start">BP/UDP</text>
+<path d="M680.281906925596 154H753.4448259011288" stroke="#345585" stroke-width="2"/>
+<circle cx="680.281906925596" cy="154" r="4" stroke="#345585" stroke-width="2" fill="white"/>
+<circle cx="753.4448259011288" cy="154" r="4" stroke="#345585" stroke-width="2" fill="#345585"/>
+<text x="936" y="166" font-size="15" fill="#345585" font-weight="700" text-anchor="middle">68,068</text>
+<path d="M679.2180901131258 168H755.2714138625332" stroke="#b04e15" stroke-width="2"/>
+<circle cx="679.2180901131258" cy="168" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="755.2714138625332" cy="168" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="166" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">69,723</text>
+<text x="32" y="213" font-size="16" fill="#163248" font-weight="700" text-anchor="start">STCP</text>
+<path d="M588.9236408669517 200H686.3137885761321" stroke="#345585" stroke-width="2"/>
+<circle cx="588.9236408669517" cy="200" r="4" stroke="#345585" stroke-width="2" fill="white"/>
+<circle cx="686.3137885761321" cy="200" r="4" stroke="#345585" stroke-width="2" fill="#345585"/>
+<text x="936" y="212" font-size="15" fill="#345585" font-weight="700" text-anchor="middle">28,141</text>
+<path d="M647.0200147052157 214H722.3119610148391" stroke="#b04e15" stroke-width="2"/>
+<circle cx="647.0200147052157" cy="214" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="722.3119610148391" cy="214" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="212" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">45,190</text>
+<text x="32" y="259" font-size="16" fill="#163248" font-weight="700" text-anchor="start">BP/EPP</text>
+<path d="M517.396705310296 246H653.0232745381551" stroke="#345585" stroke-width="2"/>
+<circle cx="517.396705310296" cy="246" r="4" stroke="#345585" stroke-width="2" fill="white"/>
+<circle cx="653.0232745381551" cy="246" r="4" stroke="#345585" stroke-width="2" fill="#345585"/>
+<text x="936" y="258" font-size="15" fill="#345585" font-weight="700" text-anchor="middle">18,159</text>
+<path d="M674.9994635888063 260H749.9495371492138" stroke="#b04e15" stroke-width="2"/>
+<circle cx="674.9994635888063" cy="260" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="749.9495371492138" cy="260" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="258" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">65,008</text>
+<text x="32" y="305" font-size="16" fill="#163248" font-weight="700" text-anchor="start">LTP/UDP ×1</text>
+<path d="M327.40968334586194 292H428.05326409164127" stroke="#345585" stroke-width="2"/>
+<circle cx="327.40968334586194" cy="292" r="4" stroke="#345585" stroke-width="2" fill="white"/>
+<circle cx="428.05326409164127" cy="292" r="4" stroke="#345585" stroke-width="2" fill="#345585"/>
+<text x="936" y="304" font-size="15" fill="#345585" font-weight="700" text-anchor="middle">941</text>
+<path d="M398.836047356419 306H498.8131461640681" stroke="#b04e15" stroke-width="2"/>
+<circle cx="398.836047356419" cy="306" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="498.8131461640681" cy="306" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="304" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">2,387</text>
+<text x="32" y="351" font-size="16" fill="#163248" font-weight="700" text-anchor="start">LTP/UDP ×4</text>
+<path d="M407.09372060041466 338H511.6863232465146" stroke="#345585" stroke-width="2"/>
+<circle cx="407.09372060041466" cy="338" r="4" stroke="#345585" stroke-width="2" fill="white"/>
+<circle cx="511.6863232465146" cy="338" r="4" stroke="#345585" stroke-width="2" fill="#345585"/>
+<text x="936" y="350" font-size="15" fill="#345585" font-weight="700" text-anchor="middle">2,828</text>
+<path d="M464.0615393089164 352H559.7487779760932" stroke="#b04e15" stroke-width="2"/>
+<circle cx="464.0615393089164" cy="352" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="559.7487779760932" cy="352" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="350" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">5,322</text>
+<text x="32" y="397" font-size="16" fill="#163248" font-weight="700" text-anchor="start">LTP/EPP ×1</text>
+<path d="M327.5358954843847 384H432.03201155563283" stroke="#345585" stroke-width="2"/>
+<circle cx="327.5358954843847" cy="384" r="4" stroke="#345585" stroke-width="2" fill="white"/>
+<circle cx="432.03201155563283" cy="384" r="4" stroke="#345585" stroke-width="2" fill="#345585"/>
+<text x="936" y="396" font-size="15" fill="#345585" font-weight="700" text-anchor="middle">992</text>
+<path d="M397.2071597279365 398H500.90993837682464" stroke="#b04e15" stroke-width="2"/>
+<circle cx="397.2071597279365" cy="398" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="500.90993837682464" cy="398" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="396" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">2,454</text>
+<text x="32" y="443" font-size="16" fill="#163248" font-weight="700" text-anchor="start">LTP/EPP ×4</text>
+<path d="M413.291079782157 430H510.69900331129145" stroke="#345585" stroke-width="2"/>
+<circle cx="413.291079782157" cy="430" r="4" stroke="#345585" stroke-width="2" fill="white"/>
+<circle cx="510.69900331129145" cy="430" r="4" stroke="#345585" stroke-width="2" fill="#345585"/>
+<text x="936" y="442" font-size="15" fill="#345585" font-weight="700" text-anchor="middle">2,791</text>
+<path d="M457.90698648665864 444H563.8756248180163" stroke="#b04e15" stroke-width="2"/>
+<circle cx="457.90698648665864" cy="444" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="563.8756248180163" cy="444" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="442" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">5,619</text>
+<text x="32" y="489" font-size="16" fill="#163248" font-weight="700" text-anchor="start">TCPCLv4</text>
+<path d="M256.7188548519422 476H268.2607242712153" stroke="#345585" stroke-width="2"/>
+<circle cx="256.7188548519422" cy="476" r="4" stroke="#345585" stroke-width="2" fill="white"/>
+<circle cx="268.2607242712153" cy="476" r="4" stroke="#345585" stroke-width="2" fill="#345585"/>
+<text x="936" y="488" font-size="15" fill="#345585" font-weight="700" text-anchor="middle">115</text>
+<path d="M262.80749268319744 490H269.69198322052966" stroke="#b04e15" stroke-width="2"/>
+<circle cx="262.80749268319744" cy="490" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="269.69198322052966" cy="490" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="488" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">117</text>
+<text x="32" y="535" font-size="16" fill="#163248" font-weight="700" text-anchor="start">TCPCLv4 TLS</text>
+<text x="936" y="534" font-size="16" fill="#163248" font-weight="400" text-anchor="middle">—</text>
+<path d="M251.32411626764176 536H235.6120127973923" stroke="#b04e15" stroke-width="2"/>
+<circle cx="251.32411626764176" cy="536" r="4" stroke="#b04e15" stroke-width="2" fill="white"/>
+<circle cx="235.6120127973923" cy="536" r="4" stroke="#b04e15" stroke-width="2" fill="#b04e15"/>
+<text x="1013" y="534" font-size="15" fill="#b04e15" font-weight="700" text-anchor="middle">75</text>
+<text x="32" y="619" font-size="16" fill="#163248" font-weight="400" text-anchor="start">Green line = 1 Gbit/s of useful payload.  ×1 and ×4 give the maximum LTP sessions per outduct.</text>
+<text x="32" y="644" font-size="15" fill="#163248" font-weight="400" text-anchor="start">Virtual loopback, pre-encoded frames, 512-byte TCPCL segments. Physical NIC capacity was not measured.</text>
+</svg>

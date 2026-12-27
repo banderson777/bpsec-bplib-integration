@@ -15,6 +15,8 @@ on the shared orbital path.
 
 ![Five-second goodput on uncapped AlmaLinux loopback](alma-uncapped.svg)
 
+The [event-driven rerun](alma-readiness.md) measures the updated Rust receiver and vectored EPP sender.
+
 The [matched diagnostic trials](alma-stream-diagnosis.md) isolate the
 effect of idle backoff, EPP sender copies and TCPCLv4 segment size.
 
