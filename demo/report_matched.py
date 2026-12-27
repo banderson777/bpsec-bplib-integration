@@ -125,18 +125,23 @@ def additional(folder):
     write(folder/'authenticated.csv', secure)
     relays = []
     for r in records(folder/'alma-uncapped-relays.jsonl'):
-        p = r['profile']
-        out = dict(cla=r['case'][0], implementation=r['case'][1])
-        spread(out, 'mbps', burst_rates(r['samples']))
-        spread(out, 'cpu_pct', (100*(a+b)/wall for wall, a, b in r['cpu_ns']))
-        spread(out, 'latency_us', (x/1000 for x in p['latencies_ns']))
-        spread(out, 'useful_pct', (100*PAYLOAD/x for x in p['link_bytes']))
-        for k in ('rss_kib', 'pss_kib', 'threads', 'fds'):
-            spread(out, k, (sum(node[k] for node in pair) for pair in p['loaded']))
-        writes = [sum(node['writes'] for node in pair) for pair in [p['warm'], *p['loaded']]]
-        spread(out, 'write_bytes', (b-a for a, b in zip(writes, writes[1:])))
-        relays.append(out)
+        relays.append(burst_summary(r))
     write(folder/'bursts.csv', relays)
+
+
+def burst_summary(r):
+    """Give a single relay pair its min, mean and max observed burst metrics."""
+    p = r['profile']
+    out = dict(cla=r['case'][0], implementation=r['case'][1])
+    spread(out, 'mbps', burst_rates(r['samples']))
+    spread(out, 'cpu_pct', (100*(a+b)/wall for wall, a, b in r['cpu_ns']))
+    spread(out, 'latency_us', (x/1000 for x in p['latencies_ns']))
+    spread(out, 'useful_pct', (100*PAYLOAD/x for x in p['link_bytes']))
+    for k in ('rss_kib', 'pss_kib', 'threads', 'fds'):
+        spread(out, k, (sum(node[k] for node in pair) for pair in p['loaded']))
+    writes = [sum(node['writes'] for node in pair) for pair in [p['warm'], *p['loaded']]]
+    spread(out, 'write_bytes', (b-a for a, b in zip(writes, writes[1:])))
+    return out
 
 
 def show(rows):

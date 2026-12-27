@@ -1,5 +1,8 @@
 # Resources and performance across 85 DTN relay pairs
 
+See the [seven-implementation extension](alma-expanded.md) for the
+new TCPCL and MTCP comparisons and separate routes through ION.
+
 26 December 2026 UTC · AlmaLinux 10.3 · [All 85 rows as CSV](alma-cla-resources.csv) · [Measurements as JSON Lines](alma-cla-resources.jsonl) · [Patched HDTN fork](https://github.com/banderson777/HDTN/tree/8656d924f853ebf1f2ff4c9c393f7953e8767ddf)
 
 **All 85 supported directions passed in one sweep** across C, Rust,
