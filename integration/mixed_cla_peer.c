@@ -10,6 +10,9 @@
 #include "bplib_bsl_security.h"
 #include <arpa/inet.h>
 #include <poll.h>
+#include <errno.h>
+#include <pthread.h>
+#include <semaphore.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,6 +196,81 @@ static void finish(Link *l)
     if (l->packet) BP_EppClose(l->packet);
 }
 
+/** One writer and one reader walk this ring in FIFO order. A slot belongs
+ * to the receiver before read and is released only after the LTP report. */
+typedef struct {
+    size_t size;
+    uint8_t wire[LIMIT];
+} ForwardSlot;
+
+typedef struct {
+    Link *out;
+    ForwardSlot *ring;
+    unsigned capacity, count;
+    bool timed;
+    sem_t space, ready;
+} ForwardQueue;
+
+/** Retry interrupted waits without losing or inventing a credit. */
+static void acquire(sem_t *sem)
+{
+    int status;
+    do {
+        status = sem_wait(sem);
+    } while (status && errno == EINTR);
+    CHECK(!status);
+}
+
+static unsigned long long realtime_ns(void)
+{
+    struct timespec ts;
+    CHECK(!clock_gettime(CLOCK_REALTIME, &ts));
+    return (unsigned long long)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+}
+
+/** Only this worker uses the outduct. As in serial mode a CLA failure
+ * fails the peer process, including a producer blocked on a full ring. */
+static void *forward_ltp(void *arg)
+{
+    ForwardQueue *q = arg;
+    for (unsigned i = 0; i < q->count; ++i) {
+        acquire(&q->ready);
+        ForwardSlot *slot = &q->ring[i % q->capacity];
+        unsigned long long start = q->timed ? realtime_ns() : 0;
+        send_link(q->out, slot->wire, slot->size);
+        if (q->timed) printf("forward %u %llu %llu\n", i, start, realtime_ns());
+        CHECK(!sem_post(&q->space));
+    }
+    return NULL;
+}
+
+/** Bound all accepted frames, including the active send, without polling. */
+static void relay_queued(Link *in, Link *out, unsigned count, unsigned capacity, bool timed, bool capture)
+{
+    ForwardQueue q = {.out = out, .capacity = capacity, .count = count, .timed = timed};
+    q.ring = calloc(capacity, sizeof(*q.ring));
+    CHECK(q.ring && !sem_init(&q.space, 0, capacity) && !sem_init(&q.ready, 0, 0));
+    pthread_t worker;
+    CHECK(!pthread_create(&worker, NULL, forward_ltp, &q));
+    unsigned stalls = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (sem_trywait(&q.space)) {
+            CHECK(errno == EAGAIN || errno == EINTR);
+            if (errno == EAGAIN) ++stalls;
+            acquire(&q.space);
+        }
+        ForwardSlot *slot = &q.ring[i % capacity];
+        slot->size = receive_link(in, slot->wire);
+        if (timed) printf("arrival %u %llu\n", i, realtime_ns());
+        if (capture) save("wire", i, slot->wire, slot->size);
+        CHECK(!sem_post(&q.ready));
+    }
+    CHECK(!pthread_join(worker, NULL));
+    if (timed) printf("queue %u %u\n", capacity, stalls);
+    CHECK(!sem_destroy(&q.ready) && !sem_destroy(&q.space));
+    free(q.ring);
+}
+
 /** Process one batch. The endpoint identities are fixed by the BSL lab profile. */
 int main(int argc, char **argv)
 {
@@ -211,6 +289,9 @@ int main(int argc, char **argv)
     bool reverse = !strcmp(argv[6], "reverse");
     bool timed = reverse || !strcmp(argv[6], "timed");
     CHECK(!timed || (node >= 11 && node <= 28));
+    const char *slots = getenv("BPLTP_FORWARD_SLOTS");
+    unsigned capacity = slots && strcmp(slots, "0") ? setting("BPLTP_FORWARD_SLOTS", 0, 64) : 0;
+    bool queued = capacity && !source && !sink && (!strcmp(argv[3], "ltp") || !strcmp(argv[3], "ltpepp"));
     setup(&in, argv[2], node, base, false, reverse);
     setup(&out, argv[3], node, base, true, reverse);
     if (source || sink) {
@@ -223,15 +304,17 @@ int main(int argc, char **argv)
     fflush(stdout);
     connect_link(&in);
     connect_link(&out);
+    if (queued) {
+        relay_queued(&in, &out, count, capacity, timed, !relay);
+        finish(&in);
+        finish(&out);
+        return 0;
+    }
     for (unsigned i = 0; i < count; i++) {
         char name[48];
         snprintf(name, sizeof(name), "input-%u", i);
         size_t n = source ? load(name, buf, LIMIT) : receive_link(&in, buf);
-        if (timed) {
-            struct timespec ts;
-            CHECK(!clock_gettime(CLOCK_REALTIME, &ts));
-            printf("arrival %u %lld%09ld\n", i, (long long)ts.tv_sec, ts.tv_nsec);
-        }
+        if (timed) printf("arrival %u %llu\n", i, realtime_ns());
         if (!source && !relay) save("wire", i, buf, n);
         if (source || sink) {
             size_t m = 0;

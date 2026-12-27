@@ -10,6 +10,37 @@ from test_ion import require
 from test_mixed_cla import NODES, relay_counts
 
 
+def queue_stats(path, slots, count):
+    """Require ordered, complete forwarding and measure active plus queued frames."""
+    log = path.read_text()
+    admissions = re.findall(r'^arrival (\d+) (\d+)$', log, re.M)
+    sends = re.findall(r'^forward (\d+) (\d+) (\d+)$', log, re.M)
+    summary = re.findall(r'^queue (\d+) (\d+)$', log, re.M)
+    expected = [str(i) for i in range(count)]
+    require([a[0] for a in admissions] == [s[0] for s in sends] == expected, 'incomplete FIFO')
+    require(len(summary) == 1 and int(summary[0][0]) == slots, 'queue configuration')
+    stalls = int(summary[0][1])
+    require(stalls <= max(0, count-slots), 'credit accounting')
+    arrivals = [int(a[1]) for a in admissions]
+    starts = [int(s[1]) for s in sends]
+    done = [int(s[2]) for s in sends]
+    require(arrivals == sorted(arrivals), 'receive order')
+    peak = 0
+    for i, (arrival, start, end) in enumerate(zip(arrivals, starts, done)):
+        require(arrival <= start <= end and (not i or done[i-1] <= start), 'send order')
+        require(i < slots or done[i-slots] <= arrival, 'capacity exceeded')
+        peak = max(peak, 1+sum(t > arrival for t in done[:i]))
+    return dict(peak=peak, stalls=stalls, wait_ns=[s-a for s, a in zip(starts, arrivals)],
+                send_ns=[t-s for t, s in zip(done, starts)])
+
+
+def queues(work, slots, count):
+    """Check all four LTP and LTP/EPP senders in each direction after draining."""
+    return {direction: {node: queue_stats(root/str(node)/'console.log', slots, count)
+                        for node in range(first, first+4)}
+            for direction, root, first in [('data', work, 19), ('return', work/'back', 20)]}
+
+
 def domains(meter, work, level, peers):
     """Require both directions, every process and every logical identity."""
     cohort = Counter()

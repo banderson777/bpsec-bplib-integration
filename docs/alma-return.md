@@ -1,5 +1,8 @@
 # Goodput across 19 forward and 19 return links
 
+See the [bounded queue follow-up](alma-forward-queues.md) for a comparison of
+serial and concurrent LTP forwarding on this same route.
+
 27 December 2026 UTC · [Apache License 2.0](../LICENSE) for this work. Dependencies retain their licenses.
 
 [All 228 hop measurements](alma-return-links.csv) · [Four outstanding](alma-return-4.json) ·

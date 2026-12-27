@@ -28,6 +28,16 @@ int64_t BPLib_TIME_GetMonotonicTime(void) { return now_ms; }
 void BP_LtpClose(BP_LtpRx *rx) { assert(rx == receiver); }
 void BP_LtpAvailable(BP_LtpRx *rx, int available) { assert(rx == receiver); (void)available; }
 
+/** Synchronous sends must never complete a deferred egress ticket. */
+BPLib_Status_t BPLib_CLA_EgressComplete(BPLib_Instance_t *inst, int64_t ticket, bool sent)
+{
+    (void)inst;
+    (void)ticket;
+    (void)sent;
+    assert(0 && "unexpected asynchronous completion");
+    return BPLIB_CLA_IO_ERROR;
+}
+
 /** Simulate a successful report racing teardown or a failed transfer. */
 int BP_LtpTransfer(int epp, const char *ip, uint16_t port, uint64_t engine,
                    const void *wire, size_t size, const BP_LtpOptions *policy,
@@ -63,24 +73,24 @@ int main(void)
     assert(close(ends[1]) == 0);
     watch_fd = -1;
     assert(!BPNode_LtpExpectReply(0) && !BPNode_LtpExpectReply(BPLIB_MAX_NUM_CONTACTS));
-    assert(BPNode_LtpSend(0, "x", 1) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
+    assert(BPNode_LtpSend(0, "x", 1, 0, NULL) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
     table.ContactSet[0].RetransmitTimeout = 1001;
-    assert(BPNode_LtpSend(0, "x", 1) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
+    assert(BPNode_LtpSend(0, "x", 1, 0, NULL) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
     table.ContactSet[0].RetransmitTimeout = 1000;
     fail_send = true;
-    assert(BPNode_LtpSend(0, "x", 1) != BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
+    assert(BPNode_LtpSend(0, "x", 1, 0, NULL) != BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
     fail_send = false;
     restart = true;
-    assert(BPNode_LtpSend(0, "x", 1) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
+    assert(BPNode_LtpSend(0, "x", 1, 0, NULL) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(0));
     restart = false;
-    assert(BPNode_LtpSend(0, "x", 1) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(1));
+    assert(BPNode_LtpSend(0, "x", 1, 0, NULL) == BPLIB_SUCCESS && !BPNode_LtpExpectReply(1));
     now_ms = 99;
     assert(!BPNode_LtpExpectReply(0));
     now_ms = 100 + BPNODE_LTP_REPLY_WINDOW_MS - 1;
     assert(BPNode_LtpExpectReply(0) == (BPNODE_LTP_REPLY_RECHECKS > 0));
     now_ms++;
     assert(!BPNode_LtpExpectReply(0));
-    assert(BPNode_LtpSend(0, "x", 1) == BPLIB_SUCCESS);
+    assert(BPNode_LtpSend(0, "x", 1, 0, NULL) == BPLIB_SUCCESS);
     BPNode_LtpSetAvailable(0, false);
     assert(!BPNode_LtpExpectReply(0));
     BPNode_LtpSetAvailable(0, true);

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="660" viewBox="0 0 1080 660" font-family="DejaVu Sans, sans-serif">
+<title>Elapsed time until all 16 records reach each checkpoint</title>
+<rect width="1080" height="660" fill="#f6f8fb"/>
+<text x="40" y="44" font-size="30" fill="#183249" font-weight="700" text-anchor="start">Receiving ahead of a slow orbital link</text>
+<text x="40" y="76" font-size="18" fill="#183249" font-weight="400" text-anchor="start">Median seconds to complete a 64 KiB burst  ·  16 outstanding records  ·  lower is faster</text>
+<text x="202" y="117" font-size="17" fill="#586d83" font-weight="700" text-anchor="start">●  Serial  (n = 2)</text>
+<text x="442" y="117" font-size="17" fill="#a65513" font-weight="700" text-anchor="start">●  2 slots  (n = 2)</text>
+<text x="682" y="117" font-size="17" fill="#007a74" font-weight="700" text-anchor="start">●  16 slots  (n = 6)</text>
+<path d="M196.0 140v435" stroke="#c9d6e3"/>
+<text x="196.0" y="598" font-size="15" fill="#183249" font-weight="400" text-anchor="middle">0 s</text>
+<path d="M350.0 140v435" stroke="#c9d6e3"/>
+<text x="350.0" y="598" font-size="15" fill="#183249" font-weight="400" text-anchor="middle">1 s</text>
+<path d="M504.0 140v435" stroke="#c9d6e3"/>
+<text x="504.0" y="598" font-size="15" fill="#183249" font-weight="400" text-anchor="middle">2 s</text>
+<path d="M658.0 140v435" stroke="#c9d6e3"/>
+<text x="658.0" y="598" font-size="15" fill="#183249" font-weight="400" text-anchor="middle">3 s</text>
+<path d="M812.0 140v435" stroke="#c9d6e3"/>
+<text x="812.0" y="598" font-size="15" fill="#183249" font-weight="400" text-anchor="middle">4 s</text>
+<path d="M966.0 140v435" stroke="#c9d6e3"/>
+<text x="966.0" y="598" font-size="15" fill="#183249" font-weight="400" text-anchor="middle">5 s</text>
+<text x="40" y="186" font-size="17" fill="#183249" font-weight="700" text-anchor="start">Node 19</text>
+<rect x="196" y="148" width="634.025631701" height="17" rx="3" fill="#586d83"/>
+<text x="838.025631701" y="162" font-size="15" fill="#586d83" font-weight="700" text-anchor="start">4.117</text>
+<rect x="196" y="171" width="600.576763325" height="17" rx="3" fill="#a65513"/>
+<text x="804.576763325" y="185" font-size="15" fill="#a65513" font-weight="700" text-anchor="start">3.900</text>
+<rect x="196" y="194" width="11.093649489999999" height="17" rx="3" fill="#007a74"/>
+<text x="215.09364949" y="208" font-size="15" fill="#007a74" font-weight="700" text-anchor="start">0.072</text>
+<text x="40" y="274" font-size="17" fill="#183249" font-weight="700" text-anchor="start">Node 20</text>
+<rect x="196" y="236" width="655.1294318030001" height="17" rx="3" fill="#586d83"/>
+<text x="859.1294318030001" y="250" font-size="15" fill="#586d83" font-weight="700" text-anchor="start">4.254</text>
+<rect x="196" y="259" width="643.279098" height="17" rx="3" fill="#a65513"/>
+<text x="847.279098" y="273" font-size="15" fill="#a65513" font-weight="700" text-anchor="start">4.177</text>
+<rect x="196" y="282" width="501.570624247" height="17" rx="3" fill="#007a74"/>
+<text x="705.5706242470001" y="296" font-size="15" fill="#007a74" font-weight="700" text-anchor="start">3.257</text>
+<text x="40" y="362" font-size="17" fill="#183249" font-weight="700" text-anchor="start">Node 21</text>
+<rect x="196" y="324" width="676.2421832320001" height="17" rx="3" fill="#586d83"/>
+<text x="880.2421832320001" y="338" font-size="15" fill="#586d83" font-weight="700" text-anchor="start">4.391</text>
+<rect x="196" y="347" width="676.168222884" height="17" rx="3" fill="#a65513"/>
+<text x="880.168222884" y="361" font-size="15" fill="#a65513" font-weight="700" text-anchor="start">4.391</text>
+<rect x="196" y="370" width="676.299659189" height="17" rx="3" fill="#007a74"/>
+<text x="880.299659189" y="384" font-size="15" fill="#007a74" font-weight="700" text-anchor="start">4.392</text>
+<text x="40" y="450" font-size="17" fill="#183249" font-weight="700" text-anchor="start">Node 50</text>
+<rect x="196" y="412" width="676.837065751" height="17" rx="3" fill="#586d83"/>
+<text x="880.837065751" y="426" font-size="15" fill="#586d83" font-weight="700" text-anchor="start">4.395</text>
+<rect x="196" y="435" width="676.627987497" height="17" rx="3" fill="#a65513"/>
+<text x="880.627987497" y="449" font-size="15" fill="#a65513" font-weight="700" text-anchor="start">4.394</text>
+<rect x="196" y="458" width="676.599435743" height="17" rx="3" fill="#007a74"/>
+<text x="880.599435743" y="472" font-size="15" fill="#007a74" font-weight="700" text-anchor="start">4.394</text>
+<text x="40" y="538" font-size="17" fill="#183249" font-weight="700" text-anchor="start">Custody release</text>
+<rect x="196" y="500" width="687.28355003" height="17" rx="3" fill="#586d83"/>
+<text x="891.28355003" y="514" font-size="15" fill="#586d83" font-weight="700" text-anchor="start">4.463</text>
+<rect x="196" y="523" width="687.0750727610001" height="17" rx="3" fill="#a65513"/>
+<text x="891.0750727610001" y="537" font-size="15" fill="#a65513" font-weight="700" text-anchor="start">4.462</text>
+<rect x="196" y="546" width="687.012100852" height="17" rx="3" fill="#007a74"/>
+<text x="891.012100852" y="560" font-size="15" fill="#007a74" font-weight="700" text-anchor="start">4.461</text>
+<text x="40" y="635" font-size="17" fill="#183249" font-weight="400" text-anchor="start">From first handoff after restart. Nodes 19 → 20 → 21 traverse two modeled 256 kbit/s links.</text>
+</svg>

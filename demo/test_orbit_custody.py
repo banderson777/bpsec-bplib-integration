@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from confined_orbit import check_domain, prepare
-from orbit_evidence import audit, domains, progression
+from orbit_evidence import audit, domains, progression, queues
 from cla_certs import certificates
 from orbit_meter import RouteMeter
 from orbital_links import Contact, offset
@@ -217,12 +217,16 @@ def trial(args, work, base, variant):
     verify_relays(work, peers, frames, result)
     if args.routed:
         audit(work, peers, COUNT, result)
+        result['forward_slots'] = args.forward_slots
+        if args.forward_slots:
+            result['queues'] = queues(work, args.forward_slots, COUNT)
     return result
 
 
 def run(args):
     """Run the two alternating relay layouts on an isolated loopback device."""
     os.environ['LAB_PUBLISH'] = '1'
+    os.environ['BPLTP_FORWARD_SLOTS'] = str(args.forward_slots)
     args.network = private_network()
     rows = []
     with tempfile.TemporaryDirectory(prefix='orbit20-') as tmp:
@@ -246,7 +250,12 @@ def main():
     parser.add_argument('--routed', action='store_true', help='confine all workers and return CCS over 19 links')
     parser.add_argument('--rounds', type=int, choices=(1, 2, 3), default=3)
     parser.add_argument('--window', type=int, choices=(4, 16), default=4)
-    return isolated(run, parser.parse_args())
+    parser.add_argument('--forward-slots', type=int, default=0, metavar='0..64',
+                        help='bound frames including active send per LTP relay, zero for serial')
+    args = parser.parse_args()
+    if not 0 <= args.forward_slots <= 64 or (args.forward_slots and not args.routed):
+        parser.error('use 0 for serial or 1..64 with --routed')
+    return isolated(run, args)
 
 
 if __name__ == '__main__':
