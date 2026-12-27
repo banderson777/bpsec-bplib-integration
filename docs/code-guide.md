@@ -539,6 +539,10 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/report_relays.py` validates and reports the archived bursts. `demo/test_report_relays.py` checks the tables and rejection cases.
 - `scripts/compare_delivery.py` compares [durable file publication on AlmaLinux](alma-delivery.md) with one-second timers.
 - `demo/test_delivery_publication.py` injects staging, name and directory failures into the C publication path.
+- `scripts/probe_hdtn_startup.py` forces and verifies the [HDTN startup race](alma-hdtn-startup.md) in disposable builds.
+- `scripts/repeat_hdtn_startup.sh` checks twelve fresh HDTN to ION sessions with link loss.
+- `demo/report_hdtn_startup.py` validates the scheduling evidence and all encrypted matrix measurements.
+- `demo/test_hdtn_startup.py` rejects missing or mixed startup evidence.
 - `demo/report_ion_cteb.py` checks the [direct ION custody matrix](alma-ion-cteb.md), its upstream failure controls and the updated CLA map.
 - `demo/test_ion_cteb.py` verifies refusal evidence and rejects changed blocks or incomplete direct runs.
 - `scripts/interrupt_ion_wrapped.sh` reruns the earlier opaque ION link-loss controls alongside the direct cases.
