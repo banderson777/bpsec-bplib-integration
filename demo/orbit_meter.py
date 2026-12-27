@@ -12,6 +12,25 @@ from test_ion import require
 from test_mixed_cla import LINKS, NODES
 
 
+class TcpObservation:
+    """Identify retransmitted TCP bytes on one established loopback flow."""
+
+    def __init__(self, source, sequence):
+        """Use the first data sequence as origin, including across 32-bit wrap."""
+        self.source = source
+        self.sequence = sequence
+        self.data = bytearray()
+
+    def append(self, source, sequence, data):
+        """Accept only contiguous bytes and exact overlaps. Keep new application repeats."""
+        start = (sequence-self.sequence) % 2**32
+        require(source == self.source and start <= len(self.data), 'TCP flow changed or gap')
+        overlap = min(len(data), len(self.data)-start)
+        require(self.data[start:start+overlap] == data[:overlap], 'conflicting TCP retransmit')
+        self.data.extend(data[overlap:])
+        return data[overlap:]
+
+
 class RouteMeter:
     """Observe loopback once per packet, separating attempts from proxy deliveries."""
 
@@ -24,6 +43,7 @@ class RouteMeter:
         sock.settimeout(.04)
         self.ports = {}
         self.rows = {}
+        self.streams = {}
         self.observed = {} if reverse is None else {n: [] for n in (13, 14, 15, 16, 50)}
         for src, dst in zip(NODES, NODES[1:]):
             proto = 6 if LINKS[src] in TCP else 17
@@ -106,7 +126,16 @@ class RouteMeter:
                         row['payload'] += size-ip-header
                         if row['dst'] in self.observed and size > ip+header:
                             require(row['payload'] <= 512*1024, 'observation bound')
-                            self.observed[row['dst']].append((stamp+self.start, data[ip+header:size]))
+                            payload = data[ip+header:size]
+                            if proto == 6:
+                                sequence, = struct.unpack_from('!I', data, ip+4)
+                                stream = self.streams.setdefault(hop, TcpObservation(source, sequence))
+                                unique = stream.append(source, sequence, payload)
+                                row['tcp_repeat_bytes'] = (row.get('tcp_repeat_bytes', 0)
+                                                           + len(payload)-len(unique))
+                                payload = unique
+                            if payload:
+                                self.observed[row['dst']].append((stamp+self.start, payload))
                         if row['first_4k_ns'] is None and row['payload'] >= 4096:
                             row['first_4k_ns'] = stamp
                 elif (proto, source) in self.ports:

@@ -132,11 +132,14 @@ fn open(lang: &str, mode: &str, port: u16, tx: bool, source: bool, sync: &Barrie
             } else {
                 ltp::Receiver::bind
             };
-            Link::Receiver(Box::new(bind(
-                addr(port),
-                Ipv4Addr::LOCALHOST,
-                peer.into(),
-            )?))
+            let mut rx = bind(addr(port), Ipv4Addr::LOCALHOST, peer.into())?;
+            if env::var_os("PAIR_STREAM").is_some() {
+                rx.configure(ltp::Options {
+                    sessions: 4,
+                    ..Default::default()
+                })?;
+            }
+            Link::Receiver(Box::new(rx))
         }
         _ => return Err("unknown CLA".into()),
     })
@@ -379,8 +382,162 @@ fn endpoint(args: &[String], source: bool, sync: &Barrier, epoch: u64) -> Result
 }
 
 /// Compare clocks in the same process. Use the later completion on either side.
+/// Send a four-record group, optionally as concurrent LTP sessions.
+fn group(link: &mut Link, i: usize, data: &[Vec<u8>], width: usize) -> Result<usize> {
+    if width == 1 {
+        for (j, frame) in data.iter().enumerate() {
+            link.send((i + j + 1) as u64, frame)?;
+        }
+        return Ok(0);
+    }
+    assert_eq!(width, data.len());
+    match link {
+        Link::C(native) => {
+            let frames: Vec<_> = data
+                .iter()
+                .map(|b| NativeFrame {
+                    wire: b.as_ptr(),
+                    size: b.len(),
+                })
+                .collect();
+            // SAFETY: The native adapter borrows all four live buffers until return.
+            Ok(unsafe { pair_window(native.0, frames.as_ptr(), width as u32) } as usize)
+        }
+        Link::Sender(peer, engine, wrapped) => {
+            let mut duct = ltp::Outduct::new(
+                *peer,
+                *engine,
+                *wrapped,
+                ltp::Options {
+                    segment_bytes: LIMIT,
+                    checkpoint_ms: 1000,
+                    ..Default::default()
+                },
+            )?;
+            Ok(duct.send_window(&data.iter().map(Vec::as_slice).collect::<Vec<_>>())?)
+        }
+        _ => Err("window requires LTP".into()),
+    }
+}
+
+#[repr(C)]
+struct NativeFrame {
+    wire: *const u8,
+    size: usize,
+}
+
+extern "C" {
+    fn pair_window(link: *mut c_void, frames: *const NativeFrame, count: u32) -> u32;
+}
+
+/// Coordinate nftables snapshots without including setup or teardown.
+fn signal(message: &str) {
+    use std::io::Write;
+    println!("{message}");
+    io::stdout().flush().unwrap();
+    let mut reply = String::new();
+    io::stdin().read_line(&mut reply).unwrap();
+    assert_eq!(reply, "go\n");
+}
+
+/// Saturate the adapters with a repeating, pre-encoded CRC32C BPv7 corpus.
+/// The bounded side channel carries only group start times, never payload.
+fn stream(args: &[String]) {
+    let port: u16 = args[5].parse().unwrap();
+    let size: usize = args[6].parse().unwrap();
+    let seconds: usize = args[7].parse().unwrap();
+    let width: usize = args[8].parse().unwrap();
+    assert!(matches!(size, 4096 | 16384) && (1..=120).contains(&seconds));
+    assert!(width == 1 || (width == 4 && matches!(args[3].as_str(), "ltp" | "ltpepp")));
+    let epoch = now();
+    let frames: Vec<_> = (0..256)
+        .map(|sequence| {
+            let payload = vec![sequence as u8; size];
+            Bundle {
+                source: Ipn(10, 1),
+                destination: Ipn(50, 1),
+                report_to: None,
+                creation_time_ms: epoch,
+                sequence,
+                lifetime_ms: 300000,
+                payload: &payload,
+            }
+            .encode_with_crc32c()
+        })
+        .collect();
+    let sync = Barrier::new(2);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(Instant, Instant)>(1);
+    let (finished, drained) = std::sync::mpsc::sync_channel(1);
+    thread::scope(|scope| {
+        let shared = &frames;
+        let gate = &sync;
+        let other = scope.spawn(move || {
+            let mut link = open(&args[2], &args[3], port, false, false, gate).unwrap();
+            let mut bins = vec![0u64; seconds];
+            let mut hist = vec![0u64; 100002];
+            let mut received = 0;
+            gate.wait();
+            while let Ok((start, submitted)) = rx.recv() {
+                for _ in 0..4 {
+                    let wire = link.receive().unwrap();
+                    assert_eq!(
+                        wire.as_slice(),
+                        shared[received % shared.len()].as_slice(),
+                        "frame {received}"
+                    );
+                    let now = Instant::now();
+                    if let Some(bin) = bins.get_mut((now - start).as_secs() as usize) {
+                        *bin += 1;
+                    }
+                    hist[(now - submitted).as_micros().min(100001) as usize] += 1;
+                    received += 1;
+                }
+            }
+            finished.send((received, bins, hist)).unwrap();
+            gate.wait();
+        });
+        let mut link = open(&args[1], &args[3], port, true, true, &sync).unwrap();
+        sync.wait();
+        signal("ready");
+        let rss = memory("VmRSS:");
+        let before = cpu();
+        let begin = Instant::now();
+        let mut sent = 0;
+        let mut repeats = 0;
+        while begin.elapsed() < Duration::from_secs(seconds as u64) {
+            tx.send((begin, Instant::now())).unwrap();
+            let first = sent % frames.len();
+            repeats += group(&mut link, sent, &frames[first..first + 4], width).unwrap();
+            sent += 4;
+        }
+        drop(tx);
+        let (received, bins, hist) = drained.recv().unwrap();
+        let elapsed = begin.elapsed().as_nanos();
+        let used = cpu() - before;
+        assert_eq!(sent, received);
+        let percentile = |p: usize| {
+            let mut total = 0;
+            hist.iter()
+                .position(|v| {
+                    total += *v as usize;
+                    total * 100 >= p * sent
+                })
+                .unwrap()
+        };
+        let peak = memory("VmHWM:");
+        let p50 = percentile(50);
+        let p95 = percentile(95);
+        signal(&format!("{{\"records\":{sent},\"elapsed_ns\":{elapsed},\"bins\":{bins:?},\"cpu_us\":{used},\"ready_kib\":{rss},\"peak_kib\":{peak},\"p50_us\":{p50},\"p95_us\":{p95},\"repeats\":{repeats}}}"));
+        sync.wait();
+        other.join().unwrap();
+    });
+}
+
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if args.len() == 9 && args[4] == "stream" {
+        return stream(&args);
+    }
     assert_eq!(args.len(), 6);
     let epoch = now();
     let sync = Barrier::new(2);

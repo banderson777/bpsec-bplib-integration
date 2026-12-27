@@ -1,5 +1,8 @@
 # Concurrent reception and LTP forwarding on the 20-node route
 
+The [session-window follow-up](alma-session-windows.md) tests simultaneous
+LTP sessions and measures delay on the return path.
+
 **The queue let the upstream sender finish early at node 19. The two
 moving links still determined when delivery finished.** With a 16-record
 custody window, 16 slots cut the median time to receive the full burst at

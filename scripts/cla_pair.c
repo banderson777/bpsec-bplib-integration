@@ -5,6 +5,7 @@
 #include "bplib_epp_cla.h"
 #include <arpa/inet.h>
 #include <stdio.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -64,6 +65,11 @@ Link *pair_open(const char *mode, unsigned node, unsigned peer, uint16_t port, b
         if (!tx) {
             l->rx = (l->wrapped ? BP_LtpOpenEpp : BP_LtpOpen)(HOST, port, HOST, peer);
             CHECK(l->rx);
+            if (getenv("PAIR_STREAM")) {
+                BP_LtpOptions options = BP_LTP_DEFAULTS;
+                options.sessions = 4;
+                CHECK(!BP_LtpConfigure(l->rx, &options));
+            }
         }
     }
     return l;
@@ -77,6 +83,15 @@ void pair_send(Link *l, const uint8_t *data, size_t n)
     else if (l->packet) CHECK(!BP_EppSend(l->packet, data, n));
     else if (l->udp >= 0) CHECK(send(l->udp, data, n, 0) == (ssize_t)n);
     else CHECK(!(l->wrapped ? BP_LtpSendEpp : BP_LtpSend)(HOST, l->port, l->node, data, n, 1000));
+}
+
+/** Borrow one bounded window from the line-rate fixture. */
+unsigned pair_window(Link *l, const BP_LtpFrame *frames, unsigned count)
+{
+    unsigned repeats;
+    CHECK(!l->stream && !l->packet && l->udp < 0 && !l->rx && count == 4);
+    CHECK(!BP_LtpSendWindow(l->wrapped, HOST, l->port, l->node, frames, count, 1000, &repeats));
+    return repeats;
 }
 
 /** Return zero for an idle packet induct. The outer process bounds blocking calls. */

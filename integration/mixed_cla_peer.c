@@ -206,7 +206,7 @@ typedef struct {
 typedef struct {
     Link *out;
     ForwardSlot *ring;
-    unsigned capacity, count;
+    unsigned capacity, count, width;
     bool timed;
     sem_t space, ready;
 } ForwardQueue;
@@ -233,21 +233,47 @@ static unsigned long long realtime_ns(void)
 static void *forward_ltp(void *arg)
 {
     ForwardQueue *q = arg;
-    for (unsigned i = 0; i < q->count; ++i) {
+    for (unsigned i = 0; i < q->count;) {
         acquire(&q->ready);
-        ForwardSlot *slot = &q->ring[i % q->capacity];
+        unsigned n = 1;
+        /* Probe a new contact with one session. Never wait to fill a window. */
+        while (i && n < q->width && n < q->count-i) {
+            if (sem_trywait(&q->ready)) {
+                if (errno == EINTR) continue;
+                CHECK(errno == EAGAIN);
+                break;
+            }
+            ++n;
+        }
         unsigned long long start = q->timed ? realtime_ns() : 0;
-        send_link(q->out, slot->wire, slot->size);
-        if (q->timed) printf("forward %u %llu %llu\n", i, start, realtime_ns());
-        CHECK(!sem_post(&q->space));
+        if (q->width == 1) {
+            ForwardSlot *slot = &q->ring[i % q->capacity];
+            send_link(q->out, slot->wire, slot->size);
+        } else {
+            BP_LtpFrame frames[BP_LTP_WINDOW_MAX];
+            for (unsigned j = 0; j < n; ++j) {
+                ForwardSlot *slot = &q->ring[(i+j) % q->capacity];
+                frames[j] = (BP_LtpFrame){slot->wire, slot->size};
+            }
+            unsigned repeats;
+            CHECK(!BP_LtpSendWindow(q->out->wrapped, HOST, q->out->port, q->out->node,
+                                    frames, n, 1000, &repeats));
+            if (q->timed) printf("sessions %u %u %u %u\n", i, q->width, n, repeats);
+        }
+        unsigned long long end = q->timed ? realtime_ns() : 0;
+        for (unsigned j = 0; j < n; ++j) {
+            if (q->timed) printf("forward %u %llu %llu\n", i+j, start, end);
+            CHECK(!sem_post(&q->space));
+        }
+        i += n;
     }
     return NULL;
 }
 
 /** Bound all accepted frames, including the active send, without polling. */
-static void relay_queued(Link *in, Link *out, unsigned count, unsigned capacity, bool timed, bool capture)
+static void relay_queued(Link *in, Link *out, unsigned count, unsigned capacity, unsigned width, bool timed, bool capture)
 {
-    ForwardQueue q = {.out = out, .capacity = capacity, .count = count, .timed = timed};
+    ForwardQueue q = {.out = out, .capacity = capacity, .width = width, .count = count, .timed = timed};
     q.ring = calloc(capacity, sizeof(*q.ring));
     CHECK(q.ring && !sem_init(&q.space, 0, capacity) && !sem_init(&q.ready, 0, 0));
     pthread_t worker;
@@ -291,6 +317,8 @@ int main(int argc, char **argv)
     CHECK(!timed || (node >= 11 && node <= 28));
     const char *slots = getenv("BPLTP_FORWARD_SLOTS");
     unsigned capacity = slots && strcmp(slots, "0") ? setting("BPLTP_FORWARD_SLOTS", 0, 64) : 0;
+    unsigned width = setting("BPLTP_TX_SESSIONS", 1, BP_LTP_WINDOW_MAX);
+    CHECK(width == 1 || (width <= capacity && !getenv("LAB_ION_REPORT_PORT")));
     bool queued = capacity && !source && !sink && (!strcmp(argv[3], "ltp") || !strcmp(argv[3], "ltpepp"));
     setup(&in, argv[2], node, base, false, reverse);
     setup(&out, argv[3], node, base, true, reverse);
@@ -305,7 +333,7 @@ int main(int argc, char **argv)
     connect_link(&in);
     connect_link(&out);
     if (queued) {
-        relay_queued(&in, &out, count, capacity, timed, !relay);
+        relay_queued(&in, &out, count, capacity, width, timed, !relay);
         finish(&in);
         finish(&out);
         return 0;

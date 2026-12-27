@@ -1,5 +1,8 @@
 # Two-node CLA performance on AlmaLinux 10.3
 
+See the [uncapped two-node comparison](alma-uncapped.md) for sustained
+adapter tests without application encryption and custody writes.
+
 23 December 2026 UTC · [546 raw trials](alma-cla-pairs.csv) · [Native LTP comparison](wsl-ltp-ccs.md) · [Earlier 20-node route](mixed20.md)
 
 **All 182 configurations passed in each of three shuffled rounds.**

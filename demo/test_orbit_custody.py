@@ -219,7 +219,9 @@ def trial(args, work, base, variant):
         audit(work, peers, COUNT, result)
         result['forward_slots'] = args.forward_slots
         if args.forward_slots:
-            result['queues'] = queues(work, args.forward_slots, COUNT)
+            result['queues'] = queues(work, args.forward_slots, COUNT, args.tx_sessions)
+            result['tx_sessions'] = args.tx_sessions
+            result['rx_sessions'] = args.rx_sessions
     return result
 
 
@@ -227,6 +229,8 @@ def run(args):
     """Run the two alternating relay layouts on an isolated loopback device."""
     os.environ['LAB_PUBLISH'] = '1'
     os.environ['BPLTP_FORWARD_SLOTS'] = str(args.forward_slots)
+    os.environ['BPLTP_TX_SESSIONS'] = str(args.tx_sessions)
+    os.environ['BPLTP_RX_SESSIONS'] = str(args.rx_sessions)
     args.network = private_network()
     rows = []
     with tempfile.TemporaryDirectory(prefix='orbit20-') as tmp:
@@ -252,7 +256,11 @@ def main():
     parser.add_argument('--window', type=int, choices=(4, 16), default=4)
     parser.add_argument('--forward-slots', type=int, default=0, metavar='0..64',
                         help='bound frames including active send per LTP relay, zero for serial')
+    parser.add_argument('--tx-sessions', type=int, default=1, help='concurrent single-segment sessions per outduct')
+    parser.add_argument('--rx-sessions', type=int, default=2, help='receiver slots per LTP induct')
     args = parser.parse_args()
+    if not 1 <= args.tx_sessions <= args.rx_sessions <= 16 or args.tx_sessions > max(1, args.forward_slots):
+        parser.error('use 1 <= tx <= rx <= 16 and reserve at least one forward slot per concurrent session')
     if not 0 <= args.forward_slots <= 64 or (args.forward_slots and not args.routed):
         parser.error('use 0 for serial or 1..64 with --routed')
     return isolated(run, args)

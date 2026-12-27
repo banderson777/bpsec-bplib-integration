@@ -60,6 +60,14 @@ int BP_LtpPollLimited(BP_LtpRx *rx, void *wire, size_t capacity, unsigned budget
 int BP_LtpPollBurst(BP_LtpRx *rx, void *wire, size_t capacity);
 /** Report only admitted blocks. A rejection permits the next checkpoint retry. */
 void BP_LtpFinish(BP_LtpRx *rx, int accepted);
+/** Concurrent single-segment sessions on one connected socket. Frames
+ * remain owned by the caller until all reports validate or an error occurs.
+ * On failure some frames may have arrived. Never release BP custody here. */
+#define BP_LTP_WINDOW_MAX 16u
+typedef struct { const void *wire; size_t size; } BP_LtpFrame;
+int BP_LtpSendWindow(int epp, const char *ip, uint16_t port, uint64_t engine,
+                     const BP_LtpFrame *frames, unsigned count, unsigned timeout_ms, unsigned *repeats);
+
 /** Send one block, retry twice, require a matching complete report and send its ACK.
  * Returns zero on success, -1 otherwise. No result is a BP custody signal. */
 int BP_LtpSend(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,

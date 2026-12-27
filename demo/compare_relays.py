@@ -59,7 +59,10 @@ def ion_node(args, folder, node, incoming, outgoing, base):
     target = base + peer*2
     (folder/'ionconfig').write_text(
         f'wmKey {key}\nsdrName i{key}\nwmSize 10000000\nconfigFlags 1\nheapWords 1000000\n')
-    contacts = {(16, 17), (17, 16), (17, 50)}
+    uncapped = getattr(args, 'uncapped', False)
+    # With no scheduled contacts the static ION plans are unlimited. LTP
+    # needs a positive contact rate to start the engine in this build.
+    contacts = set() if uncapped else {(16, 17), (17, 16), (17, 50)}
     (folder/'ionrc').write_text(f'1 {node} ionconfig\ns\n' + ''.join(
         f'a contact +0 +3600 {a} {b} 100000000\na range +0 +3600 {a} {b} 1\n'
         for a, b in sorted(contacts)) + 'm horizon +0\n')
@@ -101,7 +104,8 @@ def ion_node(args, folder, node, incoming, outgoing, base):
         (folder/'biberc').write_text(f"a bcla ipn:{33-node}.0 1 1 '' 0 60 1 0 0 0\nw 1\n")
         extra = "r 'bibeadmin biberc'\na protocol bibe 1400 100\na induct bibe * ''\n"
         if node == 16:
-            extra += (f"a outduct bibe ipn:17.0 bibeclo\na plan ipn:17.0 1000000000\n"
+            rate = 0 if uncapped else 1000000000
+            extra += (f"a outduct bibe ipn:17.0 bibeclo\na plan ipn:17.0 {rate}\n"
                       f"a planduct ipn:17.0 udp {dest}\na planduct ipn:17.0 bibe ipn:17.0\n")
     if getattr(args, 'secure_endpoint', None):
         # Only the endpoints in this lab are authorized to accept these offers.
@@ -220,7 +224,7 @@ def hdtn_node(args, stack, folder, node, incoming, outgoing, base, mutual=False)
     config['outductsConfig']['outductVector'] = [tx]
     path.write_text(json.dumps(config))
     contacts = [dict(contact=i, source=a, dest=b, startTime=0, endTime=600,
-                     rateBitsPerSec=1000000000, owlt=1)
+                     rateBitsPerSec=0 if getattr(args, 'uncapped', False) else 1000000000, owlt=1)
                 for i, (a, b) in enumerate([(16, 17), (17, 50)], 1)]
     (folder/'plan.json').write_text(json.dumps(dict(contacts=contacts)))
     return launch(stack, folder, [root/'build/module/hdtn_one_process/hdtn-one-process',
@@ -487,6 +491,8 @@ def run(args):
         folder = args.out/name
         folder.mkdir()
         row = dict(case=case)
+        if getattr(args, 'uncapped', False):
+            row['uncapped'] = True
         if case[0] == 'ltp' and case[2] == 'ION':
             row['ion_backlog'] = args.ion_backlog
         try:
@@ -537,6 +543,8 @@ def main():
     parser.add_argument('--ion-libs', default='')
     parser.add_argument('--port', type=int, default=36000)
     parser.add_argument('--select', nargs='*')
+    parser.add_argument('--uncapped', action='store_true',
+                        help='disable HDTN rate pacing and use unscheduled ION plans outside LTP')
     parser.add_argument('--ion-backlog', type=int, default=COUNT,
                         help='pending LTP blocks at the ION receiver (default one burst)')
     parser.add_argument('--custody-window', type=int, choices=range(1, 9),
@@ -578,6 +586,11 @@ def main():
     require(2 <= args.ion_backlog <= 2**32-1, 'ION delivery backlog range')
     require(1024 <= args.port <= 55000, 'port range')
     require(not args.select or set(args.select) <= {'-'.join(c) for c in cases()}, 'unknown case')
+    if args.uncapped:
+        require(args.select and not args.secure_endpoint and not args.concurrent_rust_cpus,
+                'uncapped mode requires explicit plain relay cases')
+        require(not any(c.startswith('ltp-') and 'ION' in c for c in args.select),
+                'ION LTP requires a positive contact rate')
     if not os.getenv("ION_LAB_PARENT"):
         args.out.mkdir(mode=0o700)
     return isolated(concurrent if args.concurrent_rust_cpus is not None else run, args)

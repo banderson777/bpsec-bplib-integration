@@ -10,7 +10,7 @@ from test_ion import require
 from test_mixed_cla import NODES, relay_counts
 
 
-def queue_stats(path, slots, count):
+def queue_stats(path, slots, count, width=1):
     """Require ordered, complete forwarding and measure active plus queued frames."""
     log = path.read_text()
     admissions = re.findall(r'^arrival (\d+) (\d+)$', log, re.M)
@@ -25,18 +25,32 @@ def queue_stats(path, slots, count):
     starts = [int(s[1]) for s in sends]
     done = [int(s[2]) for s in sends]
     require(arrivals == sorted(arrivals), 'receive order')
+    batches = [tuple(map(int, values)) for values in
+               re.findall(r'^sessions (\d+) (\d+) (\d+) (\d+)$', log, re.M)]
+    require(bool(batches) == (width > 1), 'session mode')
+    cursor = 0
+    for first, bound, size, repeats in batches:
+        require(first == cursor and bound == width and 1 <= size <= width and
+                (first or size == 1) and first+size <= count and repeats <= 2*size, 'session window')
+        cursor += size
+        require((not first or done[first-1] <= starts[first]) and
+                len(set(starts[first:cursor])) == len(set(done[first:cursor])) == 1, 'window barrier')
+    require(not batches or cursor == count, 'missing session')
     peak = 0
     for i, (arrival, start, end) in enumerate(zip(arrivals, starts, done)):
-        require(arrival <= start <= end and (not i or done[i-1] <= start), 'send order')
+        require(arrival <= start <= end and (batches or not i or done[i-1] <= start), 'send order')
         require(i < slots or done[i-slots] <= arrival, 'capacity exceeded')
         peak = max(peak, 1+sum(t > arrival for t in done[:i]))
-    return dict(peak=peak, stalls=stalls, wait_ns=[s-a for s, a in zip(starts, arrivals)],
+    result = dict(peak=peak, stalls=stalls, wait_ns=[s-a for s, a in zip(starts, arrivals)],
                 send_ns=[t-s for t, s in zip(done, starts)])
+    if batches:
+        result.update(windows=[b[2] for b in batches], repeats=[b[3] for b in batches])
+    return result
 
 
-def queues(work, slots, count):
+def queues(work, slots, count, width=1):
     """Check all four LTP and LTP/EPP senders in each direction after draining."""
-    return {direction: {node: queue_stats(root/str(node)/'console.log', slots, count)
+    return {direction: {node: queue_stats(root/str(node)/'console.log', slots, count, width)
                         for node in range(first, first+4)}
             for direction, root, first in [('data', work, 19), ('return', work/'back', 20)]}
 
@@ -87,13 +101,14 @@ def audit(work, peers, count, result):
     result['bib_checks'] = checked
 
 
-def boundary(records, frames):
+def boundary(records, frames, node=None):
     """Find the last ciphertext octets across stream reads at native and sink inducts."""
     stream = b''.join(data for _, data in records)
     result = []
     for frame in frames:
         marker = cbor2.loads(frame)[-1][4][-24:]
-        require(len(marker) == 24 and stream.count(marker) == 1, 'missing or repeated ciphertext')
+        require(len(marker) == 24 and stream.count(marker) == 1,
+                f'node {node} frame {len(result)} ciphertext count {stream.count(marker)}, bytes {len(stream)}')
         end = stream.index(marker)+len(marker)
         for stamp, data in records:
             end -= len(data)
@@ -109,7 +124,7 @@ def progression(work, meter, frames, sent, links):
     for link in links:
         node = link['dst']
         if node in meter.observed:
-            arrivals = boundary(meter.observed.pop(node), frames)
+            arrivals = boundary(meter.observed.pop(node), frames, node)
         else:
             console = (work/str(node)/'console.log').read_text()
             pairs = re.findall(r'^arrival (\d+) (\d+)$', console, re.M)

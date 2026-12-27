@@ -697,20 +697,124 @@ stop:
     return -1;
 }
 
+/* A connected socket filters reports by source IP and port before parsing. */
+static int open_outduct(const char *ip, uint16_t port)
+{
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(port)};
+    if (!ip || !port || inet_pton(AF_INET, ip, &addr.sin_addr) != 1 || !addr.sin_addr.s_addr) return -1;
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) return -1;
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) return fd;
+    close(fd);
+    return -1;
+}
+
+typedef struct
+{
+    uint64_t id, checkpoint, deadline;
+    unsigned attempts;
+    int complete;
+} Pending;
+
+/* A single RED segment is the whole checkpoint. Retries reuse the borrowed
+ * frame and both identifiers. Validate the whole window before transmission. */
+static int run_window(int fd, int epp, uint64_t engine, const BP_LtpFrame *frames,
+                      unsigned count, unsigned timeout_ms, unsigned *repeats)
+{
+    Pending sessions[BP_LTP_WINDOW_MAX] = {0};
+    uint8_t h[HEADER], reply[CONTROL];
+    Range gaps[CLAIMS];
+    for (unsigned i = 0; i < count; ++i)
+    {
+        if (!frames[i].wire || !frames[i].size || frames[i].size > BP_LTP_MAX) return -1;
+        Pending *s = &sessions[i];
+        s->id = random_id();
+        s->checkpoint = random_id();
+        if (!s->id || !s->checkpoint) return -1;
+        for (unsigned j = 0; j < i; ++j) if (sessions[j].id == s->id) return -1;
+    }
+    unsigned left = count;
+    while (left)
+    {
+        uint64_t next = UINT64_MAX;
+        for (unsigned i = 0; i < count; ++i)
+        {
+            Pending *s = &sessions[i];
+            if (s->complete) continue;
+            if (millis() >= s->deadline)
+            {
+                if (s->attempts >= 3) return -1;
+                const BP_LtpFrame *frame = &frames[i];
+                uint64_t fields[] = {engine, s->id, 1, 0, frame->size, s->checkpoint, 0};
+                size_t len = encode(h, RED, fields, 7);
+                if (transmit(fd, epp, NULL, h, len, frame->wire, frame->size)) return -1;
+                if (s->attempts++) ++*repeats;
+                s->deadline = millis() + timeout_ms;
+            }
+            if (s->deadline < next) next = s->deadline;
+        }
+        uint64_t now = millis();
+        if (now >= next) continue;
+        struct pollfd event = {.fd = fd, .events = POLLIN};
+        int ready = poll(&event, 1, (int)(next - now));
+        if (!ready || (ready < 0 && errno == EINTR)) continue;
+        if (ready < 0) return -1;
+        ssize_t n = recv(fd, reply, sizeof(reply), MSG_TRUNC);
+        if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+        if (n < 0) return -1;
+        if ((size_t)n > sizeof(reply)) continue;
+        size_t size = segment(epp, reply, n);
+        uint64_t key[2];
+        if (!size || (reply[0] != CR && reply[0] != REPORT)) continue;
+        size_t k = parse(reply, size, key, 2);
+        if (!k || key[0] != engine) continue;
+        for (unsigned i = 0; i < count; ++i)
+        {
+            Pending *s = &sessions[i];
+            if (key[1] != s->id) continue;
+            if (reply[0] == CR)
+            {
+                if (k+1 != size || s->complete) break;
+                control(fd, epp, NULL, CAR, engine, s->id, 0);
+                return -1;
+            }
+            uint64_t serial;
+            Range cp = {0, frames[i].size};
+            if (missing(reply, size, engine, s->id, s->checkpoint, cp.end, cp, gaps, &serial)) break;
+            uint64_t ack[] = {engine, s->id, serial};
+            size_t len = encode(h, ACK, ack, 3);
+            if (transmit(fd, epp, NULL, h, len, NULL, 0)) return -1;
+            if (!s->complete) --left;
+            s->complete = 1;
+            break;
+        }
+    }
+    return 0;
+}
+
+int BP_LtpSendWindow(int epp, const char *ip, uint16_t port, uint64_t engine,
+                     const BP_LtpFrame *frames, unsigned count, unsigned timeout_ms, unsigned *repeats)
+{
+    if (!engine || (epp != 0 && epp != 1) || !frames || !count || count > BP_LTP_WINDOW_MAX ||
+        !timeout_ms || timeout_ms > 60000 || !repeats) return -1;
+    int fd = open_outduct(ip, port);
+    if (fd < 0) return -1;
+    *repeats = 0;
+    int result = run_window(fd, epp, engine, frames, count, timeout_ms, repeats);
+    close(fd);
+    return result;
+}
+
 /* Validate the channel before opening the per-session response socket. */
 static int send_block(int epp, const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
                const BP_LtpOptions *options, BP_LtpGate gate, void *context, int cancel)
 {
     BP_LtpOptions resolved;
     if (BP_LtpResolve(options, &resolved) || (epp != 0 && epp != 1)) return -1;
-    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(port)};
-    if (!ip || !port || !engine || !wire || !size || size > BP_LTP_MAX ||
-        inet_pton(AF_INET, ip, &addr.sin_addr) != 1 || !addr.sin_addr.s_addr) return -1;
-    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (!engine || !wire || !size || size > BP_LTP_MAX) return -1;
+    int fd = open_outduct(ip, port);
     if (fd < 0) return -1;
-    int result = -1;
-    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0)
-        result = exchange(fd, epp, engine, wire, size, &resolved, gate, context, cancel);
+    int result = exchange(fd, epp, engine, wire, size, &resolved, gate, context, cancel);
     close(fd);
     return result;
 }

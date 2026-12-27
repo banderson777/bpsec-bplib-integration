@@ -550,6 +550,9 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/test_delivery_metrics.py` checks coverage, timing, native trials and simulated contacts.
 - `demo/confined_orbit.py` prepares an isolated SELinux runtime. `demo/orbit_evidence.py` checks signed returns and times each completed hop.
 - `demo/test_forward_queue.py` drives live mixed LTP queue tests. `demo/test_forward_report.py` checks worker evidence.
+- `demo/report_session_windows.py` generates the [LTP window results](alma-session-windows.md). `demo/test_session_report.py` checks TCP overlap and session evidence.
+- `demo/test_ltp_windows.py` drives both LTP outducts with reordered, missing and duplicate reports.
+- `demo/stream_cla.py` measures uncapped adapters. `demo/report_stream_cla.py` compares [sustained rates](alma-uncapped.md) and `demo/test_stream_cla.py` checks the accounting.
 - `demo/report_forward_queues.py` generates the [bounded forwarding comparison](alma-forward-queues.md) and its link and worker tables.
 - `demo/report_return.py` exports the [cumulative throughput report](alma-return.md), chart and per-hop measurements. `demo/test_return_report.py` exercises negative controls.
 - `demo/test_orbit_custody.py` exercises encrypted [orbital custody](alma-orbit.md) with the compiled endpoints in `scripts/secure_relay.rs`.

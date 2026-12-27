@@ -40,11 +40,17 @@ def export(folder):
             check(r, slots, window)
         groups[slots, window] = rows
 
-    with (folder/'alma-forward-links.csv').open('w', newline='') as links, (
-            folder/'alma-forward-workers.csv').open('w', newline='') as workers:
+    write_tables(folder, groups, 'alma-forward', 'slots')
+    return groups
+
+
+def write_tables(folder, groups, stem, key):
+    """Export adjacent timings and FIFO pressure for either sweep."""
+    with (folder/f'{stem}-links.csv').open('w', newline='') as links, (
+            folder/f'{stem}-workers.csv').open('w', newline='') as workers:
         link = csv.writer(links, lineterminator='\n')
         worker = csv.writer(workers, lineterminator='\n')
-        keys = ['slots', 'window', 'round', 'layout']
+        keys = [key, 'window', 'round', 'layout']
         link.writerow(keys + ('hop src dst cla sender receiver cumulative_kbps step_change_pct '
                               'last_ms step_p50_ms step_p95_ms data_ip ccs_ip duplex_pct').split())
         worker.writerow(keys + ('direction node implementation peak stalls wait_p50_ms '
@@ -66,7 +72,6 @@ def export(folder):
                     for node, q in group.items():
                         worker.writerow(prefix + [direction, node, r['nodes'][node], q['peak'],
                                         q['stalls'], *times(q['wait_ns']), *times(q['send_ns'])])
-    return groups
 
 
 def times(samples):
@@ -74,7 +79,7 @@ def times(samples):
     return [f'{f(samples)/1e6:.4f}' for f in (median, p95)]
 
 
-def table(groups):
+def table(groups, key='slots'):
     """Aggregate per pass for resource consumption and per record for latency."""
     def line(name, measure):
         """Apply a formatter to each sweep configuration."""
@@ -94,7 +99,7 @@ def table(groups):
         print('|', label, '|', ' | '.join(f'{s} / {w}' for s, w in groups), '|')
         print('|---|' + '---:|'*len(groups))
 
-    header('Measure by slots / window')
+    header(f'Measure by {key} / window')
     line('Passes', len)
     typical('Node 19 last receive, ms', lambda r: r['links'][8]['arrival_ns'][-1]/1e6)
     typical('Node 50 last arrival, ms', lambda r: r['links'][-1]['arrival_ns'][-1]/1e6)
