@@ -5,6 +5,9 @@
 #include "bplib_epp_cla.h"
 #include <arpa/inet.h>
 #include <errno.h>
+#include <limits.h>
+#include <poll.h>
+#include <sys/epoll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -26,19 +29,25 @@ size_t BP_EppHeader(uint8_t header[8], unsigned epi, size_t size)
     return h;
 }
 
-size_t BP_EppOffset(const uint8_t *packet, size_t size, unsigned expected)
+/* Validate the inclusive length and reserved fields once, including idle. */
+static size_t packet_header(const uint8_t *packet, size_t size)
 {
-    if (!packet || !size || size > UINT32_MAX ||
-        (expected != BP_EPP_BUNDLE && expected != BP_EPP_LTP) ||
-        (packet[0] >> 2) != (0x38u | expected)) return 0;
+    if (!packet || !size || size > UINT32_MAX || packet[0] >> 5 != 7) return 0;
     size_t h = 1u << (packet[0] & 3u);
-    /* Length code 00 and absent SDUs are idle only. Accept user metadata
-     * in the high nibble. This profile reserves the defined field as zero. */
-    if (h == 1 || size <= h || (h >= 4 && (packet[1] & 15u)) ||
+    if (h == 1) return size == 1 ? 1 : 0;
+    if (size < h || (h >= 4 && (packet[1] & 15u)) ||
         (h == 8 && (packet[2] || packet[3]))) return 0;
     uint32_t total = 0;
     for (size_t i = h / 2; i < h; ++i) total = (total << 8) | packet[i];
     return total == size ? h : 0;
+}
+
+size_t BP_EppOffset(const uint8_t *packet, size_t size, unsigned expected)
+{
+    size_t h = packet_header(packet, size);
+    if (h <= 1 || size == h || (expected != BP_EPP_BUNDLE && expected != BP_EPP_LTP) ||
+        (packet[0] >> 2) != (0x38u | expected)) return 0;
+    return h;
 }
 
 /* One UDP datagram models a packet-service indication. The connected
@@ -93,16 +102,84 @@ int BP_EppSend(BP_EppLink *link, const void *wire, size_t size)
     return sendmsg(link->fd, &msg, 0) == (ssize_t)(h + size) ? 0 : -1;
 }
 
-int BP_EppPoll(BP_EppLink *link, void *wire, size_t capacity)
+/* Unlike a duplicated socket, an epoll watch does not pin the local port
+ * during a concurrent channel stop. Ownership transfers to the caller. */
+int BP_EppWatch(const BP_EppLink *link)
 {
-    if (!link || !wire) return -1;
+    if (!link) return -1;
+    int fd = epoll_create1(EPOLL_CLOEXEC);
+    struct epoll_event event = {.events = EPOLLIN};
+    if (fd < 0) return -1;
+    if (epoll_ctl(fd, EPOLL_CTL_ADD, link->fd, &event))
+    {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+int BP_EppWaitPair(const BP_EppLink *first, const BP_EppLink *second, unsigned wait_ms)
+{
+    if (!first || wait_ms > INT_MAX) return -1;
+    struct pollfd fds[] = {{.fd = first->fd, .events = POLLIN},
+                           {.fd = second ? second->fd : -1, .events = POLLIN}};
+    if (poll(fds, second ? 2 : 1, (int)wait_ms) < 0) return errno == EINTR ? 0 : -1;
+    int events = fds[0].revents | fds[1].revents;
+    if (events & (POLLERR | POLLHUP | POLLNVAL)) return -1;
+    return (events & POLLIN) != 0;
+}
+
+int BP_EppWait(const BP_EppLink *link, unsigned wait_ms)
+{
+    return BP_EppWaitPair(link, NULL, wait_ms);
+}
+
+/* Keep the legacy single-packet API's silent discard behavior. A drain
+ * distinguishes a valid idle packet from an invalid or misdirected SDU. */
+static int receive_packet(BP_EppLink *link, const uint8_t **wire, int strict)
+{
     ssize_t n = recv(link->fd, link->packet, sizeof(link->packet), MSG_TRUNC);
+    *wire = NULL;
     if (n < 0) return (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) ? 0 : -1;
     if ((size_t)n > sizeof(link->packet)) return -1;
     size_t h = BP_EppOffset(link->packet, n, BP_EPP_BUNDLE);
-    if (!h) return 0;
-    size_t size = (size_t)n - h;
-    if (size > capacity || size > BP_EPP_LINK_MAX) return -1;
-    memcpy(wire, link->packet + h, size);
-    return (int)size;
+    if (!h)
+    {
+        if (!strict) return 0;
+        const uint8_t *p = link->packet;
+        if (!packet_header(p, n) || p[0] >> 2 != 0x38u) return -1;
+        *wire = p; /* A consumed idle packet still costs one credit. */
+        return 0;
+    }
+    if ((size_t)n - h > BP_EPP_LINK_MAX) return -1;
+    *wire = link->packet + h;
+    return (int)((size_t)n - h);
+}
+
+int BP_EppDrain(BP_EppLink *link, unsigned budget, BP_EppAdmit admit, void *context)
+{
+    if (!link || !admit || !budget || budget > 32) return -1;
+    int count = 0;
+    for (unsigned i = 0; i < budget; ++i)
+    {
+        const uint8_t *wire;
+        int n = receive_packet(link, &wire, 1);
+        if (n < 0) return -1;
+        if (!wire) break;
+        if (!n) continue;
+        if (admit(context, wire, (size_t)n)) return -1;
+        ++count;
+    }
+    return count;
+}
+
+int BP_EppPoll(BP_EppLink *link, void *wire, size_t capacity)
+{
+    if (!link || !wire) return -1;
+    const uint8_t *data;
+    int n = receive_packet(link, &data, 0);
+    if (n <= 0) return n;
+    if ((size_t)n > capacity) return -1;
+    memcpy(wire, data, (size_t)n);
+    return n;
 }

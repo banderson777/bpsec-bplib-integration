@@ -152,7 +152,9 @@ static size_t receive_link(Link *l, uint8_t *buf)
             unsigned left = (unsigned)(end - now);
             CHECK(BP_LtpWait(l->rx, left < l->wait_ms ? left : l->wait_ms) >= 0);
         } else {
-            usleep(1000);
+            uint64_t now = monotonic_ms();
+            if (now >= end) break;
+            CHECK(BP_EppWait(l->packet, (unsigned)(end - now)) >= 0);
         }
     }
     CHECK(0);

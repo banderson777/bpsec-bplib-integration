@@ -8,6 +8,23 @@ and [LTP limitations](ltp.md) before choosing either.
 
 Use the [mixed C and Rust guide](epp-interop.md) for encrypted traffic, signed custody responses, relay setup and test results.
 
+## Linux receive scheduling
+
+A scheduled cFS contact can take up to `BPNODE_EPP_RX_BUDGET` packets
+per input turn (1 through 32, default 4). The ingress bit cap still applies.
+The worker checks readiness outside the channel lock for up to 10 ms.
+If the readiness descriptor is unavailable, the worker falls back to
+bounded nonblocking reads. Setting `BPNODE_WORKER_SLEEP_MS` explicitly
+selects the paced one-packet path. Size the budget for the dispatch period,
+handoff cost and available flight CPU.
+
+For independent adapters use `BP_EppWait` or `BP_EppWaitPair` to wake on
+readable input. The owner must keep the channels open throughout the call.
+`BP_EppDrain` counts idle packets against its budget and stops on malformed
+input or a rejected admission. The callback borrows the packet only until it
+returns. Copy it before queuing for asynchronous use. See the
+[matched measurements](alma-matched.md) for how to repeat the adapter tests.
+
 ## Wire contract
 
 * [CCSDS 133.1-B-3 with errata](https://ccsds.org/Pubs/133x1b3e1.pdf)

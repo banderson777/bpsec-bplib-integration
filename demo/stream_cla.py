@@ -33,14 +33,16 @@ def counters(chain):
     return counts[0], counts[1]+counts[2]
 
 
-def trial(binary, work, network, spec, base, seconds, diagnostic=None):
+def trial(binary, work, network, spec, base, seconds, diagnostic=None, intervals=False):
     """Measure after negotiation, through drain, before closing either endpoint."""
     src, dst, cla, width, size = spec
     chain = rules(cla, base, network)
     args = [binary, src, dst, cla, 'stream', str(base+34), str(size), str(seconds), str(width)]
     env = dict(os.environ, PAIR_STREAM='1')
-    for key in ('PAIR_ACTIVE', 'PAIR_VECTOR', 'PAIR_WIDE', 'PAIR_DIAG'):
+    for key in ('PAIR_ACTIVE', 'PAIR_VECTOR', 'PAIR_WIDE', 'PAIR_DIAG', 'PAIR_INTERVALS'):
         env.pop(key, None)
+    if intervals:
+        env['PAIR_INTERVALS'] = '1'
     if diagnostic is not None:
         require(diagnostic in ('sleep', 'active', 'vector', 'vector-active', 'wide'), 'diagnostic')
         env['PAIR_DIAG'] = '1'
@@ -74,12 +76,14 @@ def trial(binary, work, network, spec, base, seconds, diagnostic=None):
             if child.poll() is None:
                 child.kill()
             command('nft', 'delete', 'chain', *chain)
+    if intervals:
+        require(len(result['latency_ns']) == seconds and result['samples'], 'missing timeline')
     result.update(src=src, dst=dst, cla=cla, width=width, size=size, seconds=seconds,
                   load1=load, forward=after[0]-before[0], reverse=after[1]-before[1])
     return result
 
 
-def run(binary, specs, seconds, output, wide=False):
+def run(binary, specs, seconds, output, wide=False, intervals=False):
     """Keep secrets ephemeral and output only verified measurements."""
     network = private_network()
     with tempfile.TemporaryDirectory() as tmp, output.open('x') as out:
@@ -89,7 +93,7 @@ def run(binary, specs, seconds, output, wide=False):
         certificates(root, (10, 50))
         for i, spec in enumerate(specs):
             print(i+1, *spec, flush=True)
-            row = trial(binary, root/'run', network, spec, 25000+100*i, seconds, 'wide' if wide else None)
+            row = trial(binary, root/'run', network, spec, 25000+100*i, seconds, 'wide' if wide else None, intervals)
             print(json.dumps(row), file=out, flush=True)
 
 
@@ -98,13 +102,14 @@ if __name__ == '__main__':
     parser.add_argument('binary', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--seconds', type=int, default=5)
+    parser.add_argument('--intervals', action='store_true', help='record per-second resources and latency')
     parser.add_argument('--wide', action='store_true', help='17,000 byte TCPCLv4 segments')
     parser.add_argument('--select', nargs='+')
     args = parser.parse_args()
-    require(1 <= args.seconds <= 120, 'duration')
+    require(1 <= args.seconds <= 3600, 'duration')
     cases = plan()
     if args.select:
         cases = [s for s in cases if '-'.join(map(str, s)) in args.select]
         require(len(cases) == len(args.select), 'selection')
     require(not args.wide or all(s[2] in ('v4', 'tls') for s in cases), 'wide needs TCPCLv4 selection')
-    run(args.binary.resolve(), cases, args.seconds, args.output, args.wide)
+    run(args.binary.resolve(), cases, args.seconds, args.output, args.wide, args.intervals)

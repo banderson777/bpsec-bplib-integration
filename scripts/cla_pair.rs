@@ -40,10 +40,17 @@ extern "C" {
     ) -> *mut c_void;
     fn pair_send(link: *mut c_void, data: *const u8, n: usize);
     fn pair_receive(link: *mut c_void, buf: *mut u8, cap: usize) -> usize;
+    fn pair_wait(link: *mut c_void, wait_ms: u32) -> i32;
+    fn pair_drain(
+        link: *mut c_void,
+        budget: u32,
+        admit: unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32,
+        ctx: *mut c_void,
+    ) -> i32;
     fn pair_vector(fd: i32, header: *const u8, h: usize, data: *const u8, n: usize);
     fn pair_close(link: *mut c_void);
 }
-struct Native(*mut c_void);
+struct Native(*mut c_void, bool);
 impl Drop for Native {
     fn drop(&mut self) {
         // SAFETY: unique non-cloneable handle, destroyed after all synchronous calls.
@@ -87,9 +94,10 @@ fn open(lang: &str, mode: &str, port: u16, tx: bool, source: bool, sync: &Barrie
         let fd = stream.map_or(-1, IntoRawFd::into_raw_fd);
         // SAFETY: C consumes the descriptor, never retains the string, and either
         // returns an owned handle or terminates this disposable trial.
-        return Ok(Link::C(Native(unsafe {
-            pair_open(name.as_ptr(), node, peer, port, tx, fd)
-        })));
+        return Ok(Link::C(Native(
+            unsafe { pair_open(name.as_ptr(), node, peer, port, tx, fd) },
+            mode == "epp",
+        )));
     }
     assert_eq!(lang, "Rust");
     let (local, remote) = if tx {
@@ -203,6 +211,62 @@ impl Link {
             _ => unreachable!(),
         }
     }
+    /// Drain no more than the remaining credits from one submitted group.
+    fn drain_native<F: FnMut(&[u8])>(
+        link: &Native,
+        budget: usize,
+        verify: &mut F,
+    ) -> io::Result<usize> {
+        unsafe extern "C" fn admit<F: FnMut(&[u8])>(
+            ctx: *mut c_void,
+            data: *const u8,
+            len: usize,
+        ) -> i32 {
+            if len == 0 || len > LIMIT || data.is_null() {
+                return -1;
+            }
+            // SAFETY: pair_drain borrows this closure synchronously and supplies
+            // one validated, live C packet slice at a time without reentry.
+            let verify = unsafe { &mut *ctx.cast::<F>() };
+            let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| verify(bytes))) {
+                Ok(()) => 0,
+                Err(_) => -1,
+            }
+        }
+        // SAFETY: the unique link owner keeps both handle and closure alive.
+        let count = unsafe {
+            pair_drain(
+                link.0,
+                budget as u32,
+                admit::<F>,
+                std::ptr::from_mut(verify).cast(),
+            )
+        };
+        usize::try_from(count).map_err(|_| io::Error::other("C EPP receive"))
+    }
+
+    fn wait_packet(&self, end: Instant) -> io::Result<()> {
+        let left = end.saturating_duration_since(Instant::now());
+        match self {
+            Self::C(link) => {
+                let ms = left.as_nanos().div_ceil(1_000_000) as u32;
+                // SAFETY: the owner holds the link open throughout poll.
+                if unsafe { pair_wait(link.0, ms) } < 0 {
+                    return Err(io::Error::other("C packet wait"));
+                }
+            }
+            Self::Packet(c) => {
+                c.wait_readable(left)?;
+            }
+            Self::Receiver(r) => {
+                r.wait_readable(left)?;
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
     /// Keep the four-frame submission boundary and time each verified frame.
     /// Never read into the next group. Diagnostics retain the old idle policy.
     fn receive_group(
@@ -210,25 +274,27 @@ impl Link {
         buffer: &mut [u8; epp::MAX_BUNDLE + 9],
         mut verify: impl FnMut(&[u8]),
     ) -> io::Result<()> {
-        if let Self::Packet(channel) = self {
-            if IDLE.get().is_none() {
-                let mut remaining = 4;
-                let end = Instant::now() + WAIT;
-                while remaining > 0 {
-                    if Instant::now() >= end {
-                        return Err(io::ErrorKind::TimedOut.into());
-                    }
-                    let n = channel.drain(buffer, remaining, |data| {
+        if IDLE.get().is_none() && matches!(self, Self::Packet(_) | Self::C(Native(_, true))) {
+            let mut remaining = 4;
+            let end = Instant::now() + WAIT;
+            while remaining > 0 {
+                if Instant::now() >= end {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                let n = match self {
+                    Self::C(l) => Self::drain_native(l, remaining, &mut verify)?,
+                    Self::Packet(channel) => channel.drain(buffer, remaining, |data| {
                         verify(data);
                         Ok(())
-                    })?;
-                    remaining -= n;
-                    if n == 0 {
-                        channel.wait_readable(end.saturating_duration_since(Instant::now()))?;
-                    }
+                    })?,
+                    _ => unreachable!(),
+                };
+                remaining -= n;
+                if n == 0 {
+                    self.wait_packet(end)?;
                 }
-                return Ok(());
             }
+            return Ok(());
         }
         for _ in 0..4 {
             verify(&self.receive()?);
@@ -270,18 +336,8 @@ impl Link {
                 return Ok(wire);
             }
             if IDLE.get().is_none() {
-                let left = end.saturating_duration_since(Instant::now());
-                match self {
-                    Self::Packet(c) => {
-                        c.wait_readable(left)?;
-                        continue;
-                    }
-                    Self::Receiver(r) => {
-                        r.wait_readable(left)?;
-                        continue;
-                    }
-                    _ => (),
-                }
+                self.wait_packet(end)?;
+                continue;
             }
             if let Some((active, empty, ns)) = IDLE.get() {
                 if active {
@@ -536,6 +592,41 @@ fn signal(message: &str) {
     assert_eq!(reply, "go\n");
 }
 
+/// Snapshot the isolated loopback interface once per boundary. RX counts
+/// both directions once. No external traffic is present in this namespace.
+fn snapshot(start: Instant) -> [u64; 7] {
+    let elapsed = start.elapsed().as_nanos() as u64;
+    let ticks = cpu() as u64;
+    let stats = std::fs::read_to_string("/proc/self/net/dev").unwrap();
+    let bytes = stats
+        .lines()
+        .find_map(|l| l.trim_start().strip_prefix("lo:"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    let fds = std::fs::read_dir("/proc/self/fd").unwrap().count() - 1;
+    let io = std::fs::read_to_string("/proc/self/io").unwrap();
+    let written = io
+        .lines()
+        .find_map(|l| l.strip_prefix("write_bytes:"))
+        .unwrap()
+        .trim()
+        .parse::<u64>()
+        .unwrap();
+    [
+        elapsed,
+        ticks,
+        bytes,
+        memory("VmRSS:"),
+        memory("Threads:"),
+        fds as u64,
+        written,
+    ]
+}
+
 /// Saturate the adapters with a repeating, pre-encoded CRC32C BPv7 corpus.
 /// The bounded side channel carries only group start times, never payload.
 fn stream(args: &[String]) {
@@ -543,7 +634,7 @@ fn stream(args: &[String]) {
     let size: usize = args[6].parse().unwrap();
     let seconds: usize = args[7].parse().unwrap();
     let width: usize = args[8].parse().unwrap();
-    assert!(matches!(size, 4096 | 16384) && (1..=120).contains(&seconds));
+    assert!(matches!(size, 4096 | 16384) && (1..=3600).contains(&seconds));
     assert!(width == 1 || (width == 4 && matches!(args[3].as_str(), "ltp" | "ltpepp")));
     let epoch = now();
     let frames: Vec<_> = (0..256)
@@ -555,7 +646,7 @@ fn stream(args: &[String]) {
                 report_to: None,
                 creation_time_ms: epoch,
                 sequence,
-                lifetime_ms: 300000,
+                lifetime_ms: 300000 + (seconds as u64).saturating_sub(120) * 1000,
                 payload: &payload,
             }
             .encode_with_crc32c()
@@ -572,6 +663,10 @@ fn stream(args: &[String]) {
             let mut bins = vec![0u64; seconds];
             let mut hist = vec![0u64; 100002];
             let mut received = 0;
+            let interval = env::var_os("PAIR_INTERVALS").is_some();
+            let mut delay = vec![[0u64; 3]; if interval { seconds } else { 0 }];
+            let mut snapshots = Vec::new();
+            let mut next = 1;
             if env::var_os("PAIR_DIAG").is_some() {
                 IDLE.set(Some((env::var_os("PAIR_ACTIVE").is_some(), 0, 0)));
             }
@@ -587,6 +682,20 @@ fn stream(args: &[String]) {
                     let now = Instant::now();
                     if let Some(bin) = bins.get_mut((now - start).as_secs() as usize) {
                         *bin += 1;
+                        if interval {
+                            let index = (now - start).as_secs() as usize;
+                            if index >= next {
+                                snapshots.push((index, snapshot(start)));
+                                next = index + 1;
+                            }
+                            let d = (now - submitted).as_nanos() as u64;
+                            let [min, sum, max] = &mut delay[index];
+                            if *bin == 1 || d < *min {
+                                *min = d;
+                            }
+                            *sum += d;
+                            *max = (*max).max(d);
+                        }
                     }
                     hist[(now - submitted).as_micros().min(100001) as usize] += 1;
                     received += 1;
@@ -595,7 +704,7 @@ fn stream(args: &[String]) {
             }
             let (_, empty, sleep_ns) = IDLE.get().unwrap_or_default();
             finished
-                .send((received, bins, hist, empty, sleep_ns))
+                .send((received, bins, hist, empty, sleep_ns, delay, snapshots))
                 .unwrap();
             gate.wait();
         });
@@ -605,6 +714,8 @@ fn stream(args: &[String]) {
         let rss = memory("VmRSS:");
         let before = cpu();
         let begin = Instant::now();
+        let interval = env::var_os("PAIR_INTERVALS").is_some();
+        let first = interval.then(|| snapshot(begin));
         let mut sent = 0;
         let mut repeats = 0;
         while begin.elapsed() < Duration::from_secs(seconds as u64) {
@@ -614,9 +725,23 @@ fn stream(args: &[String]) {
             sent += 4;
         }
         drop(tx);
-        let (received, bins, hist, empty, sleep_ns) = drained.recv().unwrap();
+        let (received, bins, hist, empty, sleep_ns, delay, snapshots) = drained.recv().unwrap();
         let elapsed = begin.elapsed().as_nanos();
         let used = cpu() - before;
+        let mut fields = String::new();
+        if let Some(first) = first {
+            let last = snapshot(begin);
+            let mut points = vec![(0, first)];
+            points.extend(snapshots);
+            points.push((seconds, last));
+            let values: Vec<[u64; 8]> = points
+                .into_iter()
+                .map(|(i, [ts, clock, bytes, rss, tasks, fds, written])| {
+                    [i as u64, ts, clock, bytes, rss, tasks, fds, written]
+                })
+                .collect();
+            fields = format!(r#","latency_ns":{delay:?},"samples":{values:?}"#);
+        }
         assert_eq!(sent, received);
         let percentile = |p: usize| {
             let mut total = 0;
@@ -630,7 +755,7 @@ fn stream(args: &[String]) {
         let peak = memory("VmHWM:");
         let p50 = percentile(50);
         let p95 = percentile(95);
-        signal(&format!("{{\"records\":{sent},\"elapsed_ns\":{elapsed},\"bins\":{bins:?},\"cpu_us\":{used},\"ready_kib\":{rss},\"peak_kib\":{peak},\"p50_us\":{p50},\"p95_us\":{p95},\"repeats\":{repeats},\"empty\":{empty},\"sleep_ns\":{sleep_ns}}}"));
+        signal(&format!("{{\"records\":{sent},\"elapsed_ns\":{elapsed},\"bins\":{bins:?},\"cpu_us\":{used},\"ready_kib\":{rss},\"peak_kib\":{peak},\"p50_us\":{p50},\"p95_us\":{p95},\"repeats\":{repeats},\"empty\":{empty},\"sleep_ns\":{sleep_ns}{fields}}}"));
         sync.wait();
         other.join().unwrap();
     });

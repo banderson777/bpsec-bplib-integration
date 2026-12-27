@@ -104,6 +104,19 @@ unsigned pair_window(Link *l, const BP_LtpFrame *frames, unsigned count)
     return repeats;
 }
 
+/** Only the owner may block. Protocol deadlines shorten the LTP wait. */
+int pair_wait(Link *l, unsigned wait_ms)
+{
+    if (l->packet) return BP_EppWait(l->packet, wait_ms);
+    return BP_LtpWait(l->rx, wait_ms);
+}
+
+/** Deliver directly from the validated packet buffer, in submission order. */
+int pair_drain(Link *l, unsigned budget, BP_EppAdmit admit, void *context)
+{
+    return BP_EppDrain(l->packet, budget, admit, context);
+}
+
 /** Return zero for an idle packet induct. The outer process bounds blocking calls. */
 size_t pair_receive(Link *l, uint8_t *buf, size_t cap)
 {

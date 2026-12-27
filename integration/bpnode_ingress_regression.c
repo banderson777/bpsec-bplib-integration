@@ -5,6 +5,63 @@
 #include <stdio.h>
 
 BPNode_AppData_t BPNode_AppData;
+#ifdef BPNODE_ENABLE_EPP
+#include "bpnode_epp.h"
+#include "bplib_epp_cla.h"
+#include <arpa/inet.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static unsigned admitted;
+static BPLib_CLA_ContactsTable_t epp_table;
+
+/** Reserve a local port while creating its connected peer. */
+static void check_direct_turn(void)
+{
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    socklen_t len = sizeof(addr);
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(fd >= 0 && !bind(fd, (struct sockaddr *)&addr, len));
+    assert(!getsockname(fd, (struct sockaddr *)&addr, &len));
+    BPNode_AppData.ConfigPtrs.ContactsConfigPtr = &epp_table;
+    BPLib_CLA_ContactsSet_t *cfg = &epp_table.ContactSet[0];
+    strcpy(cfg->ClaInAddr, "127.0.0.1");
+    strcpy(cfg->ClaOutAddr, "127.0.0.1");
+    cfg->ClaInPort = ntohs(addr.sin_port);
+    BP_EppLink *peer = BP_EppOpen(cfg->ClaInAddr, 0, cfg->ClaOutAddr, cfg->ClaInPort);
+    assert(peer && !close(fd));
+    cfg->ClaOutPort = BP_EppPort(peer);
+    BPNode_AppData.BplibInst.ContCtxt[0].Config.CLAType = BPLib_EPP_CLA;
+    BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 512;
+    assert(!unsetenv("BPNODE_WORKER_SLEEP_MS"));
+    const char *invalid[] = {"", "33", "0", "-1", "1x"};
+    for (unsigned i = 0; i < sizeof(invalid)/sizeof(*invalid); ++i)
+    {
+        assert(!setenv("BPNODE_EPP_RX_BUDGET", invalid[i], 1));
+        assert(BPNode_EppStart(0) != BPLIB_SUCCESS);
+    }
+    assert(!setenv("BPNODE_EPP_RX_BUDGET", "2", 1));
+    assert(BPNode_EppStart(0) == BPLIB_SUCCESS);
+    assert(!BPNode_EppTurn(0));
+    for (unsigned i = 0; i < 4; ++i) assert(!BP_EppSend(peer, "abc", 3));
+    BPNode_ClaIn_TaskMain(0);
+    assert(admitted == 2);
+    BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 24;
+    BPNode_ClaIn_TaskMain(0);
+    assert(admitted == 3);
+    BPNode_ClaIn_TaskMain(0);
+    assert(admitted == 4);
+    BPNode_EppStop(0);
+    assert(!BPNode_EppTurn(0));
+    assert(!setenv("BPNODE_WORKER_SLEEP_MS", "1", 1));
+    assert(BPNode_EppStart(0) == BPLIB_SUCCESS);
+    assert(BPNode_EppTurn(0) == 1);
+    BPNode_EppStop(0);
+    BPNode_EppStop(0);
+    BP_EppClose(peer);
+}
+#endif
+
 static unsigned calls;
 static const BPLib_Status_t *responses;
 static unsigned response_count;
@@ -34,7 +91,17 @@ BPLib_Status_t BPLib_TCPCLA_TryReceive(BPLib_TCPCLA_t *cla, void *buf, size_t ca
 }
 /** Stub bundle enqueueing; the failure cases exercise the transport before queue insertion. */
 BPLib_Status_t BPLib_CLA_Ingress(BPLib_Instance_t *inst, uint32_t id, const void *buf, size_t len, uint32_t timeout)
-{ (void)inst; (void)id; (void)buf; (void)len; (void)timeout; return BPLIB_SUCCESS; }
+{
+    (void)inst; (void)id; (void)buf; (void)len; (void)timeout;
+#ifdef BPNODE_ENABLE_EPP
+    if (inst->ContCtxt[id].Config.CLAType == BPLib_EPP_CLA)
+    {
+        assert(len == 3 && !memcmp(buf, "abc", 3));
+        ++admitted;
+    }
+#endif
+    return BPLIB_SUCCESS;
+}
 /** Accept the ingress performance entry without cFS instrumentation. */
 BPLib_Status_t BPLib_PL_PerfLogEntry(uint32_t id) { (void)id; return BPLIB_SUCCESS; }
 /** Accept the matching performance exit without cFS instrumentation. */
@@ -110,6 +177,9 @@ static void check_polls(const BPLib_Status_t *script, unsigned length, unsigned 
 /** Run the actual ingress task against instrumented transport and framework boundaries. */
 int main(void)
 {
+#ifdef BPNODE_ENABLE_EPP
+    check_direct_turn();
+#endif
     check_subscription_cleanup();
     BPNode_AppData.BplibInst.ContCtxt[0].Config.CLAType = BPLib_TCP_CLA;
     BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 100;

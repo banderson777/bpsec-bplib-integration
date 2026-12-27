@@ -1,5 +1,8 @@
 # Event-driven Rust packet processing on AlmaLinux
 
+See the [matched C and Rust comparison](alma-matched.md) for the subsequent
+C changes, adjustable test durations and three-minute measurements.
+
 **Rust delivered 64.52 Gbit/s of verified BP/EPP payload for 30 seconds**
 using 16 KiB records. With four sessions, LTP/UDP delivered 5.48 Gbit/s
 and LTP/EPP 5.55 Gbit/s. Every one-second bin in those three runs exceeded

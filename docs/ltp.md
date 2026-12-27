@@ -218,6 +218,12 @@ The native C headers are `integration/bplib_ltp_cla.h` and
 `bpnode/fsw/src/bpnode_ltp.h`. The disabled build rejects LTP contact
 startup and fails any attempted egress ticket.
 
+Use `BPNODE_LTP_RX_BUDGET` to cap C input processing at 1 through 32
+datagrams per poll (default 32). For example, `BPNODE_LTP_RX_BUDGET_0=4`
+overrides the default for contact zero. One completed admission ends the
+poll, even if credits remain. This setting does not change retransmission
+timers or the transmit window. See [matched CLA results](alma-matched.md).
+
 ## Rust library and native BPNode
 
 From the Rust checkout choose the required features. The Make variables

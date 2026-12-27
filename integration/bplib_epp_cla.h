@@ -35,4 +35,20 @@ void BP_EppClose(BP_EppLink *link);
 int BP_EppSend(BP_EppLink *link, const void *wire, size_t size);
 /** Nonblocking. Return bytes copied, zero on idle/no data, -1 on error. */
 int BP_EppPoll(BP_EppLink *link, void *wire, size_t capacity);
+/** Wait for either connected channel without consuming data. second may be
+ * NULL. Return 1 on readiness, 0 on timeout/interruption, -1 on error.
+ * The owner must keep the channels open. wait_ms may be 0..INT_MAX. */
+int BP_EppWaitPair(const BP_EppLink *first, const BP_EppLink *second, unsigned wait_ms);
+int BP_EppWait(const BP_EppLink *link, unsigned wait_ms);
+/** Create an independent Linux readiness watch or return -1. The caller
+ * closes the descriptor. Detach on channel close without pinning the port. */
+int BP_EppWatch(const BP_EppLink *link);
+
+/** Borrow one validated bundle only until the callback returns. Do not
+ * reenter or close the link. Return zero to continue or nonzero to stop
+ * with an error. Earlier admissions remain committed. */
+typedef int (*BP_EppAdmit)(void *context, const uint8_t *wire, size_t size);
+/** Process up to 1..32 datagrams including idle input. Stop on empty,
+ * malformed input, socket or admission failure. Return admissions or -1. */
+int BP_EppDrain(BP_EppLink *link, unsigned budget, BP_EppAdmit admit, void *context);
 #endif

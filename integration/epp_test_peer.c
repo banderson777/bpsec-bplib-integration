@@ -27,7 +27,7 @@ int main(int argc, char **argv)
         if (n < 0) break;
         if (!n)
         {
-            usleep(1000);
+            if (BP_EppWait(link, 1) < 0) break;
             continue;
         }
         if (BP_EppSend(link, wire, (size_t)n)) break;
