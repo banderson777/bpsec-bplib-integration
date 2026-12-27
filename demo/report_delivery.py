@@ -11,9 +11,9 @@ from report_secure_relays import coverage, write_csv
 from test_ion import require
 
 
-def checked(rows):
+def checked(rows, *, ion_forwarding=False):
     """Require publication in every successful new durable phase and nowhere else."""
-    result = matrix(rows)
+    result = matrix(rows, ion_forwarding=ion_forwarding)
     phases = [p for row in rows for p in row['phases']]
     for entry, phase in zip(result, phases, strict=True):
         value = phase.get('publish_ns')

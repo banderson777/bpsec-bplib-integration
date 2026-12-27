@@ -29,10 +29,14 @@ def export_experiments(root, target, rotate=False):
                     emit(dict(row, arm=arm))
 
 
-def matrix(rows):
+def matrix(rows, *, ion_forwarding=False):
     """Require complete coverage per revision and check the observed commit accounting."""
     required = {(arm, run, case) for run, case in expected() if '/' not in run
                 for arm in ('control', 'newgrid') if arm == 'newgrid' or not run.startswith('middle-')}
+    if ion_forwarding:
+        required = {k for k in required if k[0] == 'newgrid'}
+        required.update((arm, run.replace('middle-1-', 'middle-opaque-'), case)
+                        for arm, run, case in list(required) if run.startswith('middle-1-'))
     results = []
     for row in rows:
         key = row['arm'], row['run'], tuple(row['case'])
@@ -40,7 +44,8 @@ def matrix(rows):
         required.remove(key)
         grouped = row['arm'] == 'newgrid'
         require(row.get('window') == (4 if grouped else None), 'unexpected window')
-        for stats, phase in zip(list(protected(row)), row['phases'], strict=True):
+        checked = list(protected(row, ion_forwarding=ion_forwarding))
+        for stats, phase in zip(checked, row['phases'], strict=True):
             active = grouped and stats['phase'] != 'encrypted'
             if active:
                 sizes = [4]*4 if stats['phase'] == 'custody' else [1, 1, 4, 4, 4, 2]

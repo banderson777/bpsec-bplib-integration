@@ -22,7 +22,7 @@ for i, case in enumerate(cases()):
 PY
 )
         flags=()
-        if [[ $ion == 1 ]]; then flags=(--opaque-custody); fi
+        if [[ $ion == 1 && ${LAB_ION_DIRECT:-0} != 1 ]]; then flags=(--opaque-custody); fi
         name=middle-$ion-$parity
         python3 -u demo/compare_relays.py --ion-root "$I" --ion-libs "$ION_BSL" --hdtn-root "$H" \
             --c-peer "$T/peers/build/mixed_cla_peer" --rust-peer "$T/peers/rpeer" --port 20500 \

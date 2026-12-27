@@ -539,6 +539,9 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/report_relays.py` validates and reports the archived bursts. `demo/test_report_relays.py` checks the tables and rejection cases.
 - `scripts/compare_delivery.py` compares [durable file publication on AlmaLinux](alma-delivery.md) with one-second timers.
 - `demo/test_delivery_publication.py` injects staging, name and directory failures into the C publication path.
+- `demo/report_ion_cteb.py` checks the [direct ION custody matrix](alma-ion-cteb.md), its upstream failure controls and the updated CLA map.
+- `demo/test_ion_cteb.py` verifies refusal evidence and rejects changed blocks or incomplete direct runs.
+- `scripts/interrupt_ion_wrapped.sh` reruns the earlier opaque ION link-loss controls alongside the direct cases.
 - `demo/report_delivery.py` checks encrypted transfers, publication timing and the directional CLA map.
 - `demo/test_delivery_metrics.py` checks coverage, timing, native trials and simulated contacts.
 - `demo/orbital_links.py` applies range, visibility and a finite link rate to two real UDP paths.

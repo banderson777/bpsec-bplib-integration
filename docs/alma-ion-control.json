@@ -1,0 +1,89 @@
+[
+  {
+    "stage": "before",
+    "case": [
+      "udp",
+      "C",
+      "ION"
+    ],
+    "license": "Apache-2.0",
+    "rewritten_admin": [
+      10,
+      17
+    ],
+    "pending": [
+      4,
+      4,
+      0,
+      0
+    ]
+  },
+  {
+    "stage": "before",
+    "case": [
+      "udp",
+      "ION",
+      "Rust"
+    ],
+    "license": "Apache-2.0",
+    "rewritten_admin": [
+      10,
+      16
+    ],
+    "pending": [
+      4,
+      4,
+      0,
+      0
+    ]
+  },
+  {
+    "stage": "before",
+    "case": [
+      "udp",
+      "ION",
+      "ION"
+    ],
+    "license": "Apache-2.0",
+    "rewritten_admin": [
+      10,
+      17
+    ],
+    "pending": [
+      4,
+      4,
+      0,
+      0
+    ]
+  },
+  {
+    "stage": "check",
+    "case": [
+      "udp",
+      "C",
+      "ION"
+    ],
+    "license": "Apache-2.0",
+    "cteb_checks": 32
+  },
+  {
+    "stage": "check",
+    "case": [
+      "udp",
+      "ION",
+      "Rust"
+    ],
+    "license": "Apache-2.0",
+    "cteb_checks": 32
+  },
+  {
+    "stage": "check",
+    "case": [
+      "udp",
+      "ION",
+      "ION"
+    ],
+    "license": "Apache-2.0",
+    "cteb_checks": 32
+  }
+]

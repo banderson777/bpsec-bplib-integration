@@ -21,7 +21,7 @@ fetch_source() {
     git -C "$1" checkout -q --detach FETCH_HEAD
     [[ $(git -C "$1" rev-parse HEAD) == "$3" ]]
 }
-fetch_source ion-src https://github.com/nasa-jpl/ION-DTN.git bf306f1fb233561fc248c1d07565b10e7ecb3fb0
+fetch_source ion-src https://github.com/banderson777/ION-DTN.git 235b8020127843b9fde48fe1ad9ce053dfcdafa4
 fetch_source bsl-src https://github.com/NASA-AMMOS/BSL.git 3e536c49f1d19301b07d0e6b3874f905a7bcf4e7
 
 # The shallow BSL checkout has no version tag for CMake's git describe.
@@ -39,8 +39,10 @@ export LD_LIBRARY_PATH="$prefix/lib64:$deps/lib64:$deps/lib/x86_64-linux-gnu${LD
 export LDFLAGS="-L$deps/lib64 -L$deps/lib/x86_64-linux-gnu ${LDFLAGS:-}"
 cd ion-src
 autoreconf -fi
-./configure --prefix="$lab/ion" --disable-man-pages --with-bsl
+# The full interoperability lab includes the optional, deprecated BIBE adapter.
+./configure --prefix="$lab/ion" --disable-man-pages --with-bsl --enable-bibe
 grep -q '^#define USING_BSL 1' config.h
 make -j "$jobs"
 make install
+test -x "$lab/ion/bin/bibeadmin" && test -x "$lab/ion/bin/bibeclo" || exit 1
 echo "ION installed under $lab/ion with BSL under $prefix/lib64"

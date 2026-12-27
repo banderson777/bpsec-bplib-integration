@@ -43,13 +43,17 @@ def expected():
     return keys
 
 
-def protected(row):
+def protected(row, *, ion_forwarding=False):
     """Verify custody outcomes and account across process replacement."""
     mode, tx, rx = row['case']
     run = row['run']
     middle = run.startswith('middle-')
-    gap = run == 'iondirect'
-    opaque = run == 'tunnel' or (middle and 'ION' in row['case'])
+    gap = run == 'iondirect' and not ion_forwarding
+    opaque = run == 'tunnel' or (middle and 'ION' in row['case'] and
+                                 (not ion_forwarding or run.startswith('middle-opaque-')))
+    if ion_forwarding:
+        require(row.get('cteb_checks') == 32 and 'changed_cteb' not in row and
+                'rewritten_admin' not in row and 'pending' not in row, 'CTEB equality')
     require(row['opaque'] is opaque and row.get('interrupt_link', False) is middle, 'profile')
     require(row['boundary'] == boundary(mode) and row['tamper'] is True, 'boundary or tamper check')
     phases = row['phases']

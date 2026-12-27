@@ -22,7 +22,7 @@ def outstanding(folder, offered=1):
     return counts
 
 
-def collect(root):
+def collect(root, *, ion_forwarding=False):
     """Export reviewed measurement fields and refuse unknown failures."""
     files = [root/name/'results.jsonl' for name in ('native', 'iondirect', 'tunnel')]
     for pattern in ('middle-*/results.jsonl', 'ab/*/results.jsonl', 'secure-ab/*/results.jsonl'):
@@ -34,11 +34,22 @@ def collect(root):
             row = json.loads(line)
             case = tuple(row['case'])
             require(case in valid, 'unexpected case')
-            if run == 'iondirect':
+            if run == 'iondirect' and not ion_forwarding:
                 require(row.get('changed_cteb') and row.pop('error') ==
                         'ValueError custody transfer block changed in transit', 'unrecognized gap')
                 row['pending'] = outstanding(path.parent/'-'.join(case), row.get('window', 1))
             require('error' not in row, f"{run} {case} failed")
+            if ion_forwarding:
+                counts = []
+                for node, peer in enumerate(case[1:], 16):
+                    if peer != 'ION':
+                        continue
+                    log = (path.parent/'-'.join(case)/str(node)/'ion.log').read_bytes()
+                    refused = log.count(b'CTEB: Custody refused by policy, custodian: ipn:10.0')
+                    require(b'CTEB: Accepting custody' not in log and
+                            log.count(b'CTEB: Custody refused') == refused, 'unexpected policy decision')
+                    counts.append(refused)
+                row['ion_refusals'] = counts
             yield dict(row, run=run, license='Apache-2.0')
 
 

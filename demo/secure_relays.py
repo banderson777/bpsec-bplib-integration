@@ -80,6 +80,28 @@ def drop_attempt(sock, base, frame, namespace, middle):
         command('nft', 'delete', 'chain', *chain)
 
 
+def check_cteb(original, returned, row):
+    """Compare one complete decoded type-13 block, including its exact body and CRC."""
+    def blocks(wire):
+        """Keep all occurrences so a duplicated offer cannot be accepted."""
+        return [b for b in cbor2.loads(wire)[1:] if b[0] == 13]
+
+    expected, actual = blocks(original), blocks(returned)
+    require(len(expected) == 1, 'source custody block')
+    if expected != actual:
+        row['changed_cteb'] = True
+        # Record only the diagnostic for this lab's two known relay IDs.
+        if len(actual) == 1:
+            before = cbor2.loads(expected[0][4])
+            after = cbor2.loads(actual[0][4])
+            for node in (16, 17):
+                if (isinstance(before, list) and len(before) == 3 and before[0] == 17 and
+                        before[2] == [2, [10, 0]] and after == [17, before[1], [2, [node, 0]]]):
+                    row['rewritten_admin'] = [10, node]
+        raise ValueError('custody transfer block changed in transit')
+    row['cteb_checks'] = row.get('cteb_checks', 0)+1
+
+
 def exercise(args, case, folder, base, profile, row, sock, stack, clocks, snapshot):
     """Run encryption, durable acceptance, then service outage and source recovery."""
     epoch = time.time_ns()//1000000 - 946684800000
@@ -197,15 +219,7 @@ def exercise(args, case, folder, base, profile, row, sock, stack, clocks, snapsh
                         outer[-1][0] == 1 and outer[-1][4] == frame, 'outer delivery')
                 received = outer[-1][4]
             if index:
-                def requests(wire):
-                    """Compare original and returned custody bodies before any positive decision."""
-                    return [b[4] for b in cbor2.loads(wire)[1:] if b[0] == 13]
-
-                expected, actual = requests(frame), requests(received)
-                require(len(expected) == 1, 'source custody block')
-                if expected != actual:
-                    row['changed_cteb'] = True
-                    raise ValueError('custody transfer block changed in transit')
+                check_cteb(frame, received, row)
             op = (b'L' if seq == last else b'F') if grouped else b'D'
             ack = sink.call(op, seq, received)
             if index:
