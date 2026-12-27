@@ -1,5 +1,8 @@
 # Mixed 20-node convergence-layer regression
 
+See the [AlmaLinux orbital rerun](alma-orbit.md) for encrypted endpoint custody,
+source restart, one-second timers and per-hop measurements with the updated HDTN and ION builds.
+
 On December 15, 2026, **48 of 48** protected BPv7 bundles crossed a fixed
 19-link route on one AlmaLinux 10.3 VM. Each pass started 20 fresh logical
 nodes. Every bundle traversed all eight link configurations. The

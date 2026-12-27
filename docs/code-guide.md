@@ -548,6 +548,9 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `scripts/interrupt_ion_wrapped.sh` reruns the earlier opaque ION link-loss controls alongside the direct cases.
 - `demo/report_delivery.py` checks encrypted transfers, publication timing and the directional CLA map.
 - `demo/test_delivery_metrics.py` checks coverage, timing, native trials and simulated contacts.
+- `demo/test_orbit_custody.py` exercises encrypted [orbital custody](alma-orbit.md) with the compiled endpoints in `scripts/secure_relay.rs`.
+- `demo/orbit_meter.py` records IPv4 and process measurements in the private network namespace.
+- `demo/report_orbit.py` validates the orbital records and exports hop measurements. `demo/test_orbit_report.py` checks rejection of incomplete results.
 - `demo/orbital_links.py` applies range, visibility and a finite link rate to two real UDP paths.
 - `demo/test_mixed_cla.py` drives the [20-node regression](mixed20.md) and checks protected blocks and native relay counters across 19 links.
 - `demo/cla_certs.py` issues short-lived TLS identities for the loopback tests.

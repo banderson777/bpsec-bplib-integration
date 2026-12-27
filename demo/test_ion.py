@@ -35,7 +35,7 @@ def udp(port=0):
 
 
 @contextmanager
-def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', relay=False):
+def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', relay=False, transit=False):
     """Start one private ION instance and stop only its local services."""
     work.mkdir(mode=0o700)
     if policy:
@@ -62,6 +62,9 @@ def ion(args, work, node, peer, port, policy='', *, induct=None, outduct='udp', 
     out = f'{HOST}:{port}'
     protocols = ''.join(f'a protocol {name} 1400 100\n'
                         for name in sorted({incoming, outduct}))
+    if transit:
+        # The destination alone may accept offers from ipn:10.0 in this lab.
+        protocols += 'a cbraccept custodian ipn:999.0\n'
     (work / 'bprc').write_text(
         f"1\na scheme ipn 'ipnfw' 'ipnadminep'\na endpoint ipn:{node}.0 x\n"
         f"a endpoint ipn:{node}.1 q\n{protocols}"

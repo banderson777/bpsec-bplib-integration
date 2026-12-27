@@ -6,12 +6,15 @@ use bpsec_bplib_rust::{
     bundle::{Bundle, Ipn},
     custody::{self, CustodyTransfer},
     host_custody::{delivery, Store},
+    read_stcp_frame,
+    tcpcl::{send_bundle, SessionInit},
+    tcpcl_tls::negotiate,
 };
 use bpsec_crypto::{SoftwareCryptoProvider, Usage};
 use std::{
     env,
     io::{self, Read, Write},
-    net::UdpSocket,
+    net::{TcpListener, TcpStream, UdpSocket},
     path::Path,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -43,6 +46,9 @@ fn main() -> Result<()> {
     let mac = SoftwareCryptoProvider::load("bib", Usage::Integrity)?;
     let path = Path::new("custody.db");
     let mut store = Store::open(path)?;
+    let mut session = None;
+    let mut listener = None;
+    let mut incoming = None;
     let mut outgoing = Vec::new();
     let mut ready = std::collections::VecDeque::new();
     let publish = env::var_os("LAB_PUBLISH").is_some();
@@ -89,6 +95,48 @@ fn main() -> Result<()> {
         frame.extend_from_slice(&plain);
         let mut result = Vec::new();
         match head[0] {
+            // Orbital lab only. Keep the same outer CLAs as the native 20-node run.
+            b'C' if source && session.is_none() => {
+                match TcpStream::connect(("127.0.0.1", u16::try_from(seq)?)) {
+                    Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
+                        result.extend_from_slice(b"closed");
+                    }
+                    Err(e) => return Err(e.into()),
+                    Ok(stream) => {
+                        stream.set_nodelay(true)?;
+                        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+                        let local = SessionInit {
+                            node_id: "ipn:10.0".into(),
+                            keepalive_seconds: 0,
+                            segment_mru: 512,
+                            transfer_mru: 17000,
+                        };
+                        let (socket, peer) = negotiate(stream, true, &local, None)?;
+                        assert_eq!(peer.node_id, "ipn:11.0");
+                        session = Some((socket, peer));
+                    }
+                }
+            }
+            b'T' if source && durable => {
+                let (socket, peer) = session.as_mut().ok_or("no TCPCL session")?;
+                assert_eq!(
+                    store.protected_retry(&frame)?.as_deref(),
+                    Some(packet.as_slice())
+                );
+                send_bundle(socket, peer, seq, 512, &packet)?;
+            }
+            b'N' if !source && listener.is_none() => {
+                listener = Some(TcpListener::bind(("127.0.0.1", u16::try_from(seq)?))?);
+            }
+            b'W' if !source => {
+                if incoming.is_none() {
+                    let (stream, _) = listener.as_ref().ok_or("no STCP listener")?.accept()?;
+                    stream.set_read_timeout(Some(Duration::from_secs(6)))?;
+                    incoming = Some(stream);
+                }
+                result = read_stcp_frame(incoming.as_mut().unwrap(), 17000)?;
+            }
             b'P' | b'B' if source && durable => {
                 assert!(outgoing.len() < 8 && ready.is_empty());
                 outgoing.push((seq, frame, bpsec::protect(&enc, &plain)?));

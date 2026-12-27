@@ -49,10 +49,11 @@ def launch(stack, folder, command, markers, env=None):
         if status is not None:
             break
         time.sleep(0.03)
-    raise RuntimeError(f'node {folder.name} startup failed (status {status})')
+    detail = path.read_text(errors='replace')[-400:]
+    raise RuntimeError(f'node {folder.name} startup failed (status {status}) {detail}')
 
 
-def hdtn(stack, root, folder, base):
+def hdtn(stack, root, folder, base, *, transit=False):
     """Route UDP ingress to the adjacent ION TCPCLv3 induct."""
     configure_route(root, folder, 14)
     path = folder / 'hdtn.json'
@@ -70,7 +71,8 @@ def hdtn(stack, root, folder, base):
     return launch(stack, folder, [root / 'build/module/hdtn_one_process/hdtn-one-process',
                   '--hdtn-config-file=hdtn.json', '--contact-plan-file=plan.json'],
                   [b'New Outduct Next Hop is 15', b'Ingress sending bundles to egress for outductArrayIndex=0'],
-                  dict(os.environ, HDTN_SOURCE_ROOT=str(root)))
+                  dict(os.environ, HDTN_SOURCE_ROOT=str(root),
+                       **({'HDTN_CCS_TRANSIT': '1'} if transit else {})))
 
 
 def identity(frame):
@@ -103,6 +105,25 @@ def verify(work, peers, mode, offers):
                 require(identity(opened) == uid, 'delivery tuple changed')
                 check_delivery(opened, body, 10, 50)
     return hashlib.sha256(b''.join(offers)).hexdigest()
+
+
+def relay_counts(work, count):
+    """Require native ION and HDTN statistics to account for the complete batch."""
+    hdtn_log = (work / '14/console.log').read_text(errors='replace')
+    hdtn_counts = {}
+    for name in ('m_ingressBundleCount:', 'totalBundlesSentAndAcked'):
+        counts = re.findall(rf'{name}\s+(\d+)\b', hdtn_log)
+        require(counts and int(counts[-1]) == count, f'HDTN count mismatch {name}')
+        hdtn_counts[name.rstrip(':')] = int(counts[-1])
+    counters = {}
+    for n in (13, 15, 16):
+        log = (work / str(n) / 'ion.log').read_text(errors='replace')
+        snapshot = log.split('Start of statistics snapshot...')[-1]
+        counters[n] = {event: int(value) for event, value in re.findall(
+            r'\[x\] (rcv|xmt|fwd) from .*\(\+\) (\d+) ', snapshot)}
+        require(counters[n] == dict(rcv=count, fwd=count, xmt=count),
+                f'ION {n} count mismatch {counters[n]}')
+    return hdtn_counts, counters
 
 
 def trial(args, work, base, source, mode):
@@ -160,20 +181,7 @@ def trial(args, work, base, source, mode):
         finished = time.monotonic()
         # Let ION flush pending transfer statistics before bpstats runs on teardown.
         time.sleep(1.5)
-    hdtn_log = (work / '14/console.log').read_text(errors='replace')
-    hdtn_counts = {}
-    for name in ('m_ingressBundleCount:', 'totalBundlesSentAndAcked'):
-        counts = re.findall(rf'{name}\s+(\d+)\b', hdtn_log)
-        require(counts and int(counts[-1]) == len(sizes), f'HDTN count mismatch {name}')
-        hdtn_counts[name.rstrip(':')] = int(counts[-1])
-    counters = {}
-    for n in (13, 15, 16):
-        log = (work / str(n) / 'ion.log').read_text(errors='replace')
-        snapshot = log.split('Start of statistics snapshot...')[-1]
-        counters[n] = {event: int(count) for event, count in re.findall(
-            r'\[x\] (rcv|xmt|fwd) from .*\(\+\) (\d+) ', snapshot)}
-        require(counters[n] == dict(rcv=len(sizes), fwd=len(sizes), xmt=len(sizes)),
-                f'ION {n} count mismatch {counters[n]}')
+    hdtn_counts, counters = relay_counts(work, len(sizes))
     digest = verify(work, peers, mode, offers)
     extra = {}
     if orbit:

@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise durable, encrypted endpoint custody on the mixed 20-node orbital route."""
+import argparse
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import signal
+import struct
+import sys
+import tempfile
+import time
+
+from cla_certs import certificates
+from orbit_meter import RouteMeter
+from orbital_links import Contact, offset
+from relay_metrics import private_network
+from secure_relays import Endpoint, check_cteb
+from test_ion import check_security, damage, ion, isolated, require
+from test_mixed_cla import LINKS, NODES, hdtn, identity, launch, layout, relay_counts
+
+COUNT = 16
+SIZE = 4096
+CLOCK = time.monotonic_ns
+
+
+def verify_frame(original, wire, checks):
+    """Compare the immutable security targets and the complete custody block."""
+    seq = identity(original)[1]
+    body = bytes((i+seq) % 256 for i in range(SIZE))
+    require(check_security(original, 'bcb', body) == check_security(wire, 'bcb', body),
+            'changed primary, BCB or encrypted target')
+    check_cteb(original, wire, checks)
+
+
+def verify_relays(work, peers, frames, result):
+    """Check transit policy and unique creation tuples at every observable boundary."""
+    result['hdtn'], result['ion'] = relay_counts(work, COUNT)
+    refused = {}
+    for node in NODES[1:-1]:
+        folder = work/str(node)
+        if peers[node] == 'ION':
+            log = (folder/'ion.log').read_bytes()
+            # forwardBundle runs the policy once on arrival and again for the static exit.
+            refused[node] = log.count(b'CTEB: Custody refused by policy, custodian: ipn:10.0')
+            require(refused[node] == log.count(b'CTEB: Custody refused') == 2*COUNT and
+                    b'CTEB: Accepting custody' not in log, f'ION {node} policy {refused}')
+        elif peers[node] == 'HDTN':
+            log = (folder/'console.log').read_bytes()
+            require(b'out of bounds' not in log.lower(), 'HDTN startup order')
+        else:
+            expected = {identity(frame): frame for frame in frames}
+            for i in range(COUNT):
+                wire = (folder/f'wire-{i}').read_bytes()
+                verify_frame(expected.pop(identity(wire)), wire, result)
+            require(not expected, f'incomplete relay {node}')
+    result['refusals'] = refused
+
+
+def transport(args, stack, work, peers, base, node):
+    """Launch one fixed-route relay, enabling only endpoint custody."""
+    incoming, outgoing = LINKS[node-1], LINKS[node]
+    folder = work/str(node)
+    if peers[node] == 'ION':
+        return stack.enter_context(ion(args, folder, node, node+1, base+2*(node+1),
+                                       induct=(incoming, base+2*node), outduct=outgoing,
+                                       relay=True, transit=True))
+    if peers[node] == 'HDTN':
+        return hdtn(stack, args.hdtn_root, folder, base, transit=True)
+    exe = args.c_peer if peers[node] == 'C' else args.rust_peer
+    return launch(stack, folder, [exe, str(node), incoming, outgoing, str(base+offset(node)),
+                                  str(COUNT), 'bcb'], [b'ready\n'])
+
+
+def endpoints(args, stack, work, base):
+    """Bind the sink before starting relays. Keep BCB and BIB keys at the ends."""
+    epoch = time.time_ns()//1000000 - 946684800000
+    for role, node in [('source', 10), ('sink', 50)]:
+        (work/role).symlink_to(str(node), target_is_directory=True)
+    for name, size in [('bib', 64), ('bcb', 32)]:
+        material = os.urandom(size)
+        for role in ('source', 'sink'):
+            (work/role/name).write_bytes(material)
+    sink = Endpoint(stack, args.secure_endpoint, work, 'sink', epoch, base)
+    sink.call(b'N', base+offset(50)+100)
+    return sink, epoch
+
+
+def exercise(args, stack, work, peers, base, processes, result):
+    """Recover one refused connection then gate each release on an authenticated CCS."""
+    sink, epoch = endpoints(args, stack, work, base)
+    for n in reversed(NODES[2:-1]):
+        processes[n] = transport(args, stack, work, peers, base, n)
+
+    def start():
+        """Use the same epoch, port, keys and store on both source launches."""
+        return Endpoint(stack, args.secure_endpoint, work, 'source', epoch, base)
+
+    source = start()
+    lost = CLOCK()
+    first = source.call(b'S', 17)
+    require(source.call(b'C', base+22) == b'closed', 'expected unavailable first hop')
+    sink.call(b'X', 17, damage(first))
+    source.stop()
+    require(source.proc.returncode == -signal.SIGKILL, 'source did not die')
+    processes[11] = transport(args, stack, work, peers, base, 11)
+    source = start()
+    require(not source.call(b'C', base+22), 'first hop still down')
+    meter = RouteMeter(stack, args.network, base, work)
+    require(source.call(b'R', 17) == first, 'restart lost exact ciphertext')
+    result['retry_ns'] = CLOCK()-lost
+    require(result['retry_ns'] >= 999000000, 'early restart retry')
+    frames, starts, elapsed, release = [], {}, [], []
+    initial = meter.cpu()
+    begin = CLOCK()
+    sent = time.time_ns()
+    ccs_ip = 0
+    for group in range(17, 17+COUNT, 4):
+        for seq in range(group, group+4):
+            starts[seq] = CLOCK()
+            frame = first if seq == 17 else source.call(b'S', seq)
+            frames.append(frame)
+            source.call(b'T', seq, frame)
+        for seq in range(group, group+4):
+            wire = sink.call(b'W', seq)
+            elapsed.append(CLOCK()-starts[seq])
+            verify_frame(frames[seq-17], wire, result)
+            ack, = struct.unpack('!I', sink.call(b'D', seq, wire))
+            require(ack > 0, 'missing custody signal')
+            ccs_ip += ack+28
+            source.call(b'A', seq)
+            release.append(CLOCK()-starts[seq])
+    finished = CLOCK()
+    cpu = {n: (ns-initial[n])/1e9 for n, ns in meter.cpu().items()}
+    source.call(b'V', 0)
+    sink.call(b'V', COUNT)
+    publish, = struct.unpack('!Q', sink.call(b'P', 0))
+    commits, accept = struct.unpack('!QQ', sink.call(b'M', 0))
+    require(commits == COUNT and publish > 0, 'missing durable publication')
+    require(len(list((work/'50').glob('record-*.adu'))) == COUNT, 'file count')
+    time.sleep(.15)
+    hops = meter.report(SIZE*COUNT, sent)
+    result.update(links=hops, ready=meter.samples.ready, peak=meter.samples.peak,
+                  cpu_s=cpu, cpu_pct=sum(cpu.values())*1e11/(finished-begin),
+                  exchange_ns=finished-begin, recovery_ns=finished-lost, ccs_ip=ccs_ip,
+                  latency_ns=elapsed, release_ns=release, publish_ns=publish, accept_ns=accept,
+                  delivered=COUNT, size=SIZE, source_pending=0, reopened=COUNT,
+                  tamper_rejected=['BCB', 'CCS'], exact_retry=True)
+    return frames
+
+
+def trial(args, work, base, variant):
+    """Start twenty fresh nodes and refuse partial evidence."""
+    peers = layout(variant)
+    peers[10] = peers[50] = 'Rust'
+    result = dict(nodes=peers, layout=variant, license='Apache-2.0', timer_ms=1000)
+    for n in NODES:
+        if peers[n] != 'ION':
+            (work/str(n)).mkdir()
+    certificates(work)
+    processes = {}
+    with ExitStack() as stack:
+        contact = Contact(stack, base)
+        try:
+            frames = exercise(args, stack, work, peers, base, processes, result)
+            for node, proc in processes.items():
+                if peers[node] in ('C', 'Rust'):
+                    require(proc.wait(timeout=8) == 0, f'failed {node}')
+            require(processes[14].poll() is None, 'HDTN exited')
+            time.sleep(1.5)
+        except Exception:
+            for path in sorted(work.glob('[0-9]*/*')):
+                if path.name in ('events', 'console.log'):
+                    print(path.parent.name, path.read_text(errors='replace')[-300:], file=sys.stderr)
+            raise
+    result['contacts'] = contact.report()
+    verify_relays(work, peers, frames, result)
+    return result
+
+
+def run(args):
+    """Run the two alternating relay layouts on an isolated loopback device."""
+    os.environ['LAB_PUBLISH'] = '1'
+    args.network = private_network()
+    rows = []
+    for i, variant in enumerate(('C', 'Rust', 'Rust', 'C', 'C', 'Rust')):
+        with tempfile.TemporaryDirectory(prefix='custody20-') as tmp:
+            print('layout', variant, file=sys.stderr, flush=True)
+            rows.append(dict(trial(args, Path(tmp), 21000+200*i, variant), round=i//2+1))
+    print(json.dumps(rows, indent=2))
+    return 0
+
+
+def main():
+    """Resolve test binaries before changing into private working directories."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ('ion-root', 'hdtn-root', 'c-peer', 'rust-peer', 'secure-endpoint'):
+        parser.add_argument('--'+option, type=lambda value: Path(value).resolve(), required=True)
+    parser.add_argument('--ion-libs', default='')
+    return isolated(run, parser.parse_args())
+
+
+if __name__ == '__main__':
+    sys.exit(main())
