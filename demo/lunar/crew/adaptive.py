@@ -2,6 +2,8 @@
 """Queue feedback and timestamp-based preview scheduling for the isolated crew lab."""
 
 import json
+import math
+import os
 import queue
 import threading
 import time
@@ -27,7 +29,7 @@ class Feedback:
         self.since = None
         self.last = None
 
-    def sample(self, now, depth):
+    def sample(self, now, depth, pressure=0):
         """Publish a preference at the existing storage monitor cadence."""
         if depth < 0:
             raise ValueError("negative queue depth")
@@ -35,9 +37,9 @@ class Feedback:
             self.since = None
             self.rate = 3200
         self.last = now
-        if depth >= self.high:
+        if depth >= self.high or pressure == 2:
             self.rate = 3200
-        if depth <= self.low:
+        if depth <= self.low and pressure == 0:
             if self.since is None:
                 self.since = now
             if now - self.since >= self.recovery:
@@ -47,6 +49,37 @@ class Feedback:
         atomic(self.work / "rover.json", [now, depth, self.rate])
         with (self.work / "feedback.jsonl").open("a") as log:
             print(json.dumps([now, depth, self.rate]), file=log)
+
+
+class PreviewGuard:
+    """Reserve time for propagation jitter using unpaced receiver progress."""
+
+    def __init__(self, work, start, target_ms, reserve_ms):
+        """Require an extra 100 ms of headroom before starting the recovery dwell."""
+        if not 0 < reserve_ms < target_ms - 100:
+            raise ValueError("invalid playout reserve")
+        self.limit = target_ms - reserve_ms
+        self.work, self.start = work, start
+
+    @classmethod
+    def configured(cls, work, start):
+        """Keep depth-only behavior available without buffered playout."""
+        reserve = int(os.getenv("LUNAR_HEADROOM_MS", "0"))
+        return cls(work, start, int(os.getenv("LUNAR_PLAYOUT_MS", "0")), reserve) if reserve else None
+
+    def age(self, now):
+        """Age the newest complete frame through a receiver stall, including initial startup."""
+        try:
+            origin = json.loads((self.work / "latest.json").read_text())
+        except FileNotFoundError:
+            origin = self.start
+        return (now - origin) * 1000
+
+    def pressure(self, age):
+        """Return clear, inhibit recovery, or downshift, treating clock faults as stale."""
+        if not math.isfinite(age) or age < 0 or age >= self.limit:
+            return 2
+        return int(age >= self.limit - 100)
 
 
 def choose(work, now):
@@ -74,10 +107,14 @@ def validate_ladder(high, low):
 class Playout:
     """Keep one bounded producer queue per decoder and time only the publisher."""
 
-    def __init__(self, publish, delay_ms, slots=32):
+    def __init__(self, publish, delay_ms, slots=32, stretch_ms=0):
         """Use absolute source deadlines and one writer for the latest JPEG."""
         if not 1 <= slots <= 128 or not 1 <= delay_ms <= 5000:
             raise ValueError("invalid playback bounds")
+        if not 0 <= stretch_ms <= 500 or (stretch_ms and slots < 12):
+            raise ValueError("invalid playout stretch")
+        self.stretch_ms = stretch_ms
+        self.ending = threading.Event()
         self.delay = delay_ms / 1000
         self.pending = queue.Queue(slots)
         self.publish = publish
@@ -103,13 +140,23 @@ class Playout:
         """Allow up to double-speed recovery after a late arrival."""
         return target if previous is None else max(target, previous + 0.025)
 
+    def paced(self, target, previous, depth):
+        """Slow briefly on low water, coast until refill, then recover the source clock."""
+        due = self.due(target, previous)
+        if previous is None or not self.stretch_ms or self.ending.is_set() or depth >= 10:
+            return due
+        # At 20 fps ten queued images cover half a second. Stretch only if
+        # fewer than eight remain. Never add more than the configured drift.
+        period = 0.085 if depth < 8 else 0.050
+        return max(due, min(target + self.stretch_ms / 1000, previous + period))
+
     def run(self):
         """Drain without sleeping on the GStreamer streaming thread."""
         previous = None
         try:
             while (item := self.pending.get()) is not None:
                 target, record = item
-                seconds = self.due(target, previous) - time.monotonic()
+                seconds = self.paced(target, previous, self.pending.qsize()) - time.monotonic()
                 if seconds > 0:
                     time.sleep(seconds)
                 self.publish(record)
@@ -119,6 +166,7 @@ class Playout:
 
     def finish(self):
         """Require all queued records to be published before verification."""
+        self.ending.set()
         self.pending.put(None, timeout=6)
         self.thread.join(timeout=7)
         if self.error or self.thread.is_alive():

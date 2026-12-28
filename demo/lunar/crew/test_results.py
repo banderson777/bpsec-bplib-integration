@@ -41,6 +41,48 @@ class Independent(unittest.TestCase):
         self.assertEqual(full["sha256"], PASS["sha256"])
         self.assertEqual([v["frames"] for v in full["crew"]["views"]], [3600] * 3)
 
+    def test_stalls(self):
+        """Require full frame, identity, custody, timing and queue evidence."""
+        path = Path(__file__).resolve().parents[3] / "docs/lunar13-stalls.json"
+        data = json.loads(path.read_text())
+        for trace in data["canberra_trace"].values():
+            self.assertGreater(trace["offers"], 0)
+        for name in ("control", "guard_on", "guard_off", "retry_on", "retry_off", "with_ct", "no_ct"):
+            case = data[name]
+            self.assertEqual(case["custody"], name not in ("guard_off", "retry_off", "no_ct"))
+            self.assertEqual(len(case["rust_module_sha256"]), 64)
+            self.assertEqual(len(case["timing"]["fixed_replay"]), 3)
+            self.assertEqual(case["cte_mode"], "required" if case["custody"] else "forbidden")
+            self.assertEqual({c["station"] for c in case["contacts"]}, {7, 8, 9, 10})
+            self.assertEqual({c["orbiter"] for c in case["contacts"]}, {4, 5, 6})
+            stretch = 400 if name in ("with_ct", "no_ct") else 0
+            for v in case["crew"]["views"]:
+                self.assertEqual(v["measurements"]["playback"]["stretch_ms"], stretch)
+            self.assertEqual(bool(case["reverse_bp_packets"]), case["custody"])
+            self.assertEqual(len(case["usage"]), 13)
+            self.assertEqual(case["timing"]["matched"], case["records"] - 3)
+            self.assertEqual(set(case["timing"]["stations"]), {"7", "8", "9", "10"})
+            self.assertEqual(set(case["final_pending"].values()), {0})
+            self.assertTrue(case["distinct_sessions_and_keys"])
+            self.assertEqual(case["storage_check"], "ok")
+            self.assertEqual(len(case["crew"]["views"]), 3)
+            for v in case["crew"]["views"]:
+                m = v["measurements"]
+                self.assertEqual(v["frames"], 3600)
+                self.assertEqual(m["playback"]["target_ms"], 2250)
+                self.assertLessEqual(m["playback"]["peak_frames"], 32)
+                self.assertEqual(m["over_server_limit"], 0)
+                self.assertLess(v["first_picture_s"], v["source_end_s"])
+            first = case["crew"]["views"][0]["measurements"]
+            self.assertEqual(first["adaptation"]["verified_frames"], 3600)
+            self.assertAlmostEqual(
+                case["timing"]["largest_publication_gaps_ms"][0]["published"],
+                first["publication_interval_ms"]["maximum"], delta=.001,
+            )
+            if name != "control":
+                self.assertEqual(case["feedback_config"]["reserve_ms"], 400)
+                self.assertTrue(case["timing"]["preview_age_ms"])
+
     def test_adaptive(self):
         """Require matched inputs and complete, paced, bit-exact representation changes."""
         path = Path(__file__).resolve().parents[3] / "docs/lunar13-adaptive.json"

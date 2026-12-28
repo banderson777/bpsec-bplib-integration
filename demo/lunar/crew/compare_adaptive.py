@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from crew.adaptive import Feedback
+from crew.adaptive import Feedback, PreviewGuard
 from crew.uhd_results import read_pass
 
 
-def aggregate(name, full=True):
+def aggregate(name, full=True, reserve_ms=0):
     """Require the recorded monitor preferences to replay correctly with each experiment's settings."""
     root = Path(name)
     m = read_pass(root)
@@ -32,9 +32,18 @@ def aggregate(name, full=True):
     config = m["feedback_config"]
     with tempfile.TemporaryDirectory() as tmp:
         controller = Feedback(Path(tmp), config["low"], config["high"], config["recovery_s"])
-        for line in (root / "pass/feedback.jsonl").read_text().splitlines():
+        feedback = (root / "pass/feedback.jsonl").read_text().splitlines()
+        guard = None
+        if reserve_ms:
+            guard = PreviewGuard(Path(tmp), 0, 2250, reserve_ms)
+            config["reserve_ms"] = reserve_ms
+            history = (root / "pass/monitor.jsonl").read_text().splitlines()
+            ages = [0] + [json.loads(line)[2] for line in history]
+            if len(ages) != len(feedback):
+                raise ValueError("missing receiver observations")
+        for n, line in enumerate(feedback):
             stamp, depth, rate = json.loads(line)
-            controller.sample(stamp, depth)
+            controller.sample(stamp, depth, guard.pressure(ages[n]) if guard else 0)
             if controller.rate != rate:
                 raise ValueError("decision does not match configured controller")
     return m

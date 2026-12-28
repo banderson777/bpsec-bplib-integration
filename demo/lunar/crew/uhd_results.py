@@ -41,6 +41,7 @@ def playback(src, rx, schedule):
     late = delta(deadlines, published)
     return dict(
         target_ms=delay, peak_frames=rx["peak"],
+        stretch_ms=rx.get("stretch_ms", 0),
         source_to_ready_ms=stats(latency),
         decode_to_ready_ms=stats(delta(rx["decoded"], ready)),
         ready_to_publication_ms=stats(delta(ready, published)),

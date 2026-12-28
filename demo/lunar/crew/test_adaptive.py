@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-from crew.adaptive import Feedback, Playout, choose, validate_ladder
+from crew.adaptive import Feedback, Playout, PreviewGuard, atomic, choose, validate_ladder
 from crew.uhd_results import adaptation, playback
 
 
@@ -30,6 +30,46 @@ class Adaptive(unittest.TestCase):
         ]:
             feedback.sample(t, depth)
             self.assertEqual(choose(self.work, t + .1), [t, depth, expected])
+
+    def test_residence(self):
+        """Correlate reordered link observations and fail on missing stages."""
+        import json
+        from crew.diagnostics import residence
+
+        directory = self.work / "pass"
+        directory.mkdir()
+        rows = [
+            [[10, 0, 4], a, b, t, 0.05]
+            for a, b, t in [(10, 11, 2.0), (6, 10, 1.5), (3, 6, 1.3),
+                            (2, 3, 1.2), (1, 2, 1.0)]
+        ]
+        stages = directory / "stages.jsonl"
+        stages.write_text("\n".join(map(json.dumps, rows)))
+        result = residence(self.work)
+        self.assertAlmostEqual(result["stations"][10]["residence_ms"]["mean"], 450)
+        self.assertAlmostEqual(result["residence_ms"]["rover"]["mean"], 150)
+        stages.write_text("\n".join(map(json.dumps, rows[:-1])))
+        with self.assertRaises(ValueError):
+            residence(self.work)
+
+    def test_recovery_guard(self):
+        """A quiet rover cannot raise the rate during downstream starvation."""
+        guard = PreviewGuard(self.work, 1, 2250, 400)
+        self.assertEqual(guard.pressure(guard.age(3)), 2)
+        atomic(self.work / "latest.json", 2.5)
+        self.assertEqual(guard.age(4), 1500)
+        feedback = Feedback(self.work, 32, 56, 2)
+        for tick, age, expected in [
+            (0, 1850, 3200), (1, 1600, 3200), (2, 1750, 3200),
+            (3, 1600, 3200), (4, 1700, 3200), (5, 1500, 5000),
+            (6, 1800, 5000), (7, 1900, 3200),
+        ]:
+            feedback.sample(tick, 4, guard.pressure(age))
+            self.assertEqual(feedback.rate, expected)
+        for bad in [-1, float("inf"), float("nan")]:
+            self.assertEqual(guard.pressure(bad), 2)
+        with self.assertRaises(ValueError):
+            PreviewGuard(self.work, 0, 2250, 2250)
 
     def test_stale(self):
         """Start low without feedback and require fresh evidence after a gap."""
@@ -71,6 +111,33 @@ class Buffered(unittest.TestCase):
         self.assertEqual(Playout.due(3, 2.25), 3)
         with self.assertRaises(ValueError):
             playback({}, {"ready": [], "deadlines": [1, 1.2], "published": []}, [0, .05])
+
+    def test_fixed_replay(self):
+        """Count a starvation gap even when several following frames arrive together."""
+        from crew.diagnostics import fixed_replay
+
+        result = fixed_replay(dict(ready=[0, 1.2, 1.2], deadlines=[1, 1.05, 1.1]))
+        self.assertAlmostEqual(result["interval_ms"]["maximum"], 200)
+        self.assertAlmostEqual(result["interval_ms"]["minimum"], 25)
+        self.assertEqual(result["over_100ms"], 1)
+
+    def test_elastic(self):
+        """Stretch on low water, coast, catch up and respect the drift limit."""
+        with self.assertRaises(ValueError):
+            Playout(None, 2250, 8, 400)
+        with self.assertRaises(ValueError):
+            Playout(None, 2250, 32, 501)
+        w = Playout(None, 2250, 32, 400)
+        try:
+            self.assertEqual(w.paced(10, None, 0), 10)
+            self.assertAlmostEqual(w.paced(10, 9.95, 7), 10.035)
+            self.assertAlmostEqual(w.paced(10, 10.36, 2), 10.4)
+            self.assertAlmostEqual(w.paced(10, 10.1, 8), 10.15)
+            self.assertAlmostEqual(w.paced(10, 10.1, 10), 10.125)
+            self.assertAlmostEqual(w.paced(10, 11, 0), 11.025)
+        finally:
+            w.finish()
+        self.assertEqual(w.paced(10, 9.95, 0), 10)
 
     def test_order(self):
         """Deliver complete ordered records before EOS and refuse invalid PTS or size."""

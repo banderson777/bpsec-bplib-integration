@@ -251,7 +251,8 @@ def held(work, nodes, check=False):
                 sqlite3.connect((node / name).as_uri() + "?mode=ro", uri=True, timeout=0.15)
             ) as db:
                 total += db.execute(
-                    "SELECT COUNT(frame)+(SELECT count(*) FROM report_handoff) FROM records"
+                    "SELECT count(*)+(SELECT count(*) FROM report_handoff) "
+                    "FROM records WHERE frame IS NOT NULL"
                     if rust
                     else "SELECT count(*) FROM bundle_data WHERE is_custodial=1"
                 ).fetchone()[0]
@@ -301,8 +302,9 @@ async def transfer(work, data, slot):
             print("release", len(procs), clock(), flush=True)
             t = sw.t0 = clock()
             feedback = None
+            guard = None
             if os.getenv("LUNAR_ADAPTIVE") == "1":
-                from crew.adaptive import Feedback
+                from crew.adaptive import Feedback, PreviewGuard
 
                 require(os.getenv("LUNAR_UHD") == "1", "adaptive mode requires UHD")
                 feedback = Feedback(
@@ -310,6 +312,7 @@ async def transfer(work, data, slot):
                     int(os.getenv("LUNAR_QUEUE_HIGH", "48")),
                     int(os.getenv("LUNAR_RECOVERY_S", "3")),
                 )
+                guard = PreviewGuard.configured(work, t)
                 feedback.sample(t, peak[2])
             capture = None
             if os.getenv("LUNAR_RTP"):
@@ -339,9 +342,14 @@ async def transfer(work, data, slot):
                     done = clock()
                 if clock() - last_poll > 0.45:
                     last_poll = clock()
-                    h = held(work, nodes)
+                    # SQLite reads must not suspend all TCPCL and propagation callbacks.
+                    h = await aio.to_thread(held, work, nodes)
                     if feedback:
-                        feedback.sample(clock(), h[2])
+                        now = clock()
+                        age = guard.age(now) if guard else None
+                        with (work / "monitor.jsonl").open("a") as log:
+                            print(json.dumps([last_poll - t, (now - last_poll) * 1000, age]), file=log)
+                        feedback.sample(now, h[2], guard.pressure(age) if guard else 0)
                     for i in peak:
                         peak[i] = max(h[i], peak[i])
                     if len(samples) % 50 < 5:
@@ -427,6 +435,12 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
             threads=span([v[i][2] for s, v in samples]),
             peak_pending=peak.get(i),
         )
+    if (work / "monitor.jsonl").exists():
+        with (work / "stages.jsonl").open("w") as log:
+            for (i, j), rows in sw.links.items():
+                media = (row for row in rows if row[0] == "media")
+                for (identity, _), row in zip(sw.readings[i, j], media, strict=True):
+                    print(json.dumps([identity, i, j, row[5], row[4]]), file=log)
     links = {}
     for (i, j), rows in sorted(sw.links.items()):
         links[f"{i}-{j}"] = dict(

@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from crew.adaptive import Playout
+from crew.adaptive import Playout, atomic
 
 import gi
 
@@ -32,10 +32,17 @@ class View:
         self.ready = []
         self.origin = None
         self.failure = None
+        self.feedback = (
+            i == 1 and os.getenv("LUNAR_ADAPTIVE") == "1"
+            and int(os.getenv("LUNAR_HEADROOM_MS", "0")) > 0
+        )
         self.buffer = None
         delay = int(os.getenv("LUNAR_PLAYOUT_MS", "0"))
         if delay:
-            self.buffer = Playout(self.publish, delay, int(os.getenv("LUNAR_BUFFER_SLOTS", "32")))
+            self.buffer = Playout(
+                self.publish, delay, int(os.getenv("LUNAR_BUFFER_SLOTS", "32")),
+                int(os.getenv("LUNAR_STRETCH_MS", "0")),
+            )
         self.sizes = set()
         self.jpeg_bytes = []
         preview = ""
@@ -97,6 +104,8 @@ class View:
                 if self.origin is None:
                     self.origin = json.loads((self.work / f"origin{self.i}.json").read_text())
                 self.buffer.submit(self.origin, buf.pts, record)
+                if self.feedback and self.frames % 2 == 1:
+                    atomic(self.work / "latest.json", self.origin + buf.pts / 1e9)
             else:
                 self.publish(record)
             return Gst.FlowReturn.OK
@@ -133,6 +142,7 @@ class View:
             (self.work / f"timing{self.i}.json").write_text(json.dumps(dict(
                 ready=self.ready,
                 deadlines=self.buffer.deadlines if self.buffer else [],
+                stretch_ms=self.buffer.stretch_ms if self.buffer else 0,
                 peak=self.buffer.peak if self.buffer else 0,
                 ends=self.ends, decoded=self.decoded, published=self.published,
                 jpeg_bytes=self.jpeg_bytes, size=expected, cpu_s=time.process_time(),

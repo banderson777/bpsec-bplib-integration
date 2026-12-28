@@ -645,6 +645,10 @@ and timestamp-driven playout in `demo/lunar/crew/adaptive.py`.
 `demo/lunar/crew/test_adaptive.py` covers controller and buffer behavior.
 `demo/lunar/crew/compare_adaptive.py` replays the controller and reduces verified
 delivery and timing data to [per-pass results](lunar13-adaptive.json).
+The [playback interruption investigation](lunar13-stalls.md) adds a configurable
+receiver age check and bounded playout stretch, `demo/lunar/crew/diagnostics.py` to correlate five-hop
+timing, and `demo/lunar/crew/compare_stalls.py` to verify the runs and generate
+[comparison evidence](lunar13-stalls.json).
 `demo/lunar/crew/server.py` shares the live pictures and schedules
 `demo/lunar/crew/pass.sh`. `demo/lunar/crew/install.sh` installs
 `demo/lunar/crew/lunar-video.service`, `demo/lunar/crew/index.html`,
