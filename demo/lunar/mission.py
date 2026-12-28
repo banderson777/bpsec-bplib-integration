@@ -177,6 +177,7 @@ def boot(stack, work, nodes, i):
                 env.update(
                     RUST_BPNODE_TCPCL_EXTRA_IN_PEER_EIDS="ipn:11.0,ipn:12.0",
                     RUST_BPNODE_INGRESS_WORKERS="6",
+                    RUST_BPNODE_TCPCL_FAIR_INBOX=os.getenv("LUNAR_FAIR_INBOX", "0"),
                 )
         else:
             shutil.copy2(nodes[1] / "kem.pub", node)
@@ -346,10 +347,11 @@ async def transfer(work, data, slot):
                     h = await aio.to_thread(held, work, nodes)
                     if feedback:
                         now = clock()
-                        age = guard.age(now) if guard else None
+                        ages = guard.observations(now) if guard else []
+                        age = max(ages) if ages else None
                         with (work / "monitor.jsonl").open("a") as log:
-                            print(json.dumps([last_poll - t, (now - last_poll) * 1000, age]), file=log)
-                        feedback.sample(now, h[2], guard.pressure(age) if guard else 0)
+                            print(json.dumps([last_poll - t, (now - last_poll) * 1000, age, ages]), file=log)
+                        feedback.sample(now, h[2], max(map(guard.pressure, ages)) if guard else 0)
                     for i in peak:
                         peak[i] = max(h[i], peak[i])
                     if len(samples) % 50 < 5:

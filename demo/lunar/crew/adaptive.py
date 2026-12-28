@@ -9,6 +9,19 @@ import threading
 import time
 
 
+def camera_fps(i):
+    """Only suit 1 has a selectable UHD fixture. The other two stay at 20 Hz."""
+    fps = int(os.getenv("LUNAR_UHD_FPS", "20"))
+    if fps not in (20, 30) or (fps == 30 and os.getenv("LUNAR_UHD") != "1"):
+        raise ValueError("unsupported UHD frame rate")
+    return fps if i == 1 else 20
+
+
+def source_ns(n, fps):
+    """Round up before the payloader floors nanoseconds to 90 kHz ticks."""
+    return (n * 1_000_000_000 + fps - 1) // fps
+
+
 def atomic(path, value):
     """Publish complete feedback or clock anchors within a private pass."""
     tmp = path.with_suffix(".tmp")
@@ -67,10 +80,15 @@ class PreviewGuard:
         reserve = int(os.getenv("LUNAR_HEADROOM_MS", "0"))
         return cls(work, start, int(os.getenv("LUNAR_PLAYOUT_MS", "0")), reserve) if reserve else None
 
-    def age(self, now):
+    def observations(self, now):
+        """Age independently clocked views, including a stalled background camera."""
+        indices = (1, 2, 3) if os.getenv("LUNAR_ALL_VIEWS") == "1" else (1,)
+        return [self.age(now, i) for i in indices]
+
+    def age(self, now, i=1):
         """Age the newest complete frame through a receiver stall, including initial startup."""
         try:
-            origin = json.loads((self.work / "latest.json").read_text())
+            origin = json.loads((self.work / ("latest.json" if i == 1 else f"latest{i}.json")).read_text())
         except FileNotFoundError:
             origin = self.start
         return (now - origin) * 1000
@@ -95,24 +113,33 @@ def choose(work, now):
     return [stamp, depth, rate]
 
 
-def validate_ladder(high, low):
+def validate_ladder(high, low, fps=20):
     """Require matching lengths and profile-0 VP9 keyframes with sync codes."""
-    if not high or len(high) != len(low) or len(high) % 20:
+    if not high or len(high) != len(low) or fps not in (20, 30) or len(high) % fps:
         raise ValueError("unaligned fixtures")
     for frames in (high, low):
-        if any(f[:4] != bytes.fromhex("82498342") for f in frames[::20]):
+        if any(f[:4] != bytes.fromhex("82498342") for f in frames[::fps]):
             raise ValueError("expected keyframe")
 
 
 class Playout:
     """Keep one bounded producer queue per decoder and time only the publisher."""
 
-    def __init__(self, publish, delay_ms, slots=32, stretch_ms=0):
+    def __init__(self, publish, delay_ms, slots=32, stretch_ms=0, fps=20, reserve_ms=0):
         """Use absolute source deadlines and one writer for the latest JPEG."""
         if not 1 <= slots <= 128 or not 1 <= delay_ms <= 5000:
             raise ValueError("invalid playback bounds")
         if not 0 <= stretch_ms <= 500 or (stretch_ms and slots < 12):
             raise ValueError("invalid playout stretch")
+        if fps not in (20, 30) or not 0 <= reserve_ms <= 1000:
+            raise ValueError("invalid preview cadence")
+        self.fps = fps
+        self.low = math.ceil((reserve_ms or 400) * fps / 1000)
+        self.high = self.low + fps // 10
+        if stretch_ms and slots < self.high + 2:
+            raise ValueError("insufficient slots for reserve")
+        self.reserve_ms = reserve_ms
+        self.last_ready = None
         self.stretch_ms = stretch_ms
         self.ending = threading.Event()
         self.delay = delay_ms / 1000
@@ -128,26 +155,31 @@ class Playout:
         """Keep decoded media ordered and reject oversized or unbufferable previews."""
         if self.error:
             raise RuntimeError("playback failed") from self.error
-        if not 9 < len(record) < 524288 or pts_ns != len(self.deadlines) * 50000000:
+        if not 9 < len(record) < 524288 or pts_ns != len(self.deadlines) * 1_000_000_000 // self.fps:
             raise ValueError("invalid preview size or timestamp")
         target = origin + pts_ns / 1e9 + self.delay
+        self.last_ready = time.monotonic()
         self.pending.put_nowait((target, record))
         self.deadlines.append(target)
         self.peak = max(self.peak, self.pending.qsize())
 
     @staticmethod
-    def due(target, previous):
+    def due(target, previous, fps=20):
         """Allow up to double-speed recovery after a late arrival."""
-        return target if previous is None else max(target, previous + 0.025)
+        return target if previous is None else max(target, previous + 0.5 / fps)
 
     def paced(self, target, previous, depth):
         """Slow briefly on low water, coast until refill, then recover the source clock."""
-        due = self.due(target, previous)
-        if previous is None or not self.stretch_ms or self.ending.is_set() or depth >= 10:
+        due = self.due(target, previous, self.fps)
+        if previous is None or not self.stretch_ms or self.ending.is_set() or depth >= self.high:
             return due
-        # At 20 fps ten queued images cover half a second. Stretch only if
-        # fewer than eight remain. Never add more than the configured drift.
-        period = 0.085 if depth < 8 else 0.050
+        # Avoid stretching a healthy stream simply because a burst is small.
+        # During a drought, use the additional reserve before the queue empties.
+        low = depth < self.low
+        if self.reserve_ms:
+            fresh = self.last_ready is not None and time.monotonic() - self.last_ready < 0.1
+            low = low and (not fresh or depth / self.fps < 0.35)
+        period = (1.8 if self.reserve_ms else 1.7) / self.fps if low else 1 / self.fps
         return max(due, min(target + self.stretch_ms / 1000, previous + period))
 
     def run(self):

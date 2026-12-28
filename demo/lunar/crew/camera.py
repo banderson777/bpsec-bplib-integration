@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from crew.adaptive import atomic, choose, validate_ladder
+from crew.adaptive import atomic, camera_fps, choose, source_ns, validate_ladder
 
 import gi
 
@@ -17,14 +17,14 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Gst
 
 
-def read_ivf(path, width=512, height=384):
-    """Read the trusted, bounded 20 fps VP9 lab fixture."""
+def read_ivf(path, width=512, height=384, fps=20):
+    """Read the trusted, bounded VP9 lab fixture."""
     with path.open("rb") as source:
         header = source.read(32)
         if (
             header[:4] != b"DKIF"
             or header[8:12] != b"VP90"
-            or struct.unpack_from("<HHII", header, 12) != (width, height, 20, 1)
+            or struct.unpack_from("<HHII", header, 12) != (width, height, fps, 1)
         ):
             raise ValueError("camera format")
         frames = []
@@ -46,13 +46,14 @@ def main():
     i = int(sys.argv[1])
     root = Path(os.environ["T"])
     uhd = os.getenv("LUNAR_UHD") == "1"
+    fps = camera_fps(i)
     width, height = (3840, 2160) if uhd and i == 1 else (512, 384)
-    frames = read_ivf(root / "cameras" / f"{i}.ivf", width, height)
+    frames = read_ivf(root / "cameras" / f"{i}.ivf", width, height, fps)
     adaptive = i == 1 and os.getenv("LUNAR_ADAPTIVE") == "1"
     if adaptive:
         high = frames
-        low = read_ivf(root / "cameras/3200.ivf", width, height)
-        validate_ladder(high, low)
+        low = read_ivf(root / "cameras/3200.ivf", width, height, fps)
+        validate_ladder(high, low, fps)
     decisions = []
     times = []
     Gst.init(None)
@@ -63,24 +64,24 @@ def main():
     )
     cam = pipeline.get_by_name("cam")
     cam.set_property(
-        "caps", Gst.Caps.from_string(f"video/x-vp9,width={width},height={height},framerate=20/1")
+        "caps", Gst.Caps.from_string(f"video/x-vp9,width={width},height={height},framerate={fps}/1")
     )
     pipeline.set_state(Gst.State.PLAYING)
     start = time.monotonic()
     if int(os.getenv("LUNAR_PLAYOUT_MS", "0")):
         atomic(root / "pass" / f"origin{i}.json", start)
     n = 0
-    while n < int(os.environ["CREW_SECONDS"]) * 20:
-        if n >= 340 and (root / "close").exists():
+    while n < int(os.environ["CREW_SECONDS"]) * fps:
+        if n >= 17 * fps and (root / "close").exists():
             break
-        time.sleep(max(0, start + n / 20 - time.monotonic()))
-        if adaptive and n % 20 == 0:
+        time.sleep(max(0, start + n / fps - time.monotonic()))
+        if adaptive and n % fps == 0:
             decision = choose(root / "pass", time.monotonic())
             frames = high if decision[2] == 5000 else low
             decisions.append(decision)
         buf = Gst.Buffer.new_wrapped(frames[n % len(frames)])
-        buf.pts = buf.dts = n * 50000000
-        buf.duration = 50000000
+        buf.pts = buf.dts = source_ns(n, fps)
+        buf.duration = source_ns(n + 1, fps) - buf.pts
         if uhd:
             times.append(time.monotonic())
         if cam.emit("push-buffer", buf) != Gst.FlowReturn.OK:
@@ -95,7 +96,7 @@ def main():
         raise RuntimeError("camera EOS")
     if uhd:
         (root / f"capture{i}.json").write_text(json.dumps(dict(
-            start=start, times=times, decisions=decisions, cpu_s=time.process_time(),
+            fps=fps, start=start, times=times, decisions=decisions, cpu_s=time.process_time(),
             peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         )))
     (root / f"sent{i}").write_text(str(n))

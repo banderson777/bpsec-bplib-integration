@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from crew.adaptive import Playout, atomic
+from crew.adaptive import Playout, atomic, camera_fps
 
 import gi
 
@@ -32,8 +32,9 @@ class View:
         self.ready = []
         self.origin = None
         self.failure = None
+        self.fps = camera_fps(i)
         self.feedback = (
-            i == 1 and os.getenv("LUNAR_ADAPTIVE") == "1"
+            (i == 1 or os.getenv("LUNAR_ALL_VIEWS") == "1") and os.getenv("LUNAR_ADAPTIVE") == "1"
             and int(os.getenv("LUNAR_HEADROOM_MS", "0")) > 0
         )
         self.buffer = None
@@ -41,7 +42,8 @@ class View:
         if delay:
             self.buffer = Playout(
                 self.publish, delay, int(os.getenv("LUNAR_BUFFER_SLOTS", "32")),
-                int(os.getenv("LUNAR_STRETCH_MS", "0")),
+                int(os.getenv("LUNAR_STRETCH_MS", "0")), self.fps,
+                int(os.getenv("LUNAR_RESERVE_MS", "0")),
             )
         self.sizes = set()
         self.jpeg_bytes = []
@@ -80,6 +82,8 @@ class View:
             raise ValueError("Houston sequence")
         if not self.packets:
             self.first_packet = time.monotonic() - self.t0
+        if self.trace and ts != len(self.ends) * (90000 // self.fps):
+            raise ValueError("Houston RTP clock")
         if self.trace and pkt[1] & 128:
             self.ends.append(time.monotonic())
         buf = Gst.Buffer.new_wrapped(pkt)
@@ -104,8 +108,9 @@ class View:
                 if self.origin is None:
                     self.origin = json.loads((self.work / f"origin{self.i}.json").read_text())
                 self.buffer.submit(self.origin, buf.pts, record)
-                if self.feedback and self.frames % 2 == 1:
-                    atomic(self.work / "latest.json", self.origin + buf.pts / 1e9)
+                if self.feedback and self.frames % (self.fps // 10) == 1:
+                    name = "latest.json" if self.i == 1 else f"latest{self.i}.json"
+                    atomic(self.work / name, self.origin + buf.pts / 1e9)
             else:
                 self.publish(record)
             return Gst.FlowReturn.OK
@@ -140,6 +145,7 @@ class View:
             if self.sizes != {expected}:
                 raise ValueError(f"unexpected decoded sizes {self.sizes}")
             (self.work / f"timing{self.i}.json").write_text(json.dumps(dict(
+                fps=self.fps, reserve_ms=self.buffer.reserve_ms if self.buffer else 0,
                 ready=self.ready,
                 deadlines=self.buffer.deadlines if self.buffer else [],
                 stretch_ms=self.buffer.stretch_ms if self.buffer else 0,

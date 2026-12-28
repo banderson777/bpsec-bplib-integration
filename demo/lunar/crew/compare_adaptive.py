@@ -12,7 +12,7 @@ from crew.adaptive import Feedback, PreviewGuard
 from crew.uhd_results import read_pass
 
 
-def aggregate(name, full=True, reserve_ms=0):
+def aggregate(name, full=True, reserve_ms=0, fps=20, all_views=False):
     """Require the recorded monitor preferences to replay correctly with each experiment's settings."""
     root = Path(name)
     m = read_pass(root)
@@ -20,9 +20,10 @@ def aggregate(name, full=True, reserve_ms=0):
     m["allocated_bytes"] = int(subprocess.check_output(["du", "-sB1", name]).split()[0])
     m["feedback_config"] = dict(low=32, high=56, recovery_s=2) if full else dict(low=24, high=48, recovery_s=3)
     views = m["crew"]["views"]
-    for v in views:
+    for index, v in enumerate(views):
         t = v["measurements"]
-        if v["frames"] != (3600 if full else 400) or t["over_server_limit"]:
+        expected = fps if index == 0 else 20
+        if t["fps"] != expected or v["frames"] != expected * (180 if full else 20) or t["over_server_limit"]:
             raise ValueError("preview count or size")
         if t["playback"]["target_ms"] != 2250 or t["playback"]["peak_frames"] > 32:
             raise ValueError("unexpected buffering")
@@ -38,12 +39,18 @@ def aggregate(name, full=True, reserve_ms=0):
             guard = PreviewGuard(Path(tmp), 0, 2250, reserve_ms)
             config["reserve_ms"] = reserve_ms
             history = (root / "pass/monitor.jsonl").read_text().splitlines()
-            ages = [0] + [json.loads(line)[2] for line in history]
-            if len(ages) != len(feedback):
+            pressures = [0]
+            for line in history:
+                row = json.loads(line)
+                ages = row[3] if all_views else [row[2]]
+                if len(ages) != (3 if all_views else 1) or max(ages) != row[2]:
+                    raise ValueError("inconsistent view observations")
+                pressures.append(max(map(guard.pressure, ages)))
+            if len(pressures) != len(feedback):
                 raise ValueError("missing receiver observations")
         for n, line in enumerate(feedback):
             stamp, depth, rate = json.loads(line)
-            controller.sample(stamp, depth, guard.pressure(ages[n]) if guard else 0)
+            controller.sample(stamp, depth, pressures[n] if guard else 0)
             if controller.rate != rate:
                 raise ValueError("decision does not match configured controller")
     return m

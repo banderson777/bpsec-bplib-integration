@@ -70,6 +70,8 @@ follow the separate-terminal instructions below.
 
 [EPP for BP or LTP](docs/epp.md) and [LTP/UDP](docs/ltp.md) are disabled by default.
 
+[Three-camera playback at 20 and 30 fps on AlmaLinux](docs/lunar13-fps.md)
+
 [Diagnosing lunar playback interruptions and protecting the preview buffer](docs/lunar13-stalls.md)
 
 [Adaptive 4K lunar video and timestamp-based playback](docs/lunar13-adaptive.md) · [Fixed-rate comparison](docs/lunar13-uhd.md)

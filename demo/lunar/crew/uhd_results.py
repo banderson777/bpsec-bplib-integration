@@ -28,6 +28,7 @@ def delta(start, end):
 
 def playback(src, rx, schedule):
     """Separate first availability from intentional playout delay and catch-up."""
+    fps = src.get("fps", 20)
     ready = rx["ready"]
     deadlines = rx["deadlines"]
     published = rx["published"]
@@ -41,7 +42,7 @@ def playback(src, rx, schedule):
     late = delta(deadlines, published)
     return dict(
         target_ms=delay, peak_frames=rx["peak"],
-        stretch_ms=rx.get("stretch_ms", 0),
+        stretch_ms=rx.get("stretch_ms", 0), reserve_ms=rx.get("reserve_ms", 0),
         source_to_ready_ms=stats(latency),
         decode_to_ready_ms=stats(delta(rx["decoded"], ready)),
         ready_to_publication_ms=stats(delta(ready, published)),
@@ -53,22 +54,23 @@ def playback(src, rx, schedule):
         publication_lateness_ms=stats(late),
         published_over_50ms_late=sum(t > 50 for t in late),
         ready_one_second_means_ms=[
-            round(statistics.fmean(latency[n:n + 20]), 3) for n in range(0, len(ready), 20)
+            round(statistics.fmean(latency[n:n + fps]), 3) for n in range(0, len(ready), fps)
         ],
     )
 
 
 def adaptation(root, src):
     """Reconcile decisions with the live monitor log and publish relative times."""
+    fps = src.get("fps", 20)
     decisions = src["decisions"]
     samples = [json.loads(row) for row in (root / "pass/feedback.jsonl").read_text().splitlines()]
     lookup = {stamp: (depth, rate) for stamp, depth, rate in samples}
-    if len(samples) != len(lookup) or len(decisions) != math.ceil(len(src["times"]) / 20):
+    if len(samples) != len(lookup) or len(decisions) != math.ceil(len(src["times"]) / fps):
         raise ValueError("incomplete feedback history")
     rates = []
     ages = []
     fallback = 0
-    for t, (stamp, depth, rate) in zip(src["times"][::20], decisions, strict=True):
+    for t, (stamp, depth, rate) in zip(src["times"][::fps], decisions, strict=True):
         if stamp is None or not 0 <= t - stamp <= 2:
             if rate != 3200:
                 raise ValueError("unsafe stale rate")
@@ -93,12 +95,15 @@ def measure(root, i, view):
     """Measure in the VM monotonic time domain from encoded input to local preview."""
     src = json.loads((root / f"capture{i}.json").read_text())
     rx = json.loads((root / f"pass/timing{i}.json").read_text())
+    fps = src.get("fps", 20)
+    if fps != rx.get("fps", 20) or fps not in (20, 30) or (i != 1 and fps != 20):
+        raise ValueError("mismatched camera clocks")
     times = src["times"]
     frames = view["frames"]
     if frames != len(times) or rx["size"] != ([3840, 2160] if i == 1 else [512, 384]):
         raise ValueError("camera input or decoder mismatch")
     ends, raw, published = rx["ends"], rx["decoded"], rx["published"]
-    schedule = [src["start"] + k / 20 for k in range(frames)]
+    schedule = [src["start"] + k / fps for k in range(frames)]
     latency = delta(times, published)
     gaps = delta(published[:-1], published[1:])
     jpeg = rx["jpeg_bytes"]
@@ -110,7 +115,8 @@ def measure(root, i, view):
             str(ms): sum(t > ms for t in scheduled)
             for ms in (1500, 1750, 2000, 2250, 2500, 3000, 3500, 4000)
         },
-        dimensions=rx["size"], frames=frames, offered_mbps=view["octets"] * 8e-6 * 20 / frames,
+        dimensions=rx["size"], frames=frames, fps=fps,
+        offered_mbps=view["octets"] * 8e-6 * fps / frames,
         source_late_ms=stats(delta(schedule, times)),
         rtp_complete_ms=stats(delta(times, ends)),
         decode_after_marker_ms=stats(delta(ends, raw)),
@@ -127,10 +133,10 @@ def measure(root, i, view):
         over_server_limit=sum(n >= 524288 for n in jpeg),
         camera_cpu_s=src["cpu_s"], camera_peak_kib=src["peak_kib"],
         receiver_cpu_s=rx["cpu_s"], receiver_peak_kib=rx["peak_kib"],
-        ten_second_means_ms=[round(statistics.fmean(latency[k:k + 200]), 3)
-                             for k in range(0, frames, 200)],
-        one_second_means_ms=[round(statistics.fmean(latency[k:k + 20]), 3)
-                             for k in range(0, frames, 20)],
+        ten_second_means_ms=[round(statistics.fmean(latency[k:k + 10 * fps]), 3)
+                             for k in range(0, frames, 10 * fps)],
+        one_second_means_ms=[round(statistics.fmean(latency[k:k + fps]), 3)
+                             for k in range(0, frames, fps)],
     )
     if rx.get("deadlines"):
         result["playback"] = playback(src, rx, schedule)
@@ -139,7 +145,7 @@ def measure(root, i, view):
     return result
 
 
-def verify_media(root, count, rates):
+def verify_media(root, count, rates, fps=20):
     """Depayload the authenticated UHD receipts and compare each encoded VP9 frame."""
     import gi
 
@@ -149,7 +155,7 @@ def verify_media(root, count, rates):
 
     Gst.init(None)
     fixtures = {
-        rate: read_ivf(root / "cameras" / name, 3840, 2160)
+        rate: read_ivf(root / "cameras" / name, 3840, 2160, fps)
         for rate, name in ((5000, "1.ivf"), (3200, "3200.ivf"))
     }
     pipeline = Gst.parse_launch(
@@ -172,10 +178,10 @@ def verify_media(root, count, rates):
                 n = int.from_bytes(data[pos:pos + 2], "big")
                 packet = data[pos + 2:pos + 2 + n]
                 pos += n + 2
-                if len(packet) != n or n < 13 or int.from_bytes(packet[4:8], "big") != 4500 * index:
-                    raise ValueError("invalid 20 fps RTP timeline")
+                if len(packet) != n or n < 13 or int.from_bytes(packet[4:8], "big") != (90000 // fps) * index:
+                    raise ValueError("invalid RTP timeline")
                 buf = Gst.Buffer.new_wrapped(packet)
-                buf.pts = buf.dts = index * 50000000
+                buf.pts = buf.dts = index * 1_000_000_000 // fps
                 if src.emit("push-buffer", buf) != Gst.FlowReturn.OK:
                     raise ValueError("unable to verify RTP")
                 if packet[1] & 128:
@@ -183,7 +189,7 @@ def verify_media(root, count, rates):
                     if not sample:
                         raise ValueError("missing frame")
                     frame = sample.get_buffer()
-                    source = fixtures[rates[index // 20]]
+                    source = fixtures[rates[index // fps]]
                     if frame.extract_dup(0, frame.get_size()) != source[index % len(source)]:
                         raise ValueError(f"rate selection mismatch on frame {index}")
                     index += 1
@@ -214,7 +220,7 @@ def read_pass(root):
     for i, view in enumerate(crew["views"], 1):
         view["measurements"] = m = measure(root, i, view)
         if "adaptation" in m:
-            verified = verify_media(root, view["records"], m["adaptation"]["kbps_by_second"])
+            verified = verify_media(root, view["records"], m["adaptation"]["kbps_by_second"], m["fps"])
             if verified != view["frames"]:
                 raise ValueError("incomplete adaptive media")
             m["adaptation"]["verified_frames"] = verified

@@ -649,6 +649,11 @@ The [playback interruption investigation](lunar13-stalls.md) adds a configurable
 receiver age check and bounded playout stretch, `demo/lunar/crew/diagnostics.py` to correlate five-hop
 timing, and `demo/lunar/crew/compare_stalls.py` to verify the runs and generate
 [comparison evidence](lunar13-stalls.json).
+The [20 and 30 fps study](lunar13-fps.md) adds all-camera feedback, time-based
+reserve settings and an exact 90 kHz RTP clock. `demo/lunar/crew/test_fps.py`
+tests stalled views, pacing, marker handling and timing.
+`demo/lunar/crew/compare_fps.py` matches the five stages to the affected frames
+and verifies the [eight full runs](lunar13-fps.json).
 `demo/lunar/crew/server.py` shares the live pictures and schedules
 `demo/lunar/crew/pass.sh`. `demo/lunar/crew/install.sh` installs
 `demo/lunar/crew/lunar-video.service`, `demo/lunar/crew/index.html`,

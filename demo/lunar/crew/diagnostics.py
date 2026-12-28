@@ -75,14 +75,22 @@ def analyze(root):
     if len(scans[0]) > 2:
         result["preview_age_ms"] = [round(row[2], 2) for row in scans]
     rx = json.loads((root / "pass/timing1.json").read_text())
+    result.update(frame_gaps(rx))
+    return result
+
+
+def frame_gaps(rx):
+    """Locate the worst inter-image intervals in the original camera clock."""
+    result = {}
     names = ["ends", "decoded", "ready", "published"]
     gaps = []
     for n in range(1, len(rx["ready"])):
         row = {name: round((rx[name][n] - rx[name][n - 1]) * 1000, 3) for name in names}
-        row["source_s"] = n / 20
+        row["source_s"] = n / rx.get("fps", 20)
         row["late_ms"] = round((rx["ready"][n] - rx["deadlines"][n]) * 1000, 3)
         gaps.append(row)
     result["largest_publication_gaps_ms"] = sorted(gaps, key=lambda x: x["published"], reverse=True)[:10]
+    result["largest_ready_gaps_ms"] = sorted(gaps, key=lambda x: x["ready"], reverse=True)[:5]
     return result
 
 
@@ -126,7 +134,7 @@ def fixed_replay(rx):
     for ready, target in zip(rx["ready"], rx["deadlines"], strict=True):
         due = max(ready, target)
         if prior is not None:
-            due = max(due, prior + 0.025)
+            due = max(due, prior + 0.5 / rx.get("fps", 20))
             gaps.append((due - prior) * 1000)
         prior = due
     return dict(interval_ms=stats(gaps), over_100ms=sum(g > 100 for g in gaps))

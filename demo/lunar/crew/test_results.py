@@ -41,6 +41,59 @@ class Independent(unittest.TestCase):
         self.assertEqual(full["sha256"], PASS["sha256"])
         self.assertEqual([v["frames"] for v in full["crew"]["views"]], [3600] * 3)
 
+    def test_fps(self):
+        """Match the same modules, view clocks, full duration and secure delivery gates."""
+        docs = Path(__file__).resolve().parents[3] / "docs"
+        report = json.loads((docs / "lunar13-fps.json").read_text())
+        self.assertEqual(report["fips"], 1)
+        self.assertEqual(report["selinux"], "Enforcing")
+        for series in ("before_fifo", "runs"):
+            self.check_fps_series(report[series])
+
+    def check_fps_series(self, runs):
+        """Check each native module set against its own matching pair."""
+        self.assertEqual(set(runs), {"hz20_on", "hz20_off", "hz30_on", "hz30_off"})
+        for hz in (20, 30):
+            self.assertEqual(runs[f"hz{hz}_on"]["ivf_sha256"], runs[f"hz{hz}_off"]["ivf_sha256"])
+        for i in (1, 2):
+            self.assertEqual(len({m["crew"]["views"][i]["sha256"] for m in runs.values()}), 1)
+        for name, case in runs.items():
+            self.assertEqual(case["modules"], runs["hz20_on"]["modules"])
+            self.assertEqual(case["custody"], name.endswith("_on"))
+            self.assertEqual(bool(case["reverse_bp_packets"]), case["custody"])
+            self.assertEqual(case["cte_mode"], "required" if case["custody"] else "forbidden")
+            self.assertEqual(len(case["usage"]), 13)
+            self.assertEqual(case["timing"]["matched"], case["records"] - 3)
+            self.assertTrue(case["feedback_config"]["all_views"])
+            self.assertTrue(case["distinct_sessions_and_keys"])
+            self.assertEqual(case["storage_check"], "ok")
+            self.assertEqual(set(case["final_pending"].values()), {0})
+            self.assertEqual(case["sha256"], case["crew"]["sha256"])
+            if case["custody"]:
+                self.assertEqual(case["orbital_custody"]["accepted"], case["records"])
+            for i, view in enumerate(case["crew"]["views"]):
+                fps = 30 if not i and name.startswith("hz30") else 20
+                m = view["measurements"]
+                self.assertEqual(view["frames"], 180 * fps)
+                self.assertEqual(m["fps"], fps)
+                self.assertLess(view["first_picture_s"], view["source_end_s"])
+                self.assertEqual(m["over_server_limit"], 0)
+                self.assertEqual(m["playback"]["target_ms"], 2250)
+                self.assertEqual(m["playback"]["reserve_ms"], 550)
+                self.assertLessEqual(m["playback"]["peak_frames"], 32)
+                self.assertEqual(len(m["one_second_means_ms"]), 180)
+                self.assertEqual(len(m["ten_second_means_ms"]), 18)
+                timing = view["timing"]
+                self.assertEqual(len(timing["max_interval_per_second_ms"]), 180)
+                self.assertAlmostEqual(max(timing["max_interval_per_second_ms"]),
+                                       m["publication_interval_ms"]["maximum"], delta=.001)
+                self.assertAlmostEqual(timing["worst_arrival"]["intervals_ms"]["ready"],
+                                       m["playback"]["ready_interval_ms"]["maximum"], delta=.001)
+                if i == 0:
+                    self.assertEqual(m["adaptation"]["verified_frames"], view["frames"])
+                    self.assertEqual(m["adaptation"]["fallback_seconds"], 0)
+                    self.assertEqual(len(m["adaptation"]["kbps_by_second"]), 180)
+
     def test_stalls(self):
         """Require full frame, identity, custody, timing and queue evidence."""
         path = Path(__file__).resolve().parents[3] / "docs/lunar13-stalls.json"
