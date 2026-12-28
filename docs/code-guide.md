@@ -673,3 +673,9 @@ See [secondary traffic measurements](lunar-downlink.md) for the shared
 contact budget in `demo/lunar/crew/downlink.py`, the tests in
 `demo/lunar/crew/test_downlink.py` and the reducer in
 `demo/lunar/crew/compare_downlink.py`.
+
+The [native lunar test](lunar-native.md) and [four runs](lunar-native.json)
+cover the in-process workers in `demo/lunar/crew/aux.c` and
+`demo/lunar/crew/aux.rs`. Build them with `demo/lunar/crew/build_aux.sh`.
+The scheduler adapter is `demo/lunar/crew/native.py` and
+`demo/lunar/crew/test_native.py` checks the native libraries.

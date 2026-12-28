@@ -10,7 +10,7 @@ from crew.uhd_results import read_pass
 
 
 def reduce_case(path):
-    """Require the 13-node transport checks and isolate simulated traffic costs."""
+    """Require the 13-node transport checks and isolate auxiliary traffic costs."""
     m = read_pass(path)
     d = m["downlink"]
     if not m["custody"] or d["mode"] != path.name.split("_")[0] or d["mbps"] != 20:
@@ -21,10 +21,23 @@ def reduce_case(path):
         raise ValueError("station coverage")
     for kind, counts in d["counts"].items():
         if counts["generated"] != sum(counts[k] for k in ("queued","delivered","in_flight","dropped")):
-            raise ValueError("missing simulated traffic")
+            raise ValueError("missing auxiliary traffic")
         if bool(counts["delivered"]) != (d["mode"] == "both"):
             raise ValueError("unexpected delivery")
-    result = {k:m[k] for k in ("links","usage","selinux_types","downlink","storage_check","final_pending",
+    if os.getenv("LUNAR_NATIVE_AUX") == "1" and d["mode"] != "off":
+        if d.get("engine") != "native" or d["workers"] != 13:
+            raise ValueError("expected native downlink")
+        if set(d["admissions"]) != {str(i) for i in range(1,14)}:
+            raise ValueError("missing native node")
+        for kind, counts in d["counts"].items():
+            sources = {int(k.split("-")[0]):v for k,v in d["receipts"].items()
+                       if k.endswith("-"+kind)}
+            expected = (set(range(1,14)) - {11}) if kind == "telemetry" else set(range(2,11))
+            if set(sources) != expected or sum(sources.values()) != counts["delivered"]:
+                raise ValueError("Houston receipt mismatch")
+            if counts["dropped"] or max(d["queue_peak"].values()) > d["slots"]:
+                raise ValueError("auxiliary capacity exceeded")
+    result = {k:m[k] for k in ("contacts","intervals","peak_flight","links","usage","selinux_types","downlink","storage_check","final_pending",
                                 "distinct_sessions_and_keys","orbital_custody","load","cpu_pct","nodes_rss_mib",
                                 "mbps","octets","sqlite_bytes","delivery_s","drain_s","records","custody")}
     result["node_cpu_pct"] = sum(n["weighted_cpu_pct"] for n in m["usage"].values())
@@ -32,6 +45,14 @@ def reduce_case(path):
                                for k in ("native","report","telemetry")}
     if result["traffic_bytes"]["native"] != sum(x["bp"] for x in m["links"].values()):
         raise ValueError("wire accounting")
+    total = sum(result["traffic_bytes"].values())
+    useful = sum(row["useful_bytes"] for row in m["links"].values())
+    result["all_hops_efficiency_pct"] = 100*useful/total
+    for edge, row in m["links"].items():
+        if "efficiency_pct" in row:
+            reverse = "-".join(reversed(edge.split("-")))
+            charged = sum(sum(d["links"].get(e, {}).values()) for e in (edge, reverse))
+            row["shared_efficiency_pct"] = 100*row["useful_bytes"]/charged
     result["views"] = []
     for v in m["crew"]["views"]:
         t=v["measurements"]

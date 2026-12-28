@@ -150,7 +150,7 @@ def provision(work, data):
     return nodes, count
 
 
-def boot(stack, work, nodes, i):
+def boot(stack, work, nodes, i, native=None):
     """Boot the native lab role with a distinct local TCPCL access pair."""
     role = 1 if i in SUITS else 5 if i == 11 else min(i, 4)
     cmd, env = f.node_command(work / "runtime", i, base + 10 * i - role)
@@ -219,15 +219,19 @@ def boot(stack, work, nodes, i):
             env["LAB_EID"] = str(EID[i])
         if i in (9, 11):
             env["LAB_PREVIOUS"] = "40"
+    peer = native.connect(i, node, env) if native else None
     with (work / f"node{i}.log").open("wb") as output:
         p = sp.Popen(
-            ["stdbuf", "-oL", "-eL", *cmd], cwd=node, env=env, stdout=output, stderr=sp.STDOUT
+            ["stdbuf", "-oL", "-eL", *cmd], cwd=node, env=env, stdout=output, stderr=sp.STDOUT,
+            pass_fds=(peer.fileno(),) if peer else (),
         )
+    if peer:
+        peer.close()
     stack.callback(stop, p)
     return p
 
 
-def snapshot(procs):
+def snapshot(procs, native=None):
     """Read CPU seconds, RSS and task count for every live station."""
     sample = {}
     for i, p in procs.items():
@@ -238,6 +242,9 @@ def snapshot(procs):
             int(cols[21]) * os.sysconf("SC_PAGE_SIZE"),
             int(cols[17]),
         ]
+    if native:
+        for i, extra in snapshot(native.companions)[1].items():
+            sample[i] = [a+b for a,b in zip(sample[i], extra)]
     return clock(), sample
 
 
@@ -284,8 +291,15 @@ async def transfer(work, data, slot):
         sw = Switch(base, slot, ground(stack, work, procs))
         await sw.start()
         try:
+            native = None
+            if os.getenv("LUNAR_NATIVE_AUX") == "1" and os.getenv("LUNAR_AUX", "off") != "off":
+                from crew.native import Native
+
+                require(INDEPENDENT and os.getenv("LUNAR_TRACKER") == "1", "native crew profile")
+                native = Native(sw, os.environ["LUNAR_AUX"], float(os.environ["LUNAR_LINK_MBPS"]),
+                                int(os.getenv("LUNAR_AUX_SLOTS", "128")), stack)
             for i in reversed(nodes):
-                procs[i] = boot(stack, work, nodes, i)
+                procs[i] = boot(stack, work, nodes, i, native)
                 await aio.sleep(0.15)
             deadline = clock() + 20
             while len(sw.live | {(2, False), (10, False)}) < 14 + 2 * len(SUITS):
@@ -293,8 +307,10 @@ async def transfer(work, data, slot):
                     raise sw.errors[0]
                 require(clock() < deadline, f"unready {sw.live}")
                 await aio.sleep(0.05)
+            if native:
+                native.start()
             await probe(work, "before")
-            samples = [snapshot(procs)]
+            samples = [snapshot(procs, native)]
             domains = {
                 str(i): Path(f"/proc/{p.pid}/attr/current").read_text().strip().split(":")[2]
                 for i, p in procs.items()
@@ -310,7 +326,7 @@ async def transfer(work, data, slot):
                 if os.getenv("LUNAR_LINK_MBPS"):
                     from crew.downlink import Downlink
 
-                    sw.downlink = Downlink(sw, os.getenv("LUNAR_AUX", "off"),
+                    sw.downlink = native or Downlink(sw, os.getenv("LUNAR_AUX", "off"),
                                            float(os.environ["LUNAR_LINK_MBPS"]),
                                            int(os.getenv("LUNAR_AUX_SLOTS", "128")))
                     if sw.downlink.mode != "off":
@@ -346,7 +362,7 @@ async def transfer(work, data, slot):
             last_poll = t
             while True:
                 await aio.sleep(0.1)
-                samples.append(snapshot(procs))
+                samples.append(snapshot(procs, native))
                 if sw.errors:
                     raise sw.errors[0]
                 if capture:

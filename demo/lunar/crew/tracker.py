@@ -63,7 +63,10 @@ class Tracker:
             if not count:
                 continue
             self.offsets[edge] = len(rows), len(media)
-            report = reception(media[start:]) if len(media) > start else None
+            report = None
+            if len(media) > start:
+                encode = getattr(getattr(switch, "downlink", None), "reception", None)
+                report = encode(j, media[start:], now) if encode else reception(media[start:])
             self.total += int(bool(report))
             edges.append([i, j, count, downstream(i, j), report])
         aux = None
