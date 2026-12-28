@@ -27,6 +27,11 @@ canvas{width:100%;height:100%;position:absolute;inset:0}
 .stamp,time{position:absolute;padding:4px 8px;background:#070f19d9;border-radius:4px;color:var(--ink)}
 .stamp{top:10px;left:10px}time{bottom:10px;right:10px}
 .on,.mint{color:var(--mint)}.amber{color:var(--amber)}
+.reportColor{color:#ff80c8}.tlmColor{color:#ffed76}
+#map .report{stroke-dasharray:6 34;animation-duration:1.6s}
+#map .telemetry{stroke-dasharray:1 19;animation-duration:1.2s}
+#delivery{background:#0d2031}
+#delivery span{font-variant-numeric:tabular-nums}
 .meta{padding:10px 13px;gap:5px}.tag{font-size:12px}
 section,.network{background:#101c2a;border:1px solid var(--edge);border-radius:10px;margin-top:16px;overflow:hidden}
 .row,footer,.inside{padding:12px 16px}.row{border-bottom:1px solid var(--edge)}
@@ -35,6 +40,14 @@ section,.network{background:#101c2a;border:1px solid var(--edge);border-radius:1
 #map text{fill:#e3ecf5;font-size:15px;font-weight:580;paint-order:stroke;stroke:#0b1522;stroke-width:5px;stroke-linejoin:round}
 #map .sub{font-size:12px;fill:#9eb5ca;font-weight:450}
 #map .zone{font:600 12px monospace;letter-spacing:2px;fill:#96b4d0}
+#orbitMode{padding:5px 9px;font-size:13px}
+#map .inContact circle:first-of-type{opacity:1;stroke-width:2.5}
+#map .inContact text:not(.sub),.linked{color:#75d4ff;fill:#75d4ff}
+.contactBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 16px;
+  background:#0d2031;border-bottom:1px solid var(--edge);font-size:13px}
+#lost{margin-left:auto;color:var(--muted)}
+#connected{font-weight:650}
+#connected.linked:before{content:'● ';font-size:11px}
 .flow{stroke-dasharray:4 16;animation:fly .65s linear infinite;stroke-linecap:round}
 @keyframes fly{to{stroke-dashoffset:-40}}
 @media(prefers-reduced-motion:reduce){.flow{animation:none}}
@@ -57,32 +70,49 @@ a{color:var(--mint)}.hint{font-size:13px;margin:10px 0}
 <div class="network">
 <div class="row"><h2>Bundle tracker</h2><div class="legend">
 <span class="mint">● Video &amp; setup →</span><span class="amber">← Custody</span>
-<span id="route">Waiting for a contact</span></div></div>
+<span class="reportColor">━ Reports →</span><span class="tlmColor">● Telemetry →</span>
+<label>Orbit view <select id="orbitMode">
+<option value="slow">Slow · 60 s / orbit</option>
+<option value="model">Model position</option>
+</select></label></div></div>
+<div class="contactBar"><span id="connected">No active link</span>
+<span id="route">Waiting for a contact</span><span id="lost"></span></div>
 <div class="scroll">
-<svg id="map" viewBox="0 0 1160 310" role="img" aria-label="Thirteen-node lunar relay network. Moving dots show recent transfers.">
+<svg id="map" viewBox="0 0 1160 338" role="img" aria-label="Thirteen-node lunar relay network. Moving dots show recent transfers.">
 <defs><pattern id="grid" patternUnits="userSpaceOnUse" width="22" height="22"><circle cx="1" cy="1" r="0.8" fill="#395169"/></pattern>
 <radialGradient id="luna" cx=".27" cy=".25" r=".8"><stop stop-color="#465a72"/><stop offset="1" stop-color="#162536"/></radialGradient></defs>
-<rect width="1160" height="310" fill="url(#grid)"/>
-<path d="M365 0v310M757 0v310" stroke="#26394c" stroke-dasharray="3 6"/>
+<rect width="1160" height="338" fill="url(#grid)"/>
+<path d="M365 0v338M757 0v338" stroke="#26394c" stroke-dasharray="3 6"/>
 <text class="zone" x="24" y="27">LUNAR SURFACE</text>
 <text class="zone" x="382" y="27">LUNAR ORBIT</text>
 <text class="zone" x="782" y="27">EARTH</text>
+<g transform="translate(0 16)">
 <circle cx="555" cy="158" r="103" stroke="#506885" fill="none" stroke-dasharray="4 4"/>
 <circle cx="555" cy="158" r="61" fill="url(#luna)"/>
 <g fill="#0a1624" opacity=".34"><circle cx="546" cy="130" r="13"/><circle cx="570" cy="176" r="21"/><circle cx="522" cy="182" r="7"/></g>
+</g>
 <g id="links"></g><g id="nodes"></g>
 </svg></div>
 <footer><span id="elapsed">T+00:00</span><span id="flight">In flight —</span><span id="depth">Rover queue —</span>
 <span id="rate">Target —</span><span id="reports">Reports —</span></footer>
 </div>
+<footer id="delivery"><b>Houston · low priority</b>
+<span id="reportCount" class="reportColor">Reports —</span><span id="telemetryCount" class="tlmColor">Telemetry —</span>
+<span id="waiting">Waiting for data</span></footer>
+<section><details id="instruments"><summary>Node telemetry at Houston</summary>
+<div class="inside">Most recent samples delivered to Houston · Age includes waiting for a scheduled contact.
+CPU time is cumulative for the native process. A dash means no pending-record counter is available.</div>
+<div class="scroll"><table><thead><tr><th>Sender</th><th>Sample time</th><th>Age</th><th>CPU time</th><th>RSS</th><th>Threads</th><th>Pending</th></tr></thead>
+<tbody id="samples"></tbody></table></div></details></section>
 <section><details id="detail"><summary>Compressed bundle reports</summary>
-<div class="inside">Local reception reports from the contact switch · Latest 100 link reports
+<div class="inside"><label>Report view <select id="reportMode"><option value="houston">Delivered to Houston</option>
+<option value="local">Observed at each hop</option></select></label>
 <label> &nbsp; Inspect <select id="filter"><option value="0">All nodes</option></select></label>
-<p class="hint">Included ranges alternate with gaps. Sequence numbers are scoped to each suit and pass. These are local observations, not signed node delivery receipts. Custody signals are shown separately.</p></div>
-<div class="scroll"><table><thead><tr><th>Pass time</th><th>Hop</th><th>Source</th><th>First sequence</th><th>Run lengths</th><th>Received</th><th>Type 14</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="hint">Latest 100 records per view. The delivered view identifies the reporting node and destination. Included ranges alternate with gaps. Sequence numbers are scoped to each suit and pass. These are local observations, not signed node delivery receipts. Custody signals are shown separately.</p></div>
+<div class="scroll"><table><thead><tr><th>Pass time</th><th>From → to</th><th>Source</th><th>First sequence</th><th>Run lengths</th><th>Received</th><th>Type 14</th></tr></thead><tbody id="rows"></tbody></table></div>
 </details></section>
 <p class="hint" id="note">Start to run or join the shared 13-node simulation. Disconnect to leave. The last viewer leaving ends transmission after a short drain.</p>
-<p class="hint">Schematic positions · Orbiters follow accelerated contact epochs. Ground sites and lunar surface roles are fixed. Animated lines show the latest sampling window, with motion indicating direction only.</p>
+<p class="hint">Slow view illustrates motion. Model position follows the accelerated simulation. The blue link follows the scheduled contact in both views. Low-priority routes are simulated on the shared link budget. Moving dots show recent transfers.</p>
 </main>
 <script>
 'use strict';
@@ -98,50 +128,135 @@ function svg(parent,tag,attrs,content=''){
   el.textContent=content;parent.append(el);return el;
 }
 for(let n=1;n<=13;n++)$('filter').add(new Option(n+' · '+names[n],n));
-const historyRows=[];
+const historyRows=[],delivered=[];
 let lastPass=null,lastScan=0;
+// The scheduler skips entire orbit arcs between reserved contacts. Smooth mode
+// advances a separate display clock while telemetry alone selects the links.
+const relays=[4,5,6], periodMs=60000, reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const positions={...fixed},markers=new Map(),moving=[];
+let latest=null,angle=0,anchor=0,anchorTime=0,frame=0,lastPaint=0;
+const view=$('orbitMode');
+if(reduced.matches)view.value='model';
+const path=[[1,2],[12,2],[13,2],[2,3]];
+for(let j=7;j<=10;j++)path.push([j,11]);
+for(let i=1;i<=13;i++){
+  const orbit=relays.includes(i),ground=i>=7&&i<=10,suit=[1,12,13].includes(i);
+  const color=orbit?'#c2a0ff':ground?'#60bcff':i===11?'#fff':suit?'#5de6bf':'#ffd28a';
+  const g=svg($('nodes'),'g',{'data-node':i});
+  const title=svg(g,'title',{});
+  const ring=svg(g,'circle',{r:14,stroke:color,fill:'#0c1926',opacity:.68});
+  svg(g,'circle',{r:8,stroke:'#09101a','stroke-width':2,fill:color});
+  const tx=suit?-19:ground||i===11?17:0,align=suit?'end':ground||i===11?'start':'middle';
+  const ty=suit||ground||i===11?-2:31;
+  const label=svg(g,'g',{class:'labelGroup'});
+  svg(label,'text',{x:tx,y:ty,'text-anchor':align},names[i]);
+  svg(label,'text',{x:tx,y:ty+16,'text-anchor':align,class:'sub'},'N'+i+' · '+roles[i]);
+  if(!orbit)g.setAttribute('transform','translate('+fixed[i]+')');
+  markers.set(i,{g,ring,label,title,color});
+}
+function positionLine({i,j,offset,el}){
+  const [a,b]=positions[i],[c,d]=positions[j],l=Math.hypot(a-c,b-d);
+  const x=(b-d)*offset/l,y=(c-a)*offset/l;
+  el.setAttribute('x1',a+x);el.setAttribute('y1',b+y);
+  el.setAttribute('x2',c+x);el.setAttribute('y2',d+y);
+}
+function line(i,j,color,width,offset=0,style=''){
+  const el=svg($('links'),'line',{stroke:color,'stroke-width':width,class:style,'data-from':i,'data-to':j});
+  const segment={i,j,offset,el};
+  if(relays.includes(i)||relays.includes(j))moving.push(segment);
+  else positionLine(segment);
+  return el;
+}
+function paint(degrees){
+  angle=degrees%360;
+  for(const i of relays){
+    const a=(angle-120*(i-4))*Math.PI/180;
+    const c=Math.cos(a),s=-Math.sin(a);
+    const pos=positions[i]=[555+103*c,174+103*s];
+    const {g,label}=markers.get(i);
+    g.setAttribute('transform','translate('+pos+')');
+    // Keep the text upright and outside the orbit without crossing a dot.
+    label.setAttribute('transform','translate('+(56*c)+','+(29*s-36)+')');
+  }
+  for(const segment of moving)positionLine(segment);
+}
+function animate(now){
+  frame=0;
+  if(!latest||view.value!=='slow'||document.hidden||now-lastScan>2000)return;
+  if(now-lastPaint>=48){
+    paint(anchor+360*(now-anchorTime)/periodMs);
+    lastPaint=now;
+  }
+  frame=requestAnimationFrame(animate);
+}
+function resume(){
+  if(latest&&view.value==='slow'&&!document.hidden&&!frame)frame=requestAnimationFrame(animate);
+}
+function changeMode(){
+  anchor=angle;anchorTime=performance.now();
+  if(view.value==='model'){
+    cancelAnimationFrame(frame);frame=0;
+    if(latest)paint(latest.phase);
+  }else resume();
+}
+view.onchange=changeMode;
+document.addEventListener('visibilitychange',resume);
+reduced.addEventListener('change',()=>{
+  if(reduced.matches){view.value='model';changeMode()}
+});
 function map(data){
-  const pos={...fixed},live=new Set();
-  for(let i=4;i<=6;i++){
-    const a=((data?.phase??0)-120*(i-4))*Math.PI/180;
-    pos[i]=[555+103*Math.cos(a),158-103*Math.sin(a)];
+  const old=latest;
+  latest=data;
+  if(!data){
+    cancelAnimationFrame(frame);frame=0;
+    $('lost').textContent='';$('connected').textContent='No active link';
+  }else{
+    if(!old){
+      anchor=360*data.elapsed*1000/periodMs;anchorTime=performance.now();
+      angle=anchor;
+    }
+    if(!old||old.pass_id!==data.pass_id)$('lost').textContent='';
+    else if(old.orbiter!==data.orbiter||old.station!==data.station)
+      $('lost').textContent='Released · '+names[old.orbiter]+' → '+names[old.station];
+    $('connected').textContent='Connected';
   }
-  $('links').replaceChildren();$('nodes').replaceChildren();
-  const route=[[1,2],[12,2],[13,2],[2,3]];
-  for(let i=4;i<=6;i++){
-    route.push([3,i]);
-    for(let j=7;j<=10;j++)route.push([i,j]);
+  $('connected').classList.toggle('linked',!!data);
+  $('links').replaceChildren();moving.length=0;
+  for(const [i,j] of path)line(i,j,'#263c50',1);
+  if(data){
+    line(3,data.orbiter,'#263c50',1);
+    line(data.orbiter,data.station,'#163f5b',11,0,'beamHalo');
+    line(data.orbiter,data.station,'#75d4ff',2,0,'beam');
   }
-  for(let j=7;j<=10;j++)route.push([j,11]);
-  function line(i,j,color,width,offset=0,animate=false){
-    const [a,b]=pos[i],[c,d]=pos[j],l=Math.hypot(a-c,b-d);
-    const x=(b-d)*offset/l,y=(c-a)*offset/l;
-    const attr={x1:a+x,y1:b+y,x2:c+x,y2:d+y,stroke:color,'stroke-width':width};
-    if(animate) attr.class='flow';
-    return svg($('links'),'line',attr);
-  }
-  for(const [i,j] of route)line(i,j,'#263c50',1);
+  const live=new Set();
   for(const [i,j,n,fwd] of data?.edges||[]){
     live.add(i);live.add(j);
+    // Late packets and custody replies can arrive after a handover. Keep
+    // those in the reports without redrawing the released space contact.
+    const orb=relays.includes(i)?i:relays.includes(j)?j:0;
+    if(orb&&(orb!==data.orbiter||![3,data.station].includes(orb===i?j:i)))continue;
     const color=fwd?'#5de6bf':'#ffbe69';
-    line(i,j,fwd?'#257465':'#795332',1.5,3);
-    const edge=line(i,j,color,Math.min(5,2+Math.log2(n)/3),3,true);
+    line(i,j,fwd?'#257465':'#795332',1.5,4);
+    const edge=line(i,j,color,Math.min(5,2+Math.log2(n)/3),4,'flow');
     svg(edge,'title',{},names[i]+' → '+names[j]+' · '+n+' transfers');
   }
-  for(let i=1;i<=13;i++){
-    const [x,y]=pos[i],orbit=i>=4&&i<=6,ground=i>=7&&i<=10,suit=[1,12,13].includes(i);
-    const color=orbit?'#c2a0ff':ground?'#60bcff':i===11?'#fff':suit?'#5de6bf':'#ffd28a';
-    const g=svg($('nodes'),'g',{'data-node':i});
-    const label=names[i]+' · '+roles[i];
-    svg(g,'title',{},label+(data?.sites[i]?' · '+data.sites[i].join(', ') : '')+
-        (data?.queues[i]!=null?' · '+data.queues[i]+' pending':''));
-    if(live.has(i))svg(g,'circle',{cx:x,cy:y,r:14,stroke:color,fill:'#0c1926',opacity:.68});
-    svg(g,'circle',{cx:x,cy:y,r:8,stroke:'#09101a','stroke-width':2,fill:color});
-    const tx=suit?x-19:ground||i===11?x+17:x,anchor=suit?'end':ground||i===11?'start':'middle';
-    const ty=suit||ground||i===11?y-2:y+(orbit&&y<150?-27:31);
-    svg(g,'text',{x:tx,y:ty,'text-anchor':anchor},names[i]);
-    svg(g,'text',{x:tx,y:ty+16,'text-anchor':anchor,class:'sub'},'N'+i+' · '+roles[i]);
+  for(const [i,j,kind,n] of data?.aux?.moves||[]){
+    const orb=relays.includes(i)?i:relays.includes(j)?j:0;
+    if(orb&&(orb!==data.orbiter||![3,data.station].includes(orb===i?j:i)))continue;
+    const report=kind==='report';
+    const edge=line(i,j,report?'#ff80c8':'#ffed76',report?3:4,report?10:-10,'flow '+kind);
+    svg(edge,'title',{},names[i]+' → '+names[j]+' · '+n+' '+kind+' bundles');
   }
+  for(const [i,{g,ring,title,color}] of markers){
+    const linked=i===data?.orbiter||i===data?.station;
+    g.classList.toggle('inContact',linked);
+    ring.setAttribute('visibility',linked||live.has(i)?'visible':'hidden');
+    ring.setAttribute('stroke',linked?'#75d4ff':color);
+    title.textContent=names[i]+' · '+roles[i]+(data?.sites[i]?' · '+data.sites[i].join(', ') : '')+
+        (data?.queues[i]!=null?' · '+data.queues[i]+' pending':'')+(linked?' · Connected':'');
+  }
+  paint(data&&view.value==='model'?data.phase:angle);
+  resume();
 }
 map(null);
 // Only the definite-length unsigned integers, arrays and single event map
@@ -181,7 +296,7 @@ function parseReport(encoded){
 function table(){
   if(!$('detail').open)return;
   const node=Number($('filter').value),body=document.createDocumentFragment();
-  for(const entry of historyRows){
+  for(const entry of $('reportMode').value==='houston'?delivered:historyRows){
     const {i,j,encoded,t,rows}=entry;
     if(node&&node!==i&&node!==j)continue;
     for(const {source,first,runs,total} of rows){
@@ -197,21 +312,42 @@ function table(){
   }
   $('rows').replaceChildren(body);
 }
-$('detail').ontoggle=table;$('filter').onchange=table;
+$('detail').ontoggle=table;$('filter').onchange=table;$('reportMode').onchange=table;
+function auxiliary(data){
+  const aux=data?.aux,body=document.createDocumentFragment();
+  for(const kind of ['report','telemetry']){
+    const r=aux?.counts[kind];
+    const title=kind==='report'?'Reports':'Telemetry';
+    $(kind+'Count').textContent=title+(r?' · '+r.delivered+' / '+r.generated+' delivered':' —');
+  }
+  $('waiting').textContent=aux?aux.waiting+' queued · '+aux.flight+' in flight · '+
+      (aux.counts.report.dropped+aux.counts.telemetry.dropped)+' dropped':'Waiting for data';
+  for(const [i,encoded] of aux?.arrived||[]){
+    delivered.unshift({i,j:11,encoded,t:data.elapsed,rows:parseReport(encoded)});
+  }
+  if(delivered.length>100)delivered.length=100;
+  for(const [i,ms,cpu,rss,threads,q] of Object.values(aux?.latest||{})){
+    const row=document.createElement('tr');
+    for(const text of [names[i],clock(ms/1000),Math.max(0,data.elapsed-ms/1000).toFixed(1)+' s',
+        (cpu/1000).toFixed(2)+' s',(rss/1048576).toFixed(1)+' MiB',threads,q??'—'])row.insertCell().textContent=text;
+    body.append(row);
+  }
+  $('samples').replaceChildren(body);
+}
 function telemetry(data){
-  if(data.pass_id!==lastPass){historyRows.length=0;lastPass=data.pass_id}
+  if(data.pass_id!==lastPass){historyRows.length=0;delivered.length=0;lastPass=data.pass_id}
   lastScan=performance.now();
   for(const [i,j,,,encoded] of data.edges){
     if(encoded)historyRows.unshift({i,j,encoded,t:data.elapsed,rows:parseReport(encoded)});
   }
   if(historyRows.length>100)historyRows.length=100;
-  table();map(data);
+  auxiliary(data);table();map(data);
   $('route').textContent=names[data.orbiter]+' → '+names[data.station];
   $('elapsed').textContent='T+'+clock(data.elapsed);
   $('flight').textContent=data.flight+' in flight';
   $('depth').textContent='Rover queue '+data.queues[2];
   $('rate').textContent=(data.rate/1000).toFixed(1)+' Mbps target / suit';
-  $('reports').textContent=data.reports+' reports';
+  $('reports').textContent=data.reports+' local reports';
   $('note').textContent='Contact '+(data.slot+1)+' · Model time '+data.epoch.toFixed(1)+' s · '+data.sites[data.station].join(', ')+'° · Persistent custody · Encrypted';
 }
 const views=['Habitat approach','Surface sampling','Rover operations'].map((label,i)=>{
@@ -318,7 +454,7 @@ toggle.onclick=()=>{
   if(active){
     summary.textContent='Starting…';$('route').textContent='Waiting for a contact';
     $('note').textContent='Starting or joining the shared simulation…';
-    historyRows.length=0;table();
+    historyRows.length=0;delivered.length=0;auxiliary(null);table();
     for(const v of views){
       v.panel.querySelector('.placeholder').textContent='Acquiring signal…';
       v.ctx.clearRect(0,0,1920,1080);v.last=0;v.clock.textContent='00:00';

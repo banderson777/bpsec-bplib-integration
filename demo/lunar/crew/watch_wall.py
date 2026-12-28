@@ -2,6 +2,7 @@
 """Exercise the 13-node wall in an isolated local Firefox session via Marionette."""
 
 import json
+import math
 import os
 import pathlib
 import re
@@ -10,6 +11,36 @@ import socket
 import subprocess
 import tempfile
 import time
+
+def check_motion(samples):
+    """Measure the displayed geometry and distinguish released and active contacts."""
+    sites = {7: "White Sands", 8: "Germany", 9: "Spain", 10: "Canberra"}
+    distances = []
+    previous = None
+    for row in samples:
+        if not row["link"]:
+            previous = None
+            continue
+        assert row["beams"] == 1 and row["linked"] == row["link"]
+        orb, site = map(int, row["link"])
+        assert row["route"] == f"Orbiter {orb - 3} → {sites[site]}"
+        points = row["points"]
+        assert math.dist(points[orb - 4], row["endpoints"][:2]) < .01
+        assert row["endpoints"][2:] == [848, {7: 58, 8: 125, 9: 193, 10: 258}[site]]
+        for i, point in enumerate(points):
+            assert abs(math.dist(point, [555, 174]) - 103) < .01
+            assert abs(math.dist(point, points[i-1]) - math.sqrt(3)*103) < .01
+        if previous and row["pass"] and previous["pass"] == row["pass"]:
+            if row["route"] != previous["route"] and row["s"] - previous["s"] < 3:
+                assert row["lost"] == "Released · " + previous["route"]
+            x, y = points[0]
+            a, b = previous["points"][0]
+            sweep = math.atan2(174-y, x-555) - math.atan2(174-b, a-555)
+            distances.append(math.degrees(math.remainder(sweep, 2*math.pi)) / (row["s"] - previous["s"]))
+        previous = row
+    assert len(distances) >= 6 and abs(sum(distances) / len(distances) - 6) < 1
+    print("Degrees per second", round(sum(distances) / len(distances), 2), flush=True)
+
 
 with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
     path = pathlib.Path(d)
@@ -112,8 +143,10 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
             cmd("SwitchToFrame", element=frame)
             print("Live Video in COSMOS", flush=True)
             assert js("return document.querySelector('#toggle').textContent") == "Start simulation"
-            assert js("return document.querySelectorAll('#nodes g').length") == 13
+            assert js("return document.querySelectorAll('#nodes > g').length") == 13
             assert js("return [...document.querySelectorAll('canvas')].map(c=>[c.width,c.height])") == [[1920,1080]]*3
+            assert js("return document.querySelectorAll('.beam').length") == 0
+            js("let v=document.querySelector('#orbitMode');v.value='slow';v.dispatchEvent(new Event('change'))")
             cmd("ElementClick", id=elem("#toggle"))
             start = time.monotonic()
             observations = []
@@ -126,7 +159,19 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                 time.sleep(1)
                 sample = js("""
                 const q=s=>document.querySelector(s);
-                return {frames:[...document.querySelectorAll('.feed')].map(e=>Number(e.dataset.displayed||0)),
+                const points=[4,5,6].map(id=>{
+                  const m=q('[data-node="'+id+'"]').transform.baseVal.getItem(0).matrix;
+                  return [m.e,m.f];
+                });
+                const beam=q('.beam');
+                return {reportsMoving:document.querySelectorAll('.flow.report').length,
+                  telemetryMoving:document.querySelectorAll('.flow.telemetry').length,
+                  received:q('#reportCount').textContent,telemetry:q('#telemetryCount').textContent,
+                  nodes:document.querySelectorAll('#samples tr').length,points, link:beam?[beam.dataset.from,beam.dataset.to]:null,
+                  endpoints:beam?['x1','y1','x2','y2'].map(k=>Number(beam.getAttribute(k))):[],
+                  linked:[...document.querySelectorAll('.inContact')].map(n=>n.dataset.node),
+                  lost:q('#lost').textContent, beams:document.querySelectorAll('.beam').length,
+                  frames:[...document.querySelectorAll('.feed')].map(e=>Number(e.dataset.displayed||0)),
                   source:[...document.querySelectorAll('.feed')].map(e=>Number(e.dataset.frame||0)),
                   pass:q('.feed').dataset.epoch||'',
                   route:q('#route').textContent,status:q('#summary').textContent,
@@ -158,6 +203,20 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                     print(sample,flush=True)
             assert first and not expanded and len(sites)==4 and len(pairs)>=4
             assert min(sample["frames"]) > 30 and sample["count"] and sample["lines"]
+            check_motion(observations)
+            assert any(s['reportsMoving'] and s['telemetryMoving'] for s in observations)
+            assert max(s['nodes'] for s in observations) == 12
+            assert js("return document.querySelector('#reportMode').value === 'houston'")
+            assert js("return [...document.querySelectorAll('#rows td:nth-child(2)')].every(x=>x.textContent.endsWith('Houston'))")
+            js("const m=document.querySelector('#reportMode');m.value='local';m.dispatchEvent(new Event('change'))")
+            assert js("return [...document.querySelectorAll('#rows td:nth-child(2)')].some(x=>x.textContent.includes('Moonbase'))")
+            js("let v=document.querySelector('#orbitMode');v.value='model';v.dispatchEvent(new Event('change'))")
+            time.sleep(.25)
+            assert js("""
+            const b=document.querySelector('.beam');
+            return b && Math.abs(Number(b.getAttribute('x1'))-658)<.1
+                && Math.abs(Number(b.getAttribute('y1'))-174)<1;
+            """)
             link = js("return document.querySelector('#rows a').href")
             assert link.startswith("data:application/cbor;base64,")
             if duration >= 205:
@@ -166,6 +225,7 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
             assert js("return !!document.querySelector('#rows tr') && [...document.querySelectorAll('#rows td:nth-child(2)')].every(x=>x.textContent.includes('Rover'))")
             cmd("ElementClick", id=elem("#toggle"))
             assert js("return document.querySelector('#summary').textContent") == "Disconnected"
+            assert js("return !document.querySelector('.beam,.inContact,.flow')")
             print("PASS", sorted(pairs), flush=True)
             pathlib.Path(os.environ['T'], "wall-check.json").write_text(json.dumps(observations,indent=2)+"\n")
             cmd("DeleteSession")

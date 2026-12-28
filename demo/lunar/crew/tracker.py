@@ -44,7 +44,7 @@ class Tracker:
         self.offsets = {}
         self.total = 0
 
-    def sample(self, work, switch, now, queues, rate):
+    def sample(self, work, switch, now, queues, rate, current=None):
         """Export only aggregate telemetry and compact sequence reports, never media."""
         from contact import OMEGA, SITES, downstream
 
@@ -66,7 +66,12 @@ class Tracker:
             report = reception(media[start:]) if len(media) > start else None
             self.total += int(bool(report))
             edges.append([i, j, count, downstream(i, j), report])
+        aux = None
+        if getattr(switch, "downlink", None):
+            switch.downlink.sample(now, current, queues, edges)
+            aux = switch.downlink.snapshot()
         atomic(work / "network.json", dict(
+            aux=aux,
             pass_id=round(switch.t0 * 1000) % 2**32,
             elapsed=round(elapsed, 2), epoch=round(epoch, 2), slot=slot,
             orbiter=orb, station=site, sites=SITES,

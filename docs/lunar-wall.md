@@ -12,16 +12,17 @@
 
 The map starts with all 13 nodes. Dots identify the three C suit sources (1, 12, 13), Rust rover (2), C Moonbase (3), C orbital relays (4–6), HDTN White Sands (7), µD3TN Germany (8), C Spain (9), Rust Canberra (10) and C Houston (11). A ring indicates recent traffic. Hover for the implementation and available queue or site information.
 
-* **Green** shows setup and protected media moving toward Houston. **Amber** shows reverse custody traffic. Dim lines are possible paths. Active paths can overlap when bundles from a previous contact are still arriving. Line width reflects transfer count during the sampling window. Animated marks indicate direction. Their speed is illustrative.
-* **Positions** use a schematic surface and ground layout. The three orbiters use the contact model’s angular rate and 120° spacing. Their positions jump when the simulation advances to a new reserved epoch every four seconds. The selected station’s coordinates are in latitude and longitude. No astronaut or rover GPS data is generated. The model clock advances much faster than the displayed pass time.
-* **Queues and bitrate** show the current in-flight count, outstanding rover records and the controller’s requested bitrate per suit. The encoder changes representations on a one-second keyframe. The requested value can differ from actual traffic.
-* **Reports** count compact media reception records produced locally by the simulator. Every roughly half second, `crew/tracker.py` takes new switch observations from each directed link and groups their media creation sequence numbers by suit. For example, first sequence 20 and lengths 3 / 2 / 1 describe 20–22 and 25. Repeats within a window are coalesced. Gaps may reflect routing via another link or window. The receiver does not infer loss from these gaps.
+* **Blue** marks the scheduled relay-to-ground link. **Connected** and **Released** identify the current and previous pair. The display clears the link on disconnect or stale telemetry.
+* **Green** marks video and setup bundles. **Amber** marks native reverse custody signals. **Pink** marks compressed reception reports. **Yellow** marks telemetry. The latter two are simulated low-priority traffic. Motion indicates direction. Lines between relay and ground follow only the current contact. Late arrivals can still show up in the reports.
+* **Slow** rotates the three spacecraft around the Moon once per minute with 120° spacing. This schematic clock illustrates motion independently of the selected contact. **Model position** follows the actual model angles, jumping forward to each successive reserved epoch at four-second intervals. Both views use the same live contact schedule. Reduced-motion browsers default to model positions. Surface positions are schematic. The selected station's coordinates are latitude and longitude.
+* **Houston · low priority** distinguishes delivered bundles from all generated ones. The totals include items held for the next contact. Open **Node telemetry at Houston** for the most recent received CPU time, RSS, thread count and pending-record sample for each remote node. Age is relative to pass time. Look for older samples when an orbiter is waiting for Earth contact.
+* **Compressed bundle reports** defaults to records delivered to Houston. **Observed at each hop** includes the local observations before forwarding. The sender of a report is the observing node and the source column identifies the original video source. The browser retains the latest 100 records per view. Clicking CBOR saves the administrative record body including its type. Gaps in the sequence can reflect other links or reporting windows.
 
-Each record uses the lab’s CBOR type 14 structure with reception event 0 and source identification. See the [compressed reporting draft, section 5](https://www.ietf.org/archive/id/draft-flentge-dtn-compressed-status-reporting-00.html#section-5) and the [archive profile](report-archive.md). Downloads contain the administrative record only. The simulator uses its zero-time BP creation sequences as the local numbering source. These are switch observations, without a CREB request, independent node signature, or additional BP traffic. They do not establish application delivery. Native custody signals remain separate. The display consumes the latest snapshot and can skip windows under load. It is unsuitable as a permanent report archive.
+The report uses the lab’s CBOR type 14 structure with reception event 0 and source identification. See the [compressed reporting draft, section 5](https://www.ietf.org/archive/id/draft-flentge-dtn-compressed-status-reporting-00.html#section-5) and the [archive profile](report-archive.md). The simulator uses zero-time BP creation sequences as its local numbering source. The [traffic comparison](lunar-downlink.md) explains how these local observations become simulated report bundles, the new shared link budget, and which costs are measured. This display is a sampled view. The native custody and endpoint checks remain the authority for video delivery.
 
 ## Runtime and reproduction
 
-Live Video 1.1.0 uses the [shared 4K30 profile](lunar13-triple.md) on AlmaLinux 10.3. Pre-encoded VP9 scenes from cropped, upscaled source clips loop at 3840×2160, 30 fps. The three independent sources use separate signed key setups, endpoint encryption and persistent custody. The rover uses FIFO admission. Per-suit targets are 2.4 and 1.6 Mbps. Houston decodes UHD, publishes JPEG previews at 1080p and keeps the most recent picture per camera. Browser paint cadence depends on available CPU. The shared guest has four vCPUs.
+Live Video 1.3.0 uses the [shared 4K30 profile](lunar13-triple.md) on AlmaLinux 10.3. Pre-encoded VP9 scenes from cropped, upscaled source clips loop at 3840×2160, 30 fps. The three independent sources use separate signed key setups, endpoint encryption and persistent custody. The rover uses FIFO admission. Per-suit targets are 2.4 and 1.6 Mbps. Houston decodes UHD, publishes JPEG previews at 1080p and keeps the most recent picture per camera. Browser paint cadence depends on available CPU. The shared guest has four vCPUs.
 
 Follow the [installation instructions](live-video.md#operation-and-reproduction) on a matching fresh host. Use the Rust release module from `b9af18a` with the lab and independent-source patches and `software,pq,tcpcl,handoff-batching`. Keep the original three IVF inputs and add all six camera-specific shared fixtures. The installed service reads its settings from `~/.config/systemd/user/lunar-video.service`. The VM keeps the earlier runtime and its unit backup in `~/dtn-moc/live-video13-pre-uhd`. The previous 1.0.0 gem is in `~/dtn-moc/live-video/tool`. Restore matching client and service versions together during maintenance.
 
@@ -75,7 +76,7 @@ for action in validate load; do
     (cd "$M/cosmos" && docker-compose --env-file .env --env-file .env.local -p dtnmoc \
         -f compose.yaml -f compose.override.yaml run --rm -T --no-deps \
         -v "$tool:/openc3/local:z" -w /openc3/local openc3-cosmos-cmd-tlm-api \
-        ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.1.0.gem DEFAULT </dev/null)
+        ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.3.0.gem DEFAULT </dev/null)
 done
 curl -fsS http://127.0.0.1:2900/tools/staticlivevideo/index.html | cmp - demo/lunar/crew/index.html
 test -z "$(ss -Htn state established '( sport = :46881 )')"
@@ -89,7 +90,7 @@ systemctl --user start lunar-video
 systemctl --user is-active lunar-video dtn-moc moc-cosmos
 ```
 
-## Verification on AlmaLinux 10.3
+## Earlier 1.1.0 verification on AlmaLinux 10.3
 
 The [deployment measurements](lunar-wall.json) include the signed-in, 210-second Firefox test, both completed networks, installed file hashes, per-link latency, BP efficiency, CPU and memory samples summarized as minimum, mean and maximum. The VM ran with FIPS mode on and SELinux enforcing. All three services stayed enabled for the test. The new plugin validated and replaced 1.0.0 in the DEFAULT scope. The served page matched the staged HTML. Tests with missing and incorrect origins and the obsolete route received HTTP 403.
 

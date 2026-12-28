@@ -190,6 +190,7 @@ class Switch:
         self.readings = defaultdict(list)
         self.ack_times = defaultdict(list)
         self.t0 = None
+        self.downlink = None
         self.log = []
         self.links = defaultdict(list)
         self.tasks = set()
@@ -250,6 +251,8 @@ class Switch:
         self.pending += 1
         self.peak = max(self.pending, self.peak)
         ts = clock()
+        if self.downlink:
+            delay += self.downlink.reserve(i, j, len(data), ts)
 
         def arrive():
             """Account for flight time and enqueue at the selected receiver."""

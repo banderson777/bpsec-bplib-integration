@@ -668,3 +668,8 @@ The [COSMOS wall](lunar-wall.md) uses `demo/lunar/crew/tracker.py` to group
 switch observations by hop and source. `demo/lunar/crew/test_tracker.py`
 checks compact sequence ranges and `demo/lunar/crew/watch_wall.py` exercises
 the signed-in browser workflow in a separate Firefox profile.
+
+See [secondary traffic measurements](lunar-downlink.md) for the shared
+contact budget in `demo/lunar/crew/downlink.py`, the tests in
+`demo/lunar/crew/test_downlink.py` and the reducer in
+`demo/lunar/crew/compare_downlink.py`.

@@ -307,6 +307,14 @@ async def transfer(work, data, slot):
                 from crew.tracker import Tracker
 
                 tracker = Tracker()
+                if os.getenv("LUNAR_LINK_MBPS"):
+                    from crew.downlink import Downlink
+
+                    sw.downlink = Downlink(sw, os.getenv("LUNAR_AUX", "off"),
+                                           float(os.environ["LUNAR_LINK_MBPS"]),
+                                           int(os.getenv("LUNAR_AUX_SLOTS", "128")))
+                    if sw.downlink.mode != "off":
+                        sw.task(sw.downlink.run())
             feedback = None
             guard = None
             if os.getenv("LUNAR_ADAPTIVE") == "1":
@@ -359,7 +367,10 @@ async def transfer(work, data, slot):
                             print(json.dumps([last_poll - t, (now - last_poll) * 1000, age, ages]), file=log)
                         feedback.sample(now, h[2], max(map(guard.pressure, ages)) if guard else 0)
                     if tracker:
-                        tracker.sample(work, sw, clock(), h, feedback.rate if feedback else None)
+                        tracker.sample(work, sw, clock(), h, feedback.rate if feedback else None,
+                                       samples[-1][1])
+                        if done and sw.downlink:
+                            sw.downlink.generating = False
                     for i in peak:
                         peak[i] = max(h[i], peak[i])
                     if len(samples) % 50 < 5:
@@ -514,6 +525,8 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         contacts=sw.log,
         cosmos=bool(os.getenv("LIVE_COSMOS")),
     )
+    if sw.downlink:
+        result["downlink"] = sw.downlink.summary()
     if not CUSTODY:
         require(result["reverse_bp_packets"] == 0, "unexpected reverse path")
         require(not sw.events["unconfirmed_local"], "no-custody transfer unconfirmed")

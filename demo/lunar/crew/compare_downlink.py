@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Audit the four finite video passes, then publish only reduced evidence."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from crew.uhd_results import read_pass
+
+
+def reduce_case(path):
+    """Require the 13-node transport checks and isolate simulated traffic costs."""
+    m = read_pass(path)
+    d = m["downlink"]
+    if not m["custody"] or d["mode"] != path.name.split("_")[0] or d["mbps"] != 20:
+        raise ValueError("wrong profile")
+    if m["records"] != m["orbital_custody"]["accepted"] or len(m["usage"]) != 13:
+        raise ValueError("incomplete custody")
+    if {c["station"] for c in m["contacts"]} != {7,8,9,10}:
+        raise ValueError("station coverage")
+    for kind, counts in d["counts"].items():
+        if counts["generated"] != sum(counts[k] for k in ("queued","delivered","in_flight","dropped")):
+            raise ValueError("missing simulated traffic")
+        if bool(counts["delivered"]) != (d["mode"] == "both"):
+            raise ValueError("unexpected delivery")
+    result = {k:m[k] for k in ("links","usage","selinux_types","downlink","storage_check","final_pending",
+                                "distinct_sessions_and_keys","orbital_custody","load","cpu_pct","nodes_rss_mib",
+                                "mbps","octets","sqlite_bytes","delivery_s","drain_s","records","custody")}
+    result["node_cpu_pct"] = sum(n["weighted_cpu_pct"] for n in m["usage"].values())
+    result["traffic_bytes"] = {k:sum(v.get(k,0) for v in d["links"].values())
+                               for k in ("native","report","telemetry")}
+    if result["traffic_bytes"]["native"] != sum(x["bp"] for x in m["links"].values()):
+        raise ValueError("wire accounting")
+    result["views"] = []
+    for v in m["crew"]["views"]:
+        t=v["measurements"]
+        if (t["frames"] != 1200 or t["adaptation"]["verified_frames"] != 1200
+                or t["dimensions"] != [3840,2160] or t["fps"] != 30 or t["over_server_limit"]
+                or t["adaptation"]["profile"] != "shared"):
+            raise ValueError("unexpected camera configuration")
+        result["views"].append(dict(
+            source=v["source"], frames=t["frames"], high_s=t["adaptation"]["high_seconds"],
+            receiver_cpu_s=t["receiver_cpu_s"], receiver_peak_kib=t["receiver_peak_kib"],
+            latency_ms=t["source_to_preview_ms"], interval_ms=t["publication_interval_ms"],
+            gaps=t["gaps_over_100ms"], late=t["playback"]["ready_after_deadline"],
+            output_fps=t["output_fps"], first_picture_s=v["first_picture_s"],
+        ))
+    return result
+
+
+if __name__ == "__main__":
+    cases = ["both_1","off_1","off_2","both_2"]
+    print(json.dumps(dict(platform=Path("/etc/almalinux-release").read_text().strip(),
+                          vcpus=os.cpu_count(), fips=int(Path("/proc/sys/crypto/fips_enabled").read_text()),
+                          selinux=subprocess.check_output(["getenforce"], text=True).strip(),
+                          runs={n:reduce_case(Path(n)) for n in cases}), indent=2))
