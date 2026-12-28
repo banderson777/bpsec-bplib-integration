@@ -52,8 +52,14 @@ size_t BP_EppOffset(const uint8_t *packet, size_t size, unsigned expected)
 
 /* One UDP datagram models a packet-service indication. The connected
  * socket restricts the source IP and port. No length prefix or reply. */
+#ifdef BPNODE_ENABLE_SPP
+#include "bplib_spp_cla.h"
+#endif
 struct BP_EppLink
 {
+#ifdef BPNODE_ENABLE_SPP
+    unsigned spp, apid, type, sequence;
+#endif
     int fd;
     uint8_t packet[BP_EPP_LINK_MAX + 8];
 };
@@ -76,6 +82,17 @@ BP_EppLink *BP_EppOpen(const char *bind_ip, uint16_t port, const char *peer_ip, 
     return link;
 }
 
+#ifdef BPNODE_ENABLE_SPP
+int BP_SppConfigure(BP_EppLink *link, unsigned apid, unsigned type)
+{
+    if (!link || link->spp || apid >= 2047 || type > 1) return -1;
+    link->apid = apid;
+    link->type = type;
+    link->spp = 1;
+    return 0;
+}
+#endif
+
 uint16_t BP_EppPort(const BP_EppLink *link)
 {
     struct sockaddr_in addr;
@@ -94,6 +111,17 @@ void BP_EppClose(BP_EppLink *link)
 
 int BP_EppSend(BP_EppLink *link, const void *wire, size_t size)
 {
+#ifdef BPNODE_ENABLE_SPP
+    if (link && link->spp)
+    {
+        if (size > BP_EPP_LINK_MAX) return -1;
+        size_t n = BP_SppEncode(link->packet, sizeof(link->packet), link->apid, link->type,
+                                link->sequence, wire, size);
+        if (!n || send(link->fd, link->packet, n, 0) != (ssize_t)n) return -1;
+        link->sequence = (link->sequence + 1) & 16383u;
+        return 0;
+    }
+#endif
     uint8_t header[8];
     size_t h = BP_EppHeader(header, BP_EPP_BUNDLE, size);
     if (!link || !wire || !h || size > BP_EPP_LINK_MAX) return -1;
@@ -142,6 +170,15 @@ static int receive_packet(BP_EppLink *link, const uint8_t **wire, int strict)
     *wire = NULL;
     if (n < 0) return (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) ? 0 : -1;
     if ((size_t)n > sizeof(link->packet)) return -1;
+#ifdef BPNODE_ENABLE_SPP
+    if (link->spp)
+    {
+        unsigned seq;
+        size_t length = BP_SppDecode(link->packet, n, link->apid, link->type, &seq, wire);
+        if (!length || length > BP_EPP_LINK_MAX) return -1;
+        return (int)length;
+    }
+#endif
     size_t h = BP_EppOffset(link->packet, n, BP_EPP_BUNDLE);
     if (!h)
     {

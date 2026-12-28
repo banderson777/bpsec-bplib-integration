@@ -119,6 +119,18 @@ def ion_node(args, folder, node, incoming, outgoing, base):
     setting = f'a plan {peer} {outgoing}/{dest}\n{route}'
     if bibe and node == 16:
         setting = 'a rtovrd 0 50 0 17 bibe/ipn:17.0\n'
+    if getattr(args, 'spp_transit', False):
+        require(node == 30 and incoming == outgoing == 'spp', 'unexpected SPP topology')
+        # Two separate bidirectional packet providers. The node at 30
+        # routes protected bundles unchanged and never takes custody.
+        def ducts(side):
+            """Use distinct plugins to select private FIFO paths in the provider."""
+            return (f"a induct spp {side} 'sppcli {side} {folder}/{side}in.so'\n"
+                    f"a outduct spp {side} 'sppclo {side} {folder}/{side}out.so 123,0,0,0'\n")
+        (folder/'bprc').write_text(
+            "1\na scheme ipn 'ipnfw' 'ipnadminep'\na endpoint ipn:30.0 x\n"
+            "a protocol spp 1400 100\na cbraccept custodian ipn:999.0\n" + ducts('left') + ducts('right') + 's\n')
+        setting = "a plan 20 spp/left\na plan 40 spp/right\na exit 50 50 ipn:40.0\n"
     (folder/'ipnrc').write_text(setting)
     with (folder/'console.log').open('wb') as log:
         def admin(command, filename):

@@ -27,6 +27,10 @@ size_t BP_EppOffset(const uint8_t *packet, size_t size, unsigned expected);
 typedef struct BP_EppLink BP_EppLink;
 /** Bind a channel. Port zero selects a temporary local port for lab peers. */
 BP_EppLink *BP_EppOpen(const char *bind_ip, uint16_t port, const char *peer_ip, uint16_t peer_port);
+#ifdef BPNODE_ENABLE_SPP
+/** Select SPP framing before publishing the newly opened packet channel. */
+int BP_SppConfigure(BP_EppLink *link, unsigned apid, unsigned type);
+#endif
 /** Return the local port or zero on failure. */
 uint16_t BP_EppPort(const BP_EppLink *link);
 /** Release all resources. A null handle is permitted. */

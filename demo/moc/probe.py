@@ -41,7 +41,10 @@ def main():
     api('cmd', 'MOC BPNODE_CMD_NOOP')
     time.sleep(.3)
     api('cmd', 'MOC BPNODE_CMD_SEND_STORAGE_HK')
-    for _ in range(50):
+    for attempt in range(50):
+        # A cold cFE restart can reuse the previous sequence number.
+        if attempt == 5:
+            api('cmd', 'MOC BPNODE_CMD_SEND_STORAGE_HK')
         time.sleep(.2)
         current = telemetry('CCSDS_SEQUENCE')
         if current is not None and current != previous:

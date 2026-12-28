@@ -163,3 +163,6 @@ records references and syntax checks only.
 ```bash
 ruby -I "$COSMOS_SOURCE/openc3/lib" scripts/check_cosmos_moc.rb
 ```
+
+The [five-node flight test](spp-flight.md) selects SPP in the C and Rust
+contact tables and verifies both directions through ION with a live COSMOS MOC.

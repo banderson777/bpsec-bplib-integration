@@ -30,6 +30,8 @@ int BPLib_BSL_RoverInit(const char *flow, unsigned slot, const uint8_t *aes,
  * Endpoints pass 32 AES bytes. Pass 64 HMAC bytes for each active hop,
  * NULL for each absent key. Call before starting workers. */
 int BPLib_BSL_EppInit(unsigned local, const uint8_t *aes, const uint8_t *up, const uint8_t *down);
+/** Pin the next custodian beyond a non-custodial transit node at startup. */
+int BPLib_BSL_NextCustodian(unsigned next);
 /** Sign upstream or verify downstream type-13 CCS traffic. Input and
  * output may alias. Failure returns -1 with no output and zero written. */
 int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,

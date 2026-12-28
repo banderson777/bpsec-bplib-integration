@@ -78,6 +78,30 @@ class CustodySecurity(unittest.TestCase):
         self.transform(False, raw, reject=True)
         self.transform(True, self.plain, reject=True)
 
+    def test_spp_ion_return(self):
+        """Accept only the pinned 40 -> 30 -> 20 path with an intact full-scope BIB."""
+        primary = primary_crc([7, 2, 0, [2, [20, 0]], [2, [40, 0]], [1, 0], [1000, 1], 60000])
+        bib = [11, 2, 0, 0, b'']
+        tag = hmac.digest(self.key, scope(primary, self.data, bib) + cbor2.dumps(self.data[4]), 'sha512')
+        bib[4] = sequence([1], 1, 1, [2, [40, 0]], [[1, 7], [3, 7]], [[[1, tag]]])
+        previous = [6, 3, 16, 0, cbor2.dumps([2, [30, 0]])]
+        age = [7, 4, 1, 0, cbor2.dumps(11)]
+        valid = packet(primary, bib, previous, age, self.data)
+        self.assertEqual(lib.BPLib_BSL_EppInit(20, None, self.other, self.key), 0)
+        self.transform(False, valid, reject=True)
+        self.assertNotEqual(lib.BPLib_BSL_NextCustodian(50), 0)
+        self.assertEqual(lib.BPLib_BSL_NextCustodian(40), 0)
+        for invalid in (valid.replace(tag, bytes(64)), packet(primary, previous, age, self.data),
+                        packet(primary, bib, previous, previous, age, self.data),
+                        packet(primary, bib, previous, self.data),
+                        packet(primary, bib, age, self.data),
+                        valid.replace(previous[4], cbor2.dumps([2, [31, 0]])),
+                        packet(primary, bib, previous, [*age[:4], cbor2.dumps(60000)], self.data),
+                        packet(primary, bib, previous, [*age[:4], bytes([24, 1])], self.data)):
+            self.transform(False, invalid, reject=True)
+        opened = cbor2.loads(self.transform(False, valid))
+        self.assertEqual(next(b[4] for b in opened[1:] if b[0] == 1), self.data[4])
+
     def test_signing_policy(self):
         """Forbid key reuse, endpoint secrets on relays and signing other records."""
         for keys in ((self.aes, self.key, self.other), (None, self.key, self.key),

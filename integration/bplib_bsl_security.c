@@ -36,7 +36,7 @@ static const char integrity_name[] = "five-node-integrity";
  * security-source value supplied in the received packet. */
 static const char upstream_name[] = "epp-ccs-sign";
 static const char downstream_name[] = "epp-ccs-verify";
-static unsigned epp_node;
+static unsigned epp_node, next_custodian;
 static BPLib_RoverPath rover;
 #endif
 
@@ -199,6 +199,14 @@ int BPLib_BSL_EppInit(unsigned local, const uint8_t *aes, const uint8_t *up, con
         (up && down && !memcmp(up, down, 64))) return -1;
     if (init_profile(aes, NULL, 0, false, up, down)) return -1;
     epp_node = local;
+    next_custodian = local + 10;
+    return 0;
+}
+
+int BPLib_BSL_NextCustodian(unsigned next)
+{
+    if (!initialized || rover.local || epp_node != 20 || next != 40) return -1;
+    next_custodian = next;
     return 0;
 }
 #endif
@@ -583,10 +591,24 @@ int BPLib_BSL_ProtectBCB(bool append_tag, const void *input, size_t input_size,
 }
 
 #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
-/** Authenticate the adjacent custodian and the complete administrative
- * payload with BSL. The ordinary BP parser still checks the CCS record,
- * lifetime, sequence ranges and storage authority after BIB verification.
- * Only a single optional Bundle Age may accompany the target. */
+/** Check ION's additional age as a minimally encoded, unexpired CBOR uint. */
+static bool transit_age(const MockBPA_CanonicalBlock_t *b, uint64_t lifetime)
+{
+    const uint8_t *data = b->btsd;
+    if (!b->btsd_len || data[0] > 27) return false;
+    unsigned ai = data[0];
+    if (ai < 24) return b->btsd_len == 1 && ai < lifetime;
+    size_t bytes = (size_t)1 << (ai - 24);
+    if (b->btsd_len != bytes + 1) return false;
+    uint64_t age = 0;
+    for (size_t i = 1; i <= bytes; ++i) age = (age << 8) | data[i];
+    const uint64_t minimum[] = {24, 256, 65536, UINT64_C(4294967296)};
+    return age >= minimum[ai - 24] && age < lifetime;
+}
+
+/** Authenticate the next custodian and full administrative payload with BSL.
+ * The ordinary BP parser still checks the CCS record, lifetime, sequence
+ * ranges and storage authority after BIB verification. */
 int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,
                      size_t capacity, size_t *written)
 {
@@ -609,8 +631,8 @@ int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,
     }
     else
     {
-        wire_source = sign ? epp_node : epp_node + 10;
-        receiver = wire_source - 10;
+        wire_source = sign ? epp_node : next_custodian;
+        receiver = sign ? epp_node - 10 : epp_node;
     }
     if (bundle->primary_block.crc_type == BSL_BUNDLECRCTYPE_NONE ||
         (bundle->primary_block.flags != 2 && bundle->primary_block.flags != 6) ||
@@ -618,20 +640,31 @@ int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,
         !ipn(&bundle->primary_block.dest_eid, 0, receiver, 0)) goto done;
 
     MockBPA_CanonicalBlock_t *payload = NULL, *bib = NULL;
-    bool age = false;
+    /* ION at ipn:30.0 adds Previous Node and Age after the BIB.
+     * Never use these mutable link blocks to authorize a custody release.
+     * Only the configured transit path may supply this exact pair. */
+    const bool transit = !sign && !rover.local && epp_node == 20 && next_custodian == 40;
+    const uint8_t via[] = {0x82, 2, 0x82, 0x18, 30, 0};
+    bool previous = false, added_age = false, age = false;
     MockBPA_BlockList_it_t it;
     for (MockBPA_BlockList_it(it, bundle->blocks); !MockBPA_BlockList_end_p(it); MockBPA_BlockList_next(it))
     {
         MockBPA_CanonicalBlock_t *b = MockBPA_CanonicalBlockPtr_ref(*MockBPA_BlockList_ref(it));
         if (find_block(bundle, b->blk_num) != b) goto done;
         if (b->blk_type == 1 && b->blk_num == 1 && !payload && !b->flags) payload = b;
-        else if (b->blk_type == 7 && b->blk_num == 2 && !age) age = true;
+        else if (transit && b->blk_type == 6 && b->blk_num == 3 && b->flags == 16 &&
+                 !b->crc_type && !previous && b->btsd_len == sizeof(via) &&
+                 !memcmp(b->btsd, via, sizeof(via))) previous = true;
+        else if (transit && b->blk_type == 7 && b->blk_num == 4 && b->flags == 1 &&
+                 !b->crc_type && !added_age && transit_age(b, bundle->primary_block.lifetime)) added_age = true;
+        else if (!transit && b->blk_type == 7 && b->blk_num == 2 && !age) age = true;
         else if (!sign && b->blk_type == 11 && !bib && !b->flags && !b->crc_type) bib = b;
         else goto done;
     }
     /* CCSDS 734.6-O-1 field 13 in a two-item administrative record.
      * Never sign a general data bundle or an unrelated report. */
     if (!payload || payload->btsd_len < 3 || memcmp(payload->btsd, (const uint8_t[]){0x82, 13}, 2)) goto done;
+    if (transit && (!previous || !added_age)) goto done;
     uint64_t number = age ? 3 : 2;
     if (sign)
     {

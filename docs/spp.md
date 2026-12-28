@@ -103,3 +103,6 @@ The minimal Rust SPP library passed 36 tests. The workspace run with
 `cargo test --locked --workspace --all-targets --features epp,ltp,spp,pq`
 reported 329 passes (319 distinct test names), zero failures and five
 driver-only tests ignored. Those five were outside this run.
+
+The [five-node flight test](spp-flight.md) selects SPP in the C and Rust
+contact tables and verifies both directions through ION with a live COSMOS MOC.
