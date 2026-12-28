@@ -586,3 +586,9 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/test_compare_cla.py` verifies the grid and published tables offline.
 - `demo/test_hdtn_ground.py` exchanges bundles between the compiled BSL bridge and NASA's HDTN UDP ground station. See the [HDTN interoperability test](hdtn-ground.md).
 - `demo/test_hdtn_custody.py` passes protected data through HDTN between two native C custodians, preserves all six extension blocks at C ingress, and verifies delivery and custody drain after storage recovery. See the [five-node runbook](hdtn-ground.md#five-node-protected-custody-through-hdtn).
+
+## Standalone SPP and mission operations
+
+- [SPP wire profile and ION matrix](spp.md). `integration/bplib_spp_cla.h` and `integration/bplib_spp_cla.c` implement the managed packet channel. `integration/spp_peer.c` is the stream adapter. `integration/spp_api_test.c` checks buffer and API behavior. `demo/check_spp.py` drives packet vectors and the live matrix.
+- [COSMOS ground node](cosmos-moc.md). `demo/moc/package.py` selects the BPNode plugin profile. `demo/moc/monitor.c` handles cFE commands and telemetry. `demo/moc/configure.sh`, `demo/moc/stage.sh` and `demo/moc/strip.cmake` prepare a private lab.
+- `demo/moc/units.sh`, `demo/moc/start-stack.sh` and `demo/moc/monitor.sh` launch the services. `demo/moc/first_login.py` initializes access. `demo/moc/probe.py` and `demo/moc/check_delivery.py` verify fresh telemetry and five-node delivery.
