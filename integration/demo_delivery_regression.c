@@ -18,15 +18,16 @@ int __wrap_pthread_create(pthread_t *id, const pthread_attr_t *attr, void *(*fn)
 static ino_t failing_directory;
 static unsigned failures_left, injected_failures, skip_matching_syncs;
 int __real_fsync(int fd);
+int __real_fdatasync(int fd);
 /** Inject an error at the selected directory sync while forwarding other calls unchanged. */
-int __wrap_fsync(int fd)
+static int inject_sync(int fd, int (*real_sync)(int))
 {
     /* Only the helper writes this counter. The caller observes it after sync completion. */
     if (!pthread_equal(caller, pthread_self()))
     {
         ++output_syncs;
         if (reject_output) { errno = EIO; return -1; }
-        return __real_fsync(fd);
+        return real_sync(fd);
     }
     struct stat value;
     if (fail_file_at && fstat(fd, &value) == 0 && S_ISREG(value.st_mode) && --fail_file_at == 0)
@@ -40,8 +41,10 @@ int __wrap_fsync(int fd)
         if (skip_matching_syncs) skip_matching_syncs--;
         else { failures_left--; injected_failures++; errno = EIO; return -1; }
     }
-    return __real_fsync(fd);
+    return real_sync(fd);
 }
+int __wrap_fsync(int fd) { return inject_sync(fd, __real_fsync); }
+int __wrap_fdatasync(int fd) { return inject_sync(fd, __real_fdatasync); }
 /** Arm one sync failure for the inode of the specified directory. */
 static void fail_directory(const char *path)
 {
@@ -323,13 +326,14 @@ int main(void)
     assert(unlink(single) == 0 && unlink("output/ground-000000.ts.tmp") == 0);
     /* Force failures on both sides of the overlap, independent of ordering. */
     assert(setenv("BPNODE_DEMO_LTP", "1", 1) == 0);
-    /* Receipt staging must finish before scheduling output sync. A
-     * blocked temporary path cannot publish either final file. */
+    /* The output is staged first. If it cannot be opened no worker
+     * should start and neither final path may be published. */
+    const char *staged = "output/ground-000000.ts.tmp";
     const char *pending = "receipts/000000-00000.adu.tmp";
-    assert(mkdir(pending, 0700) == 0);
+    assert(mkdir(staged, 0700) == 0);
     assert(deliver(large, 40 + 4097) != 0 && starts == 0);
     assert(access(single, F_OK) != 0 && access(destination, F_OK) != 0);
-    assert(rmdir(pending) == 0);
+    assert(rmdir(staged) == 0);
     assert(symlink("../untouched", pending) == 0);
     reject_start = true;
     fail_file_at = 2;
@@ -339,7 +343,6 @@ int main(void)
     assert(deliver(large, 40 + 4097) == 0 && starts == 2 && output_syncs == 0);
     assert(unlink(single) == 0 && unlink(destination) == 0);
     reject_start = false;
-    const char *staged = "output/ground-000000.ts.tmp";
     assert(symlink("../untouched", staged) == 0);
     fail_file_at = 1;
     assert(deliver(large, 40 + 4097) != 0 && !fail_file_at && output_syncs == 1);
@@ -358,6 +361,12 @@ int main(void)
     assert(deliver(large, 40 + 4097) == 0 && starts == 3);
     unchanged(destination, published);
     assert(unlink(single) == 0 && unlink(destination) == 0);
+    /* A blocked receipt can now overlap an in-flight output sync.
+     * The borrowed fd must have been returned before deliver exits. */
+    assert(mkdir(pending, 0700) == 0);
+    assert(deliver(large, 40 + 4097) != 0 && starts == 3 && output_syncs == 4);
+    assert(output_sync.fd < 0 && access(single, F_OK) != 0 && access(destination, F_OK) != 0);
+    assert(rmdir(pending) == 0);
     /* Receipt barrier follows staging but precedes the final rename.
      * Neither failure path may be mistaken for successful delivery. */
     fail_directory("receipts");

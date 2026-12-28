@@ -1,5 +1,9 @@
 # NASA DIG requirements traceability
 
+The [current C and Rust requirements review](standards-review.md) checks
+the four Release 3 PDFs and identifies changes to these historical leads.
+Consult its source exceptions before interpreting the extracted obligations.
+
 See the [custody, security and convergence layer profile matrix](standards-profiles.md) for strict defaults, legacy peer configuration, test vectors and verified results.
 
 Phase 4 evidence HSEC1 includes both RFC 9173 tag placements.

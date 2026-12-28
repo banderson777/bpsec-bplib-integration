@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -61,6 +62,50 @@ static void transfer_length(void)
         BPLib_TCPCLA_Destroy(&a);
         BPLib_TCPCLA_Destroy(&b);
     }
+}
+
+/* CCSDS 734.20-O-1 section 3.6. Exercise the encoded-byte transport
+ * boundary independently of mission-specific bundle parsing and storage. */
+enum { ENCODED_LIMIT = 10 * 1024 * 1024 };
+struct limit_sink { BPLib_TCPCLA_t link; uint8_t *data; };
+
+static void *receive_limit(void *arg)
+{
+    struct limit_sink *sink = arg;
+    size_t n = 0;
+    assert(BPLib_TCPCLA_SessionStart(&sink->link, false, 10000) == BPLIB_SUCCESS);
+    assert(BPLib_TCPCLA_Receive(&sink->link, sink->data, ENCODED_LIMIT, &n, 10000) == BPLIB_SUCCESS);
+    assert(n == ENCODED_LIMIT);
+    return NULL;
+}
+
+static void encoded_limit(void)
+{
+    int fd[2];
+    BPLib_TCPCLA_t tx;
+    struct limit_sink sink;
+    pthread_t thread;
+    uint8_t *data = malloc(ENCODED_LIMIT + 1);
+    sink.data = malloc(ENCODED_LIMIT);
+    assert(data && sink.data);
+    for (size_t i = 0; i <= ENCODED_LIMIT; ++i) data[i] = (uint8_t)(i ^ (i >> 13));
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, fd) == 0);
+    assert(BPLib_TCPCLA_InitConfig(&tx, ENCODED_LIMIT + 1, 0, BPLib_TCPCLA_TCPCLV4,
+                                   "ipn:1.0", 65536, ENCODED_LIMIT + 1, 0) == BPLIB_SUCCESS);
+    assert(BPLib_TCPCLA_InitConfig(&sink.link, ENCODED_LIMIT, 0, BPLib_TCPCLA_TCPCLV4,
+                                   "ipn:2.0", 32768, ENCODED_LIMIT, 0) == BPLIB_SUCCESS);
+    assert(BPLib_TCPCLA_Attach(&tx, fd[0]) == BPLIB_SUCCESS);
+    assert(BPLib_TCPCLA_Attach(&sink.link, fd[1]) == BPLIB_SUCCESS);
+    assert(pthread_create(&thread, NULL, receive_limit, &sink) == 0);
+    assert(BPLib_TCPCLA_SessionStart(&tx, true, 10000) == BPLIB_SUCCESS);
+    assert(tx.TransferMru == ENCODED_LIMIT && tx.SegmentMru == 32768);
+    assert(BPLib_TCPCLA_Send(&tx, data, ENCODED_LIMIT + 1, 10000) == BPLIB_BUF_LEN_ERROR);
+    assert(BPLib_TCPCLA_Send(&tx, data, ENCODED_LIMIT, 10000) == BPLIB_SUCCESS);
+    assert(pthread_join(thread, NULL) == 0 && memcmp(sink.data, data, ENCODED_LIMIT) == 0);
+    BPLib_TCPCLA_Destroy(&tx);
+    BPLib_TCPCLA_Destroy(&sink.link);
+    free(sink.data);
+    free(data);
 }
 
 static volatile sig_atomic_t interruptions;
@@ -404,7 +449,7 @@ static void ion_stcp(void)
 /** Run timeout, bounds, dispatch, and connection lifecycle regressions. */
 int main(void)
 {
-    transfer_length(); ion_stcp(); interrupted_timeouts(); timeouts(); limits_and_disconnect(); concurrent(); duplex_backpressure(CONSUME_DURING_SEND); duplex_backpressure(PEER_DISCONNECT);
+    encoded_limit(); transfer_length(); ion_stcp(); interrupted_timeouts(); timeouts(); limits_and_disconnect(); concurrent(); duplex_backpressure(CONSUME_DURING_SEND); duplex_backpressure(PEER_DISCONNECT);
     duplex_backpressure(INGRESS_DEADLINE); delayed_ack(); startup_cleanup(); peer_session_end();
     return 0;
 }

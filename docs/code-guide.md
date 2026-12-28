@@ -1,5 +1,17 @@
 # Code guide
 
+## Requirements regression
+
+The [C and Rust review](standards-review.md) combines the source audit in
+`scripts/dig_review.py` with named checks from `scripts/standards_gates.py`.
+Run `scripts/check_standards.sh` for the core suite. The paired packet test
+uses `scripts/check_epp_requirements.sh` and `scripts/epp_requirements.rs`.
+`scripts/test_standards_review.py` tests evidence handling.
+`scripts/check_bsl_memcheck.py` verifies Memcheck and Unity outcomes.
+`scripts/fips_gcm_order.c` isolates the EVP tag timing with the FIPS provider.
+`scripts/check_cosmos_moc.rb` checks offline DTNFSW templates and IDs.
+See the [BSL Memcheck gate](alma-bsl-memcheck.md) and [COSMOS readiness check](cosmos-moc.md).
+
 ## Architecture and boundaries
 
 The local C path is `BPNode contact tasks -> BPLib CLA queues -> TCP adapter ->

@@ -208,7 +208,7 @@ if (NOT WIN32 AND EXISTS "${BPNODE_FLAGS}")
   # Keep the demo task table relocatable and separate from test constants for section GC.
   target_compile_options(demo_delivery_regression PRIVATE $<$<C_COMPILER_ID:GNU>:-fPIC>)
   target_link_libraries(demo_delivery_regression PRIVATE z pthread)
-  target_link_options(demo_delivery_regression PRIVATE -Wl,--wrap=fsync -Wl,--wrap=fopen -Wl,--wrap=pthread_create)
+  target_link_options(demo_delivery_regression PRIVATE -Wl,--wrap=fsync -Wl,--wrap=fdatasync -Wl,--wrap=fopen -Wl,--wrap=pthread_create)
   target_include_directories(demo_delivery_regression PRIVATE "${CMAKE_CURRENT_LIST_DIR}" "${BPLIB_ROOT}/bpa/ct/src")
   add_executable(custody_db_regression custody_db_regression.c
     "${BPLIB_ROOT}/bpa/ct/src/bplib_ct_db.c"
