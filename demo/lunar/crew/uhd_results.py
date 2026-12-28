@@ -26,6 +26,68 @@ def delta(start, end):
     return values
 
 
+def playback(src, rx, schedule):
+    """Separate first availability from intentional playout delay and catch-up."""
+    ready = rx["ready"]
+    deadlines = rx["deadlines"]
+    published = rx["published"]
+    delay = round(1000 * (deadlines[0] - schedule[0]))
+    if any(abs(t - s - delay / 1000) > 1e-6 for t, s in zip(deadlines, schedule, strict=True)):
+        raise ValueError("deadline drift")
+    if not 1 <= delay <= 5000:
+        raise ValueError("unexpected deadline")
+    gaps = delta(ready[:-1], ready[1:])
+    latency = delta(src["times"], ready)
+    late = delta(deadlines, published)
+    return dict(
+        target_ms=delay, peak_frames=rx["peak"],
+        source_to_ready_ms=stats(latency),
+        decode_to_ready_ms=stats(delta(rx["decoded"], ready)),
+        ready_to_publication_ms=stats(delta(ready, published)),
+        ready_interval_ms=stats(gaps),
+        ready_over_100ms=sum(t > 100 for t in gaps),
+        ready_over_250ms=sum(t > 250 for t in gaps),
+        ready_over_500ms=sum(t > 500 for t in gaps),
+        ready_after_deadline=sum(t > d for t, d in zip(ready, deadlines, strict=True)),
+        publication_lateness_ms=stats(late),
+        published_over_50ms_late=sum(t > 50 for t in late),
+        ready_one_second_means_ms=[
+            round(statistics.fmean(latency[n:n + 20]), 3) for n in range(0, len(ready), 20)
+        ],
+    )
+
+
+def adaptation(root, src):
+    """Reconcile decisions with the live monitor log and publish relative times."""
+    decisions = src["decisions"]
+    samples = [json.loads(row) for row in (root / "pass/feedback.jsonl").read_text().splitlines()]
+    lookup = {stamp: (depth, rate) for stamp, depth, rate in samples}
+    if len(samples) != len(lookup) or len(decisions) != math.ceil(len(src["times"]) / 20):
+        raise ValueError("incomplete feedback history")
+    rates = []
+    ages = []
+    fallback = 0
+    for t, (stamp, depth, rate) in zip(src["times"][::20], decisions, strict=True):
+        if stamp is None or not 0 <= t - stamp <= 2:
+            if rate != 3200:
+                raise ValueError("unsafe stale rate")
+            fallback += 1
+        else:
+            if lookup.get(stamp) != (depth, rate):
+                raise ValueError("unverified rate")
+            ages.append(1000 * (t - stamp))
+        rates.append(rate)
+    return dict(
+        kbps_by_second=rates, high_seconds=rates.count(5000), low_seconds=rates.count(3200),
+        switches=sum(x != y for x, y in zip(rates, rates[1:])),
+        fallback_seconds=fallback, feedback_age_ms=stats(ages) if ages else None,
+        rover_depth=stats([depth for _, depth, _ in samples]),
+        rover_seconds_records_preference=[
+            [round(t - src["start"], 4), depth, rate] for t, depth, rate in samples
+        ],
+    )
+
+
 def measure(root, i, view):
     """Measure in the VM monotonic time domain from encoded input to local preview."""
     src = json.loads((root / f"capture{i}.json").read_text())
@@ -42,7 +104,7 @@ def measure(root, i, view):
     if len(jpeg) != frames:
         raise ValueError("missing preview sizes")
     scheduled = delta(schedule, published)
-    return dict(
+    result = dict(
         late_at_deadline_ms={
             str(ms): sum(t > ms for t in scheduled)
             for ms in (1500, 1750, 2000, 2250, 2500, 3000, 3500, 4000)
@@ -69,6 +131,70 @@ def measure(root, i, view):
         one_second_means_ms=[round(statistics.fmean(latency[k:k + 20]), 3)
                              for k in range(0, frames, 20)],
     )
+    if rx.get("deadlines"):
+        result["playback"] = playback(src, rx, schedule)
+    if src.get("decisions"):
+        result["adaptation"] = adaptation(root, src)
+    return result
+
+
+def verify_media(root, count, rates):
+    """Depayload the authenticated UHD receipts and compare each encoded VP9 frame."""
+    import gi
+
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    from crew.camera import read_ivf
+
+    Gst.init(None)
+    fixtures = {
+        rate: read_ivf(root / "cameras" / name, 3840, 2160)
+        for rate, name in ((5000, "1.ivf"), (3200, "3200.ivf"))
+    }
+    pipeline = Gst.parse_launch(
+        "appsrc name=input format=time block=true max-bytes=262144 "
+        "! rtpvp9depay ! appsink name=frames sync=false async=false max-buffers=2"
+    )
+    src = pipeline.get_by_name("input")
+    src.set_property("caps", Gst.Caps.from_string(
+        "application/x-rtp,media=video,encoding-name=VP9,clock-rate=90000,payload=96"
+    ))
+    sink = pipeline.get_by_name("frames")
+    folder = root / "pass/runtime/node11/suit10/output"
+    pipeline.set_state(Gst.State.PLAYING)
+    index = 0
+    try:
+        for segment in range(count):
+            data = (folder / f"ground-{segment:06}.ts").read_bytes()
+            pos = 0
+            while pos < len(data):
+                n = int.from_bytes(data[pos:pos + 2], "big")
+                packet = data[pos + 2:pos + 2 + n]
+                pos += n + 2
+                if len(packet) != n or n < 13 or int.from_bytes(packet[4:8], "big") != 4500 * index:
+                    raise ValueError("invalid 20 fps RTP timeline")
+                buf = Gst.Buffer.new_wrapped(packet)
+                buf.pts = buf.dts = index * 50000000
+                if src.emit("push-buffer", buf) != Gst.FlowReturn.OK:
+                    raise ValueError("unable to verify RTP")
+                if packet[1] & 128:
+                    sample = sink.emit("try-pull-sample", Gst.SECOND)
+                    if not sample:
+                        raise ValueError("missing frame")
+                    frame = sample.get_buffer()
+                    source = fixtures[rates[index // 20]]
+                    if frame.extract_dup(0, frame.get_size()) != source[index % len(source)]:
+                        raise ValueError(f"rate selection mismatch on frame {index}")
+                    index += 1
+        src.emit("end-of-stream")
+        message = pipeline.get_bus().timed_pop_filtered(
+            2 * Gst.SECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS
+        )
+        if not message or message.type != Gst.MessageType.EOS:
+            raise ValueError("incomplete depayload")
+    finally:
+        pipeline.set_state(Gst.State.NULL)
+    return index
 
 
 def read_pass(root):
@@ -85,7 +211,12 @@ def read_pass(root):
     ):
         raise ValueError("incomplete or inconsistent pass")
     for i, view in enumerate(crew["views"], 1):
-        view["measurements"] = measure(root, i, view)
+        view["measurements"] = m = measure(root, i, view)
+        if "adaptation" in m:
+            verified = verify_media(root, view["records"], m["adaptation"]["kbps_by_second"])
+            if verified != view["frames"]:
+                raise ValueError("incomplete adaptive media")
+            m["adaptation"]["verified_frames"] = verified
     metrics["crew"] = crew
     return metrics
 

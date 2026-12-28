@@ -11,6 +11,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from crew.adaptive import Playout
+
 import gi
 
 gi.require_version("Gst", "1.0")
@@ -27,6 +29,13 @@ class View:
         self.first_packet = self.first_picture = None
         self.trace = os.getenv("LUNAR_UHD") == "1"
         self.ends, self.decoded, self.published = [], [], []
+        self.ready = []
+        self.origin = None
+        self.failure = None
+        self.buffer = None
+        delay = int(os.getenv("LUNAR_PLAYOUT_MS", "0"))
+        if delay:
+            self.buffer = Playout(self.publish, delay, int(os.getenv("LUNAR_BUFFER_SLOTS", "32")))
         self.sizes = set()
         self.jpeg_bytes = []
         preview = ""
@@ -69,26 +78,42 @@ class View:
         buf = Gst.Buffer.new_wrapped(pkt)
         buf.pts = buf.dts = ts * Gst.SECOND // 90000
         if self.src.emit("push-buffer", buf) != Gst.FlowReturn.OK:
-            raise ValueError("bad RTP")
+            raise ValueError("bad RTP") from self.failure
         self.packets += 1
 
     def display(self, sink):
         """Publish one complete decoded frame by atomic replacement."""
         buf = sink.emit("pull-sample").get_buffer()
-        now = time.monotonic() - self.t0
-        if not self.frames:
-            self.first_picture = now
-        self.frames += 1
+        try:
+            self.frames += 1
+            record = (
+                struct.pack("!BII", self.i, self.frames, round(self.t0 * 1000) % 2**32)
+                + buf.extract_dup(0, buf.get_size())
+            )
+            if self.trace:
+                self.ready.append(time.monotonic())
+                self.jpeg_bytes.append(len(record))
+            if self.buffer:
+                if self.origin is None:
+                    self.origin = json.loads((self.work / f"origin{self.i}.json").read_text())
+                self.buffer.submit(self.origin, buf.pts, record)
+            else:
+                self.publish(record)
+            return Gst.FlowReturn.OK
+        except Exception as exc:
+            self.failure = exc
+            return Gst.FlowReturn.ERROR
+
+    def publish(self, record):
+        """Expose a single whole preview to all viewers."""
         tmp = self.work / f"view{self.i}.tmp"
-        tmp.write_bytes(
-            struct.pack("!BII", self.i, self.frames, round(self.t0 * 1000) % 2**32)
-            + buf.extract_dup(0, buf.get_size())
-        )
+        tmp.write_bytes(record)
         tmp.replace(self.work / f"view{self.i}")
+        now = time.monotonic()
+        if self.first_picture is None:
+            self.first_picture = now - self.t0
         if self.trace:
-            self.published.append(time.monotonic())
-            self.jpeg_bytes.append(buf.get_size() + 9)
-        return Gst.FlowReturn.OK
+            self.published.append(now)
 
     def finish(self):
         """Flush the decoder and summarize independently observed frames."""
@@ -98,12 +123,17 @@ class View:
         )
         self.pipe.set_state(Gst.State.NULL)
         if not msg or msg.type != Gst.MessageType.EOS:
-            raise ValueError("decoder EOS")
+            raise ValueError("decoder EOS") from self.failure
+        if self.buffer:
+            self.buffer.finish()
         if self.trace:
             expected = (3840, 2160) if self.i == 1 else (512, 384)
             if self.sizes != {expected}:
                 raise ValueError(f"unexpected decoded sizes {self.sizes}")
             (self.work / f"timing{self.i}.json").write_text(json.dumps(dict(
+                ready=self.ready,
+                deadlines=self.buffer.deadlines if self.buffer else [],
+                peak=self.buffer.peak if self.buffer else 0,
                 ends=self.ends, decoded=self.decoded, published=self.published,
                 jpeg_bytes=self.jpeg_bytes, size=expected, cpu_s=time.process_time(),
                 peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,

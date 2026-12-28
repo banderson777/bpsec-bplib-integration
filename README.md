@@ -69,6 +69,8 @@ follow the separate-terminal instructions below.
 [Mixed C and Rust protected LTP tests](docs/ltp-interop.md) · [Lunar LTP timers, segmentation and outage tests](docs/ltp-lunar.md)
 
 [EPP for BP or LTP](docs/epp.md) and [LTP/UDP](docs/ltp.md) are disabled by default.
+[Adaptive 4K lunar video and timestamp-based playback](docs/lunar13-adaptive.md) · [Fixed-rate comparison](docs/lunar13-uhd.md)
+
 [Three-camera lunar performance with and without custody](docs/lunar13-comparison.md)
 
 [Moonbase custody timing and 13-node rerun](docs/lunar13-custody.md)

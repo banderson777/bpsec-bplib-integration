@@ -640,6 +640,11 @@ paces each source, `demo/lunar/crew/channel.py` supervises capture and
 The [4K streaming comparison](lunar13-uhd.md) uses `demo/lunar/crew/encode_uhd.sh`
 to prepare a UHD feed and `demo/lunar/crew/uhd_results.py` to reduce frame timestamps
 into [timing and deployment measurements](lunar13-uhd.json).
+The [adaptive 4K comparison](lunar13-adaptive.md) adds the rover feedback controller
+and timestamp-driven playout in `demo/lunar/crew/adaptive.py`.
+`demo/lunar/crew/test_adaptive.py` covers controller and buffer behavior.
+`demo/lunar/crew/compare_adaptive.py` replays the controller and reduces verified
+delivery and timing data to [per-pass results](lunar13-adaptive.json).
 `demo/lunar/crew/server.py` shares the live pictures and schedules
 `demo/lunar/crew/pass.sh`. `demo/lunar/crew/install.sh` installs
 `demo/lunar/crew/lunar-video.service`, `demo/lunar/crew/index.html`,

@@ -300,6 +300,17 @@ async def transfer(work, data, slot):
             peak = held(work, nodes)
             print("release", len(procs), clock(), flush=True)
             t = sw.t0 = clock()
+            feedback = None
+            if os.getenv("LUNAR_ADAPTIVE") == "1":
+                from crew.adaptive import Feedback
+
+                require(os.getenv("LUNAR_UHD") == "1", "adaptive mode requires UHD")
+                feedback = Feedback(
+                    work, int(os.getenv("LUNAR_QUEUE_LOW", "24")),
+                    int(os.getenv("LUNAR_QUEUE_HIGH", "48")),
+                    int(os.getenv("LUNAR_RECOVERY_S", "3")),
+                )
+                feedback.sample(t, peak[2])
             capture = None
             if os.getenv("LUNAR_RTP"):
                 if os.getenv("LUNAR_CREW") == "3":
@@ -329,6 +340,8 @@ async def transfer(work, data, slot):
                 if clock() - last_poll > 0.45:
                     last_poll = clock()
                     h = held(work, nodes)
+                    if feedback:
+                        feedback.sample(clock(), h[2])
                     for i in peak:
                         peak[i] = max(h[i], peak[i])
                     if len(samples) % 50 < 5:

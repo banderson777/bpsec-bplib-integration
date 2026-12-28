@@ -41,6 +41,41 @@ class Independent(unittest.TestCase):
         self.assertEqual(full["sha256"], PASS["sha256"])
         self.assertEqual([v["frames"] for v in full["crew"]["views"]], [3600] * 3)
 
+    def test_adaptive(self):
+        """Require matched inputs and complete, paced, bit-exact representation changes."""
+        path = Path(__file__).resolve().parents[3] / "docs/lunar13-adaptive.json"
+        data = json.loads(path.read_text())
+        on, off = data["with_ct"], data["no_ct"]
+        self.assertTrue(on["custody"])
+        self.assertFalse(off["custody"])
+        for a, b in zip(on["crew"]["views"][1:], off["crew"]["views"][1:]):
+            self.assertEqual(a["sha256"], b["sha256"])
+        for case in (on, off, data["pilot"]):
+            n = 400 if case is data["pilot"] else 3600
+            self.assertEqual(len(case["usage"]), 13)
+            self.assertEqual(set(case["final_pending"].values()), {0})
+            self.assertEqual(case["storage_check"], "ok")
+            self.assertEqual(bool(case["reverse_bp_packets"]), case["custody"])
+            self.assertEqual(len(case["crew"]["views"]), 3)
+            for v in case["crew"]["views"]:
+                m = v["measurements"]
+                p = m["playback"]
+                self.assertEqual(v["frames"], n)
+                self.assertLess(v["first_picture_s"], v["source_end_s"])
+                self.assertEqual(m["over_server_limit"], 0)
+                self.assertEqual(p["target_ms"], 2250)
+                self.assertLessEqual(p["peak_frames"], 32)
+                self.assertGreaterEqual(p["publication_lateness_ms"]["minimum"], 0)
+                self.assertAlmostEqual(m["source_to_preview_ms"]["mean"],
+                                       p["source_to_ready_ms"]["mean"] +
+                                       p["ready_to_publication_ms"]["mean"])
+            q = case["crew"]["views"][0]["measurements"]["adaptation"]
+            self.assertEqual(q["verified_frames"], n)
+            self.assertEqual(q["fallback_seconds"], 0)
+            self.assertEqual(q["high_seconds"] + q["low_seconds"], n // 20)
+            self.assertEqual(q["kbps_by_second"].count(5000), q["high_seconds"])
+        self.assertGreater(on["crew"]["views"][0]["measurements"]["adaptation"]["switches"], 0)
+
     def test_uhd(self):
         """Check matched full-length delivery, dimensions, timing and channel bounds."""
         evidence = Path(__file__).resolve().parents[3] / "docs/lunar13-uhd.json"

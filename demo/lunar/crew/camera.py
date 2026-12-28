@@ -9,6 +9,8 @@ import sys
 import time
 from pathlib import Path
 
+from crew.adaptive import atomic, choose, validate_ladder
+
 import gi
 
 gi.require_version("Gst", "1.0")
@@ -46,6 +48,12 @@ def main():
     uhd = os.getenv("LUNAR_UHD") == "1"
     width, height = (3840, 2160) if uhd and i == 1 else (512, 384)
     frames = read_ivf(root / "cameras" / f"{i}.ivf", width, height)
+    adaptive = i == 1 and os.getenv("LUNAR_ADAPTIVE") == "1"
+    if adaptive:
+        high = frames
+        low = read_ivf(root / "cameras/3200.ivf", width, height)
+        validate_ladder(high, low)
+    decisions = []
     times = []
     Gst.init(None)
     pipeline = Gst.parse_launch(
@@ -59,11 +67,17 @@ def main():
     )
     pipeline.set_state(Gst.State.PLAYING)
     start = time.monotonic()
+    if int(os.getenv("LUNAR_PLAYOUT_MS", "0")):
+        atomic(root / "pass" / f"origin{i}.json", start)
     n = 0
     while n < int(os.environ["CREW_SECONDS"]) * 20:
         if n >= 340 and (root / "close").exists():
             break
         time.sleep(max(0, start + n / 20 - time.monotonic()))
+        if adaptive and n % 20 == 0:
+            decision = choose(root / "pass", time.monotonic())
+            frames = high if decision[2] == 5000 else low
+            decisions.append(decision)
         buf = Gst.Buffer.new_wrapped(frames[n % len(frames)])
         buf.pts = buf.dts = n * 50000000
         buf.duration = 50000000
@@ -81,7 +95,7 @@ def main():
         raise RuntimeError("camera EOS")
     if uhd:
         (root / f"capture{i}.json").write_text(json.dumps(dict(
-            start=start, times=times, cpu_s=time.process_time(),
+            start=start, times=times, decisions=decisions, cpu_s=time.process_time(),
             peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         )))
     (root / f"sent{i}").write_text(str(n))
