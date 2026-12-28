@@ -34,6 +34,38 @@ static int managed_link(void)
         CHECK(send(peer, packet, 9, 0) == 9 && BP_EppPoll(link, output, 3) == 3);
         CHECK(!memcmp(output, "adu", 3));
     }
+    /* Exercise direct mode, bounded configuration and one-time allocation. */
+    CHECK(BP_SppBuffer(NULL, 1, 0) < 0);
+    CHECK(BP_SppBuffer(link, BP_SPP_RX_MAX_SLOTS + 1, 0) < 0);
+    CHECK(BP_SppBuffer(link, 1, BP_SPP_RX_MAX_BYTES + 1) < 0);
+    CHECK(BP_SppBuffer(link, 0, 0) > 0);
+    CHECK(BP_SppPrefetch(link) == 0 && !BP_SppQueued(link));
+    CHECK(BP_SppBuffer(link, 2, 65536) > 0 && BP_SppBuffer(link, 2, 0) < 0);
+    /* Leave the third record in the socket until an older slot is free. */
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        uint8_t body[] = {(uint8_t)i};
+        CHECK(BP_SppEncode(packet, sizeof(packet), 123, 0, i, body, 1) == 7);
+        CHECK(send(peer, packet, 7, 0) == 7);
+    }
+    CHECK(BP_SppPrefetch(link) == 2 && BP_SppPrefetch(link) == 2);
+    CHECK(BP_EppPoll(link, output, 3) == 1 && output[0] == 0);
+    CHECK(BP_SppPrefetch(link) == 2);
+    CHECK(BP_EppWait(link, 0) == 1);
+    CHECK(BP_EppPoll(link, output, 3) == 1 && output[0] == 1);
+    CHECK(BP_EppPoll(link, output, 3) == 1 && output[0] == 2);
+    CHECK(!BP_SppQueued(link) && BP_EppWait(link, 0) == 0);
+    /* Bad APID cannot leak stale ring contents or consume the next packet. */
+    packet[1] = 124;
+    CHECK(send(peer, packet, 7, 0) == 7);
+    packet[1] = 123;
+    CHECK(send(peer, packet, 7, 0) == 7);
+    CHECK(BP_SppPrefetch(link) == 1);
+    output[0] = 42;
+    CHECK(BP_EppPoll(link, output, 3) < 0 && output[0] == 42);
+    CHECK(BP_SppPrefetch(link) == 1);
+    CHECK(BP_EppPoll(link, output, 3) == 1 && output[0] == 2);
+    CHECK(send(peer, packet, 7, 0) == 7 && BP_SppPrefetch(link) == 1);
     BP_EppClose(link);
     close(peer);
     return 0;

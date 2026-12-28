@@ -58,6 +58,47 @@ static void check_direct_turn(void)
     assert(BPNode_EppTurn(0) == 1);
     BPNode_EppStop(0);
     BPNode_EppStop(0);
+#ifdef BPNODE_ENABLE_SPP
+    /* Reuse the connected peer to verify that the scheduler grants credits
+     * independently of prefetch and still enforces the contact bit limit. */
+    cfg->CLAType = BPLib_SPP_CLA;
+    cfg->SppApid = 123;
+    BPNode_AppData.BplibInst.ContCtxt[0].Config.CLAType = BPLib_SPP_CLA;
+    assert(!BP_SppConfigure(peer, 123, 0));
+    assert(!unsetenv("BPNODE_WORKER_SLEEP_MS"));
+    assert(!unsetenv("BPNODE_EPP_RX_BUDGET"));
+    const char *bad[][2] = {
+        {"BPNODE_SPP_RX_BUDGET", "0"}, {"BPNODE_SPP_RX_BUDGET_0", "33"},
+        {"BPNODE_SPP_RX_SLOTS", "257"}, {"BPNODE_SPP_RX_SLOTS_0", "-1"},
+        {"BPNODE_SPP_RCVBUF", "16777217"}, {"BPNODE_SPP_RCVBUF_0", "1x"}
+    };
+    for (unsigned i = 0; i < sizeof(bad)/sizeof(*bad); ++i)
+    {
+        assert(!setenv(bad[i][0], bad[i][1], 1));
+        assert(BPNode_EppStart(0) != BPLIB_SUCCESS);
+        assert(!unsetenv(bad[i][0]));
+    }
+    assert(!setenv("BPNODE_SPP_RX_BUDGET", "1", 1));
+    assert(!setenv("BPNODE_SPP_RX_BUDGET_0", "2", 1));
+    assert(!setenv("BPNODE_SPP_RX_SLOTS_0", "4", 1));
+    assert(BPNode_EppStart(0) == BPLIB_SUCCESS);
+    for (unsigned i = 0; i < 4; ++i) assert(!BP_EppSend(peer, "abc", 3));
+    admitted = 0;
+    BPNode_ClaIn_TaskMain(0);
+    assert(admitted == 1);
+    BPNode_AppData.BplibInst.ContCtxt[0].Config.IngressBitsPerCycle = 512;
+    BPNode_ClaIn_TaskMain(0);
+    assert(admitted == 3);
+    BPNode_EppStop(0);
+    assert(!setenv("BPNODE_SPP_RX_SLOTS_0", "0", 1));
+    assert(!setenv("BPNODE_SPP_RCVBUF_0", "0", 1));
+    assert(BPNode_EppStart(0) == BPLIB_SUCCESS);
+    assert(!BPNode_EppTurn(0)); /* No pending entry survived teardown. */
+    assert(!BP_EppSend(peer, "abc", 3));
+    BPNode_ClaIn_TaskMain(0);
+    assert(admitted == 4);
+    BPNode_EppStop(0);
+#endif
     BP_EppClose(peer);
 }
 #endif
@@ -94,7 +135,8 @@ BPLib_Status_t BPLib_CLA_Ingress(BPLib_Instance_t *inst, uint32_t id, const void
 {
     (void)inst; (void)id; (void)buf; (void)len; (void)timeout;
 #ifdef BPNODE_ENABLE_EPP
-    if (inst->ContCtxt[id].Config.CLAType == BPLib_EPP_CLA)
+    if (inst->ContCtxt[id].Config.CLAType == BPLib_EPP_CLA ||
+        inst->ContCtxt[id].Config.CLAType == BPLib_SPP_CLA)
     {
         assert(len == 3 && !memcmp(buf, "abc", 3));
         ++admitted;

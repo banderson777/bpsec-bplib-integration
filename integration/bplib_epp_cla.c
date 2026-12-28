@@ -54,11 +54,19 @@ size_t BP_EppOffset(const uint8_t *packet, size_t size, unsigned expected)
  * socket restricts the source IP and port. No length prefix or reply. */
 #ifdef BPNODE_ENABLE_SPP
 #include "bplib_spp_cla.h"
+
+typedef struct
+{
+    int length;
+    uint8_t data[BP_EPP_LINK_MAX];
+} BP_SppSlot;
 #endif
 struct BP_EppLink
 {
 #ifdef BPNODE_ENABLE_SPP
     unsigned spp, apid, type, sequence;
+    BP_SppSlot *queue;
+    unsigned slots, head, pending;
 #endif
     int fd;
     uint8_t packet[BP_EPP_LINK_MAX + 8];
@@ -83,6 +91,24 @@ BP_EppLink *BP_EppOpen(const char *bind_ip, uint16_t port, const char *peer_ip, 
 }
 
 #ifdef BPNODE_ENABLE_SPP
+int BP_SppBuffer(BP_EppLink *link, unsigned slots, unsigned bytes)
+{
+    if (!link || !link->spp || link->queue || slots > BP_SPP_RX_MAX_SLOTS ||
+        bytes > BP_SPP_RX_MAX_BYTES) return -1;
+    int effective = (int)bytes;
+    socklen_t size = sizeof(effective);
+    if ((bytes && setsockopt(link->fd, SOL_SOCKET, SO_RCVBUF, &effective, size)) ||
+        getsockopt(link->fd, SOL_SOCKET, SO_RCVBUF, &effective, &size)) return -1;
+    if (slots && !(link->queue = calloc(slots, sizeof(*link->queue)))) return -1;
+    link->slots = slots;
+    return effective;
+}
+
+unsigned BP_SppQueued(const BP_EppLink *link)
+{
+    return link ? link->pending : 0;
+}
+
 int BP_SppConfigure(BP_EppLink *link, unsigned apid, unsigned type)
 {
     if (!link || link->spp || apid >= 2047 || type > 1) return -1;
@@ -104,6 +130,9 @@ void BP_EppClose(BP_EppLink *link)
 {
     if (link)
     {
+#ifdef BPNODE_ENABLE_SPP
+        free(link->queue);
+#endif
         close(link->fd);
         free(link);
     }
@@ -149,6 +178,9 @@ int BP_EppWatch(const BP_EppLink *link)
 int BP_EppWaitPair(const BP_EppLink *first, const BP_EppLink *second, unsigned wait_ms)
 {
     if (!first || wait_ms > INT_MAX) return -1;
+#ifdef BPNODE_ENABLE_SPP
+    if (BP_SppQueued(first) || BP_SppQueued(second)) return 1;
+#endif
     struct pollfd fds[] = {{.fd = first->fd, .events = POLLIN},
                            {.fd = second ? second->fd : -1, .events = POLLIN}};
     if (poll(fds, second ? 2 : 1, (int)wait_ms) < 0) return errno == EINTR ? 0 : -1;
@@ -164,7 +196,7 @@ int BP_EppWait(const BP_EppLink *link, unsigned wait_ms)
 
 /* Keep the legacy single-packet API's silent discard behavior. A drain
  * distinguishes a valid idle packet from an invalid or misdirected SDU. */
-static int receive_packet(BP_EppLink *link, const uint8_t **wire, int strict)
+static int read_socket(BP_EppLink *link, const uint8_t **wire, int strict)
 {
     ssize_t n = recv(link->fd, link->packet, sizeof(link->packet), MSG_TRUNC);
     *wire = NULL;
@@ -191,6 +223,43 @@ static int receive_packet(BP_EppLink *link, const uint8_t **wire, int strict)
     if ((size_t)n - h > BP_EPP_LINK_MAX) return -1;
     *wire = link->packet + h;
     return (int)((size_t)n - h);
+}
+
+#ifdef BPNODE_ENABLE_SPP
+unsigned BP_SppPrefetch(BP_EppLink *link)
+{
+    if (!link) return 0;
+    /* Keep full slots intact. Excess traffic stays in the socket. Bound
+     * lock residence even on a large configured ring or invalid traffic. */
+    for (unsigned i = 0; i < 32 && link->pending < link->slots; ++i)
+    {
+        const uint8_t *data;
+        int n = read_socket(link, &data, 1);
+        if (!n) break;
+        unsigned tail = (link->head + link->pending) % link->slots;
+        BP_SppSlot *slot = &link->queue[tail];
+        slot->length = n;
+        if (n > 0) memcpy(slot->data, data, (size_t)n);
+        ++link->pending;
+        if (n < 0) break;
+    }
+    return link->pending;
+}
+#endif
+
+static int receive_packet(BP_EppLink *link, const uint8_t **wire, int strict)
+{
+#ifdef BPNODE_ENABLE_SPP
+    if (link->pending)
+    {
+        BP_SppSlot *slot = &link->queue[link->head];
+        link->head = (link->head + 1) % link->slots;
+        --link->pending;
+        *wire = slot->length > 0 ? slot->data : NULL;
+        return slot->length;
+    }
+#endif
+    return read_socket(link, wire, strict);
 }
 
 int BP_EppDrain(BP_EppLink *link, unsigned budget, BP_EppAdmit admit, void *context)

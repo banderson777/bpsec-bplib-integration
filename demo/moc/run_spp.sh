@@ -15,6 +15,11 @@ cc -shared -fPIC -O2 -Wall -Werror "${options[@]}" demo/moc/monitor.c -o "$work/
 cc -shared -fPIC -O2 -Wall -Werror scripts/spp_meter.c -o "$work/meter.so"
 exec 9>"$M/spp-test.lock"
 flock -n 9
+case "${SPP_REQUIRE_CLEAN:-0}" in
+    0) extra=() ;;
+    1) extra=(--require-clean) ;;
+    *) echo 'SPP_REQUIRE_CLEAN must be 0 or 1' >&2; exit 1 ;;
+esac
 systemctl --user is-active --quiet dtn-moc
 restore() {
     # systemd reports the process active before the cFE UDP listener binds.
@@ -54,7 +59,7 @@ systemctl --user stop dtn-moc
 probe=$!
 export PYTHONPATH="$PWD/scripts:${PYTHONPATH:-}"
 if ! "${pod[@]}" unshare nsenter -t "$pid" -n -- python3 -u demo/spp_flight.py \
-    --work "$work" --native "$B" --rust "$R" --module "$CARGO_TARGET_DIR/rust_bpnode_app.so" \
+    "${extra[@]}" --work "$work" --native "$B" --rust "$R" --module "$CARGO_TARGET_DIR/rust_bpnode_app.so" \
     --monitor "$work/moc.so" --meter "$work/meter.so" --size "${2:-65536}" --batch "${3:-4}" --window "${4:-32}" \
     --ion-root "$I" --ion-source "$IS" --ion-libs "${IL:-}" 9>&-; then
     kill "$probe" 2>/dev/null || true

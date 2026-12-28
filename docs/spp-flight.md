@@ -1,5 +1,7 @@
 # Five-node SPP flight interoperability with ION and COSMOS
 
+Historical baseline. See the [updated SPP receiver results](spp-receive.md) for the current defaults and larger bursts.
+
 28 December 2026 UTC · [Run measurements](spp-results.json) ·
 [Standalone packet matrix](spp.md) · [MOC operator guide](cosmos-moc.md)
 

@@ -30,6 +30,16 @@ BP_EppLink *BP_EppOpen(const char *bind_ip, uint16_t port, const char *peer_ip, 
 #ifdef BPNODE_ENABLE_SPP
 /** Select SPP framing before publishing the newly opened packet channel. */
 int BP_SppConfigure(BP_EppLink *link, unsigned apid, unsigned type);
+#define BP_SPP_RX_MAX_SLOTS 256u
+#define BP_SPP_RX_MAX_BYTES (16u * 1024u * 1024u)
+/** Set the optional SPP FIFO depth and socket receive request before publishing
+ * the channel. Zero uses direct reads or the kernel default respectively.
+ * Returns the actual SO_RCVBUF (including Linux bookkeeping), or -1. */
+int BP_SppBuffer(BP_EppLink *link, unsigned slots, unsigned bytes);
+/** Drain at most 32 datagrams into free slots, without running BP or changing
+ * custody. Returns pending entries. A malformed packet costs one entry. */
+unsigned BP_SppPrefetch(BP_EppLink *link);
+unsigned BP_SppQueued(const BP_EppLink *link);
 #endif
 /** Return the local port or zero on failure. */
 uint16_t BP_EppPort(const BP_EppLink *link);

@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import select
 import shutil
@@ -108,6 +109,37 @@ def summary(values):
     """Keep extremes and arithmetic mean for the supplied observations."""
     check(bool(values), 'no observations')
     return [round(v, 5) for v in (min(values), sum(values)/len(values), max(values))]
+
+
+def packet_sockets(base):
+    """Read Linux UDP queue bytes, socket identity and lifetime drops in this namespace."""
+    rows = {}
+    for line in Path('/proc/net/udp').read_text().splitlines()[1:]:
+        fields = line.split()
+        local, remote = fields[1:3]
+        port = int(local.split(':')[1], 16) - base
+        if port not in (2, 3, 4, 5, 12, 13, 14, 15):
+            continue
+        peer = port - 10 if port >= 12 else port + 10
+        if local != f'0100007F:{base+port:04X}' or remote != f'0100007F:{base+peer:04X}':
+            continue
+        check(port not in rows, 'ambiguous SPP socket')
+        rows[port] = (int(fields[9]), int(fields[-1]), int(fields[4].split(':')[1], 16))
+    check(len(rows) == 8, 'expected eight connected UDP provider sockets')
+    return rows
+
+
+def account_sockets(result, before, after, strict):
+    """Detect socket replacement and keep transport drops distinct from trace gaps."""
+    for hop, link in result['links'].items():
+        for direction, port in [('forward', hop+1), ('reverse', hop+11)]:
+            inode, drops, pending = after[port]
+            check(inode == before[port][0] and drops >= before[port][1], 'socket changed')
+            link[direction+'_udp_drops'] = drops - before[port][1]
+            link[direction+'_pending_bytes'] = pending
+            if strict:
+                check(not (drops - before[port][1] or pending or link['unmatched_'+direction]),
+                      f'loss or backlog on hop {hop} {direction}')
 
 
 def metrics(events, samples, size, count, started, delivered, finished, groups, runtime):
@@ -254,6 +286,7 @@ def trial(args):
         (root/'ready').touch()
         wait(lambda: (root/'probed').exists() and 'No-op command.' in text(5))
         groups = processes(children, nodes[3])
+        sockets = packet_sockets(args.base)
         samples.append(snapshot(groups))
         observer_start = time.process_time()
         started = time.monotonic_ns()
@@ -276,6 +309,15 @@ def trial(args):
         (root/'timing.json').write_text(json.dumps(dict(started=started, delivered=delivered,
             finished=finished, events=sorted(events), size=args.size, records=count)))
         result = metrics(sorted(events), samples, args.size, count, started, delivered, finished, groups, runtime)
+        account_sockets(result, sockets, packet_sockets(args.base), args.require_clean)
+        result['receiver'] = {}
+        for i in (1, 2, 5):
+            for contact, budget, slots, rcvbuf in re.findall(
+                    r'SPP receive contact=(\d+) budget=(\d+) slots=(\d+) rcvbuf=(\d+)', text(i)):
+                result['receiver'][f'{i}.{contact}'] = dict(
+                    budget=int(budget), slots=int(slots), rcvbuf=int(rcvbuf))
+        if args.require_clean:
+            check(set(result['receiver']) == {'1.0', '2.0', '2.1', '5.0'}, 'missing C receive settings')
         verified = text(2).count('DEMO SPP verified CCS')
         rejected = text(2).count('DEMO SPP rejected inbound CCS')
         check(verified >= count and rejected == len(refusals) and
@@ -296,6 +338,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('ion-root','ion-source','native','rust','module','monitor','meter','work'):
         parser.add_argument('--'+name, type=Path, required=True)
+    parser.add_argument('--require-clean', action='store_true', help='reject any packet gaps, queue backlog or UDP drops')
     parser.add_argument('--size', type=int, default=65536)
     parser.add_argument('--batch', type=int, default=4)
     parser.add_argument('--window', type=int, default=32)
