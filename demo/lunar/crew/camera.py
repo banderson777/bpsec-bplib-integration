@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from crew.adaptive import atomic, camera_fps, choose, source_ns, validate_ladder
+from crew.adaptive import all_uhd, atomic, bitrate_pair, camera_fps, camera_size, choose, fixture_names, source_ns, validate_ladder
 
 import gi
 
@@ -47,12 +47,18 @@ def main():
     root = Path(os.environ["T"])
     uhd = os.getenv("LUNAR_UHD") == "1"
     fps = camera_fps(i)
-    width, height = (3840, 2160) if uhd and i == 1 else (512, 384)
-    frames = read_ivf(root / "cameras" / f"{i}.ivf", width, height, fps)
-    adaptive = i == 1 and os.getenv("LUNAR_ADAPTIVE") == "1"
+    triple = all_uhd()
+    width, height = camera_size(i, uhd, triple)
+    profile = os.getenv("LUNAR_BITRATE_PROFILE", "standard")
+    if profile != "standard" and not triple:
+        raise ValueError("shared profile requires three UHD cameras")
+    slow, fast = bitrate_pair(profile)
+    files = fixture_names(i, profile)
+    frames = read_ivf(root / "cameras" / files[fast], width, height, fps)
+    adaptive = (i == 1 or triple) and os.getenv("LUNAR_ADAPTIVE") == "1"
     if adaptive:
         high = frames
-        low = read_ivf(root / "cameras/3200.ivf", width, height, fps)
+        low = read_ivf(root / "cameras" / files[slow], width, height, fps)
         validate_ladder(high, low, fps)
     decisions = []
     times = []
@@ -76,8 +82,8 @@ def main():
             break
         time.sleep(max(0, start + n / fps - time.monotonic()))
         if adaptive and n % fps == 0:
-            decision = choose(root / "pass", time.monotonic())
-            frames = high if decision[2] == 5000 else low
+            decision = choose(root / "pass", time.monotonic(), profile)
+            frames = high if decision[2] == fast else low
             decisions.append(decision)
         buf = Gst.Buffer.new_wrapped(frames[n % len(frames)])
         buf.pts = buf.dts = source_ns(n, fps)
@@ -96,7 +102,7 @@ def main():
         raise RuntimeError("camera EOS")
     if uhd:
         (root / f"capture{i}.json").write_text(json.dumps(dict(
-            fps=fps, start=start, times=times, decisions=decisions, cpu_s=time.process_time(),
+            profile=profile, all_uhd=triple, fps=fps, start=start, times=times, decisions=decisions, cpu_s=time.process_time(),
             peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         )))
     (root / f"sent{i}").write_text(str(n))

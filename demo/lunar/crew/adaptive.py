@@ -9,12 +9,47 @@ import threading
 import time
 
 
+def all_uhd():
+    """Expand the UHD profile to all three suits only when explicitly requested."""
+    flag = os.getenv("LUNAR_ALL_UHD", "0")
+    if flag not in ("0", "1") or (flag == "1" and os.getenv("LUNAR_UHD") != "1"):
+        raise ValueError("invalid all-camera UHD profile")
+    return flag == "1"
+
+
+def camera_size(i, uhd, all_views=False):
+    """Use the same geometry for capture, decoder checks and offline validation."""
+    if i not in (1, 2, 3) or (all_views and not uhd):
+        raise ValueError("invalid camera profile")
+    return (3840, 2160) if uhd and (i == 1 or all_views) else (512, 384)
+
+
+def bitrate_pair(profile):
+    """Return the low and high target rates in kbps for aligned fixtures."""
+    if profile == "standard":
+        return 3200, 5000
+    if profile == "shared":
+        return 1600, 2400
+    raise ValueError("unknown camera bitrate profile")
+
+
+def fixture_names(i, profile="standard"):
+    """Keep the original first-camera filenames and isolate the other rate ladders."""
+    if i not in (1, 2, 3):
+        raise ValueError("invalid camera index")
+    low, high = bitrate_pair(profile)
+    if profile == "shared":
+        return {rate: f"{i}-{rate}.ivf" for rate in (high, low)}
+    return {high: f"{i}.ivf", low: "3200.ivf" if i == 1 else f"{i}-3200.ivf"}
+
+
 def camera_fps(i):
-    """Only suit 1 has a selectable UHD fixture. The other two stay at 20 Hz."""
+    """Select the UHD rate only for cameras assigned UHD fixtures."""
     fps = int(os.getenv("LUNAR_UHD_FPS", "20"))
     if fps not in (20, 30) or (fps == 30 and os.getenv("LUNAR_UHD") != "1"):
         raise ValueError("unsupported UHD frame rate")
-    return fps if i == 1 else 20
+    triple = all_uhd()
+    return fps if i == 1 or triple else 20
 
 
 def source_ns(n, fps):
@@ -32,13 +67,14 @@ def atomic(path, value):
 class Feedback:
     """Select between aligned VP9 rates with hysteresis and a recovery dwell."""
 
-    def __init__(self, work, low=24, high=48, recovery=3):
+    def __init__(self, work, low=24, high=48, recovery=3, profile="standard"):
         """Thresholds count outstanding rover records, including pending handoffs."""
         if not 0 <= low < high or not 1 <= recovery <= 60:
             raise ValueError("invalid rover thresholds")
         self.work = work
         self.low, self.high, self.recovery = low, high, recovery
-        self.rate = 5000
+        self.slow, self.fast = bitrate_pair(profile)
+        self.rate = self.fast
         self.since = None
         self.last = None
 
@@ -48,15 +84,15 @@ class Feedback:
             raise ValueError("negative queue depth")
         if self.last is not None and now - self.last > 2:
             self.since = None
-            self.rate = 3200
+            self.rate = self.slow
         self.last = now
         if depth >= self.high or pressure == 2:
-            self.rate = 3200
+            self.rate = self.slow
         if depth <= self.low and pressure == 0:
             if self.since is None:
                 self.since = now
             if now - self.since >= self.recovery:
-                self.rate = 5000
+                self.rate = self.fast
         else:
             self.since = None
         atomic(self.work / "rover.json", [now, depth, self.rate])
@@ -100,16 +136,17 @@ class PreviewGuard:
         return int(age >= self.limit - 100)
 
 
-def choose(work, now):
+def choose(work, now, profile="standard"):
     """Choose the lower rate on stale or absent local feedback."""
+    slow, fast = bitrate_pair(profile)
     try:
         stamp, depth, rate = json.loads((work / "rover.json").read_text())
     except FileNotFoundError:
-        return [None, None, 3200]
-    if rate not in (3200, 5000) or depth < 0:
+        return [None, None, slow]
+    if rate not in (slow, fast) or depth < 0:
         raise ValueError("invalid feedback")
     if not 0 <= now - stamp <= 2:
-        rate = 3200
+        rate = slow
     return [stamp, depth, rate]
 
 

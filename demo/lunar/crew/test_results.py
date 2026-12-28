@@ -41,6 +41,44 @@ class Independent(unittest.TestCase):
         self.assertEqual(full["sha256"], PASS["sha256"])
         self.assertEqual([v["frames"] for v in full["crew"]["views"]], [3600] * 3)
 
+    def test_three_uhd(self):
+        """Reconcile the two matched runs and retain the high-rate failure separately."""
+        docs = Path(__file__).resolve().parents[3] / "docs"
+        report = json.loads((docs / "lunar13-triple.json").read_text())
+        self.assertEqual((report["fips"], report["selinux"]), (1, "Enforcing"))
+        a, b = report["with_ct"], report["no_ct"]
+        self.assertEqual(a["ivf_sha256"], b["ivf_sha256"])
+        stress = report["standard"]
+        self.assertEqual(stress["on"]["status"], "failed")
+        self.assertEqual(stress["on"]["reason"], "asyncio.queues.QueueFull")
+        self.assertEqual(stress["off"]["status"], "passed")
+        high = stress["off"]["result"]
+        self.assertEqual(high["ivf_sha256"], stress["on"]["ivf_sha256"])
+        for run in (a, b, high):
+            self.assertEqual(run["modules"], a["modules"])
+            self.assertEqual(len(set(run["ivf_sha256"].values())), 6)
+            self.assertEqual(run["custody"], run is a)
+            self.assertEqual(bool(run["reverse_bp_packets"]), run is a)
+            self.assertEqual(run["storage_check"], "ok")
+            self.assertTrue(run["distinct_sessions_and_keys"])
+            self.assertEqual(set(run["final_pending"].values()), {0})
+            self.assertEqual(len(run["usage"]), 13)
+            self.assertEqual(run["timing"]["matched"], run["records"] - 3)
+            views = run["crew"]["views"]
+            self.assertEqual([v["source"] for v in views], ["ipn:10.1", "ipn:11.1", "ipn:12.1"])
+            self.assertEqual(len({v["sha256"] for v in views}), 3)
+            for v in views:
+                m = v["measurements"]
+                self.assertEqual((m["dimensions"], m["fps"], v["frames"]), ([3840, 2160], 30, 5400))
+                self.assertEqual(m["over_server_limit"], 0)
+                self.assertLessEqual(m["playback"]["peak_frames"], 32)
+                self.assertLess(v["first_picture_s"], v["source_end_s"])
+                q = m["adaptation"]
+                self.assertEqual((q["verified_frames"], q["fallback_seconds"]), (5400, 0))
+                self.assertEqual(len(q["kbps_by_second"]), 180)
+                rates = {3200, 5000} if run is high else {1600, 2400}
+                self.assertTrue(set(q["kbps_by_second"]) <= rates)
+
     def test_fps(self):
         """Match the same modules, view clocks, full duration and secure delivery gates."""
         docs = Path(__file__).resolve().parents[3] / "docs"

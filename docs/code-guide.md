@@ -654,6 +654,11 @@ reserve settings and an exact 90 kHz RTP clock. `demo/lunar/crew/test_fps.py`
 tests stalled views, pacing, marker handling and timing.
 `demo/lunar/crew/compare_fps.py` matches the five stages to the affected frames
 and verifies the [eight full runs](lunar13-fps.json).
+
+The [three-camera 4K30 comparison](lunar13-triple.md) uses independent VP9
+fixtures and a common bitrate controller. `demo/lunar/crew/compare_triple.py`
+checks both custody modes and retains [measurements](lunar13-triple.json)
+from the higher bitrate trials, including an incomplete run.
 `demo/lunar/crew/server.py` shares the live pictures and schedules
 `demo/lunar/crew/pass.sh`. `demo/lunar/crew/install.sh` installs
 `demo/lunar/crew/lunar-video.service`, `demo/lunar/crew/index.html`,

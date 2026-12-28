@@ -312,6 +312,7 @@ async def transfer(work, data, slot):
                     work, int(os.getenv("LUNAR_QUEUE_LOW", "24")),
                     int(os.getenv("LUNAR_QUEUE_HIGH", "48")),
                     int(os.getenv("LUNAR_RECOVERY_S", "3")),
+                    os.getenv("LUNAR_BITRATE_PROFILE", "standard"),
                 )
                 guard = PreviewGuard.configured(work, t)
                 feedback.sample(t, peak[2])

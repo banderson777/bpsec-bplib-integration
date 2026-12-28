@@ -62,6 +62,10 @@ def playback(src, rx, schedule):
 def adaptation(root, src):
     """Reconcile decisions with the live monitor log and publish relative times."""
     fps = src.get("fps", 20)
+    from crew.adaptive import bitrate_pair
+
+    profile = src.get("profile", "standard")
+    slow, fast = bitrate_pair(profile)
     decisions = src["decisions"]
     samples = [json.loads(row) for row in (root / "pass/feedback.jsonl").read_text().splitlines()]
     lookup = {stamp: (depth, rate) for stamp, depth, rate in samples}
@@ -72,7 +76,7 @@ def adaptation(root, src):
     fallback = 0
     for t, (stamp, depth, rate) in zip(src["times"][::fps], decisions, strict=True):
         if stamp is None or not 0 <= t - stamp <= 2:
-            if rate != 3200:
+            if rate != slow:
                 raise ValueError("unsafe stale rate")
             fallback += 1
         else:
@@ -81,7 +85,7 @@ def adaptation(root, src):
             ages.append(1000 * (t - stamp))
         rates.append(rate)
     return dict(
-        kbps_by_second=rates, high_seconds=rates.count(5000), low_seconds=rates.count(3200),
+        profile=profile, kbps_by_second=rates, high_seconds=rates.count(fast), low_seconds=rates.count(slow),
         switches=sum(x != y for x, y in zip(rates, rates[1:])),
         fallback_seconds=fallback, feedback_age_ms=stats(ages) if ages else None,
         rover_depth=stats([depth for _, depth, _ in samples]),
@@ -95,12 +99,15 @@ def measure(root, i, view):
     """Measure in the VM monotonic time domain from encoded input to local preview."""
     src = json.loads((root / f"capture{i}.json").read_text())
     rx = json.loads((root / f"pass/timing{i}.json").read_text())
+    from crew.adaptive import camera_size
+
+    triple = src.get("all_uhd", False)
     fps = src.get("fps", 20)
-    if fps != rx.get("fps", 20) or fps not in (20, 30) or (i != 1 and fps != 20):
+    if fps != rx.get("fps", 20) or fps not in (20, 30) or (i != 1 and not triple and fps != 20):
         raise ValueError("mismatched camera clocks")
     times = src["times"]
     frames = view["frames"]
-    if frames != len(times) or rx["size"] != ([3840, 2160] if i == 1 else [512, 384]):
+    if frames != len(times) or rx["size"] != list(camera_size(i, True, triple)):
         raise ValueError("camera input or decoder mismatch")
     ends, raw, published = rx["ends"], rx["decoded"], rx["published"]
     schedule = [src["start"] + k / fps for k in range(frames)]
@@ -145,19 +152,22 @@ def measure(root, i, view):
     return result
 
 
-def verify_media(root, count, rates, fps=20):
+def verify_media(root, count, rates, fps=20, i=1, profile="standard"):
     """Depayload the authenticated UHD receipts and compare each encoded VP9 frame."""
     import gi
 
     gi.require_version("Gst", "1.0")
     from gi.repository import Gst
+    from crew.adaptive import bitrate_pair, fixture_names, validate_ladder
     from crew.camera import read_ivf
 
     Gst.init(None)
     fixtures = {
         rate: read_ivf(root / "cameras" / name, 3840, 2160, fps)
-        for rate, name in ((5000, "1.ivf"), (3200, "3200.ivf"))
+        for rate, name in fixture_names(i, profile).items()
     }
+    slow, fast = bitrate_pair(profile)
+    validate_ladder(fixtures[fast], fixtures[slow], fps)
     pipeline = Gst.parse_launch(
         "appsrc name=input format=time block=true max-bytes=262144 "
         "! rtpvp9depay ! appsink name=frames sync=false async=false max-buffers=2"
@@ -167,7 +177,7 @@ def verify_media(root, count, rates, fps=20):
         "application/x-rtp,media=video,encoding-name=VP9,clock-rate=90000,payload=96"
     ))
     sink = pipeline.get_by_name("frames")
-    folder = root / "pass/runtime/node11/suit10/output"
+    folder = root / f"pass/runtime/node11/suit{i + 9}/output"
     pipeline.set_state(Gst.State.PLAYING)
     index = 0
     try:
@@ -178,7 +188,8 @@ def verify_media(root, count, rates, fps=20):
                 n = int.from_bytes(data[pos:pos + 2], "big")
                 packet = data[pos + 2:pos + 2 + n]
                 pos += n + 2
-                if len(packet) != n or n < 13 or int.from_bytes(packet[4:8], "big") != (90000 // fps) * index:
+                if (len(packet) != n or n < 13 or int.from_bytes(packet[8:12], "big") != 1000 + i
+                        or int.from_bytes(packet[4:8], "big") != (90000 // fps) * index):
                     raise ValueError("invalid RTP timeline")
                 buf = Gst.Buffer.new_wrapped(packet)
                 buf.pts = buf.dts = index * 1_000_000_000 // fps
@@ -220,7 +231,9 @@ def read_pass(root):
     for i, view in enumerate(crew["views"], 1):
         view["measurements"] = m = measure(root, i, view)
         if "adaptation" in m:
-            verified = verify_media(root, view["records"], m["adaptation"]["kbps_by_second"], m["fps"])
+            selection = m["adaptation"]
+            verified = verify_media(root, view["records"], selection["kbps_by_second"],
+                                    m["fps"], i, selection["profile"])
             if verified != view["frames"]:
                 raise ValueError("incomplete adaptive media")
             m["adaptation"]["verified_frames"] = verified

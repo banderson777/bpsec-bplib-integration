@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from crew.adaptive import Playout, atomic, camera_fps
+from crew.adaptive import Playout, all_uhd, atomic, camera_fps, camera_size
 
 import gi
 
@@ -33,6 +33,7 @@ class View:
         self.origin = None
         self.failure = None
         self.fps = camera_fps(i)
+        self.expected = camera_size(i, self.trace, all_uhd())
         self.feedback = (
             (i == 1 or os.getenv("LUNAR_ALL_VIEWS") == "1") and os.getenv("LUNAR_ADAPTIVE") == "1"
             and int(os.getenv("LUNAR_HEADROOM_MS", "0")) > 0
@@ -48,9 +49,9 @@ class View:
         self.sizes = set()
         self.jpeg_bytes = []
         preview = ""
-        if self.trace and self.i == 1 and os.getenv("LUNAR_PREVIEW_HD") == "1":
+        if self.expected == (3840, 2160) and os.getenv("LUNAR_PREVIEW_HD") == "1":
             preview = "videoscale ! video/x-raw,width=1920,height=1080 ! "
-        queue = 2097152 if self.trace and self.i == 1 else 262144
+        queue = 2097152 if self.expected == (3840, 2160) else 262144
         self.pipe = Gst.parse_launch(
             f"appsrc name=inlet is-live=true format=time block=true max-bytes={queue} ! rtpvp9depay ! vp9dec name=decoder threads=2 !"
             f" {preview}videoconvert ! jpegenc quality=82 ! appsink name=screen emit-signals=true sync=false async=false max-buffers=2"
@@ -141,7 +142,7 @@ class View:
         if self.buffer:
             self.buffer.finish()
         if self.trace:
-            expected = (3840, 2160) if self.i == 1 else (512, 384)
+            expected = self.expected
             if self.sizes != {expected}:
                 raise ValueError(f"unexpected decoded sizes {self.sizes}")
             (self.work / f"timing{self.i}.json").write_text(json.dumps(dict(

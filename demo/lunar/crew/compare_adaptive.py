@@ -12,7 +12,7 @@ from crew.adaptive import Feedback, PreviewGuard
 from crew.uhd_results import read_pass
 
 
-def aggregate(name, full=True, reserve_ms=0, fps=20, all_views=False):
+def aggregate(name, full=True, reserve_ms=0, fps=20, all_views=False, triple=False, profile="standard"):
     """Require the recorded monitor preferences to replay correctly with each experiment's settings."""
     root = Path(name)
     m = read_pass(root)
@@ -22,17 +22,20 @@ def aggregate(name, full=True, reserve_ms=0, fps=20, all_views=False):
     views = m["crew"]["views"]
     for index, v in enumerate(views):
         t = v["measurements"]
-        expected = fps if index == 0 else 20
+        expected = fps if index == 0 or triple else 20
         if t["fps"] != expected or v["frames"] != expected * (180 if full else 20) or t["over_server_limit"]:
             raise ValueError("preview count or size")
         if t["playback"]["target_ms"] != 2250 or t["playback"]["peak_frames"] > 32:
             raise ValueError("unexpected buffering")
-    q = views[0]["measurements"]["adaptation"]
-    if q["verified_frames"] != views[0]["frames"] or q["fallback_seconds"]:
-        raise ValueError("unverified input")
+        if index == 0 or triple:
+            q = t["adaptation"]
+            if q["profile"] != profile:
+                raise ValueError("unexpected bitrate profile")
+            if t["dimensions"] != [3840, 2160] or q["verified_frames"] != v["frames"] or q["fallback_seconds"]:
+                raise ValueError("unverified input")
     config = m["feedback_config"]
     with tempfile.TemporaryDirectory() as tmp:
-        controller = Feedback(Path(tmp), config["low"], config["high"], config["recovery_s"])
+        controller = Feedback(Path(tmp), config["low"], config["high"], config["recovery_s"], profile)
         feedback = (root / "pass/feedback.jsonl").read_text().splitlines()
         guard = None
         if reserve_ms:

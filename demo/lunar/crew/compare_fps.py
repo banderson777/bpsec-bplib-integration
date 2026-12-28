@@ -8,7 +8,7 @@ import subprocess
 from bisect import bisect_right
 from pathlib import Path
 
-from crew.adaptive import Playout
+from crew.adaptive import Playout, fixture_names
 from crew.compare_adaptive import aggregate
 from crew.diagnostics import analyze, fixed_replay, frame_gaps
 from crew.uhd_results import stats
@@ -107,9 +107,9 @@ def locate_pause(root, paths, i, rx, view):
     return dict(second=worst / rx["fps"], markers=pair, intervals_ms=gaps)
 
 
-def reduce_pass(root, fps, custody):
+def reduce_pass(root, fps, custody, triple=False, profile="standard"):
     """Reconcile every source, receiver, custody direction, handover and release."""
-    m = aggregate(str(root), reserve_ms=400, fps=fps, all_views=True)
+    m = aggregate(str(root), reserve_ms=400, fps=fps, all_views=True, triple=triple, profile=profile)
     if m["custody"] != custody or m["cte_mode"] != ("required" if custody else "forbidden"):
         raise ValueError("wrong custody mode")
     if custody and m["orbital_custody"]["accepted"] != m["records"]:
@@ -121,7 +121,9 @@ def reduce_pass(root, fps, custody):
         raise ValueError("media route mismatch")
     m["ivf_sha256"] = {
         name: digest(root / "cameras" / name)
-        for name in ("1.ivf", "3200.ivf", "2.ivf", "3.ivf")
+        for i in (1, 2, 3)
+        for rate, name in fixture_names(i, profile).items()
+        if triple or i == 1 or rate == 5000
     }
     m["modules"] = {
         i: digest(root / f"pass/runtime/node{i}/cf" / ("rust_bpnode_app.so" if i in (2, 10) else "bpnode.so"))

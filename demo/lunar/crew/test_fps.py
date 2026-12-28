@@ -8,7 +8,10 @@ from bisect import bisect_right
 from pathlib import Path
 from unittest.mock import patch
 
-from crew.adaptive import Playout, PreviewGuard, atomic, camera_fps, source_ns, validate_ladder
+from crew.adaptive import (
+    Feedback, Playout, PreviewGuard, atomic, camera_fps, camera_size, choose, fixture_names,
+    source_ns, validate_ladder,
+)
 from crew.compare_fps import markers, previous_pacing
 from crew.diagnostics import frame_gaps
 from crew.uhd_results import playback
@@ -36,6 +39,41 @@ class FrameRates(unittest.TestCase):
         for slots, fps, reserve in [(21, 30, 550), (32, 25, 550), (32, 20, 1001), (32, 30, -1)]:
             with self.assertRaises(ValueError):
                 Playout(None, 2250, slots, 400, fps, reserve)
+
+    def test_three_uhd(self):
+        """Keep the three VP9 ladders independent while matching geometry and clocks."""
+        with patch.dict(os.environ, LUNAR_UHD="1", LUNAR_UHD_FPS="30", LUNAR_ALL_UHD="1"):
+            names = set()
+            for i in (1, 2, 3):
+                self.assertEqual(camera_fps(i), 30)
+                self.assertEqual(camera_size(i, True, True), (3840, 2160))
+                for profile in ("standard", "shared"):
+                    names.update(fixture_names(i, profile).values())
+            self.assertEqual(len(names), 12)
+            self.assertEqual(fixture_names(1), {5000: "1.ivf", 3200: "3200.ivf"})
+            self.assertEqual(camera_size(3, True), (512, 384))
+            for key, value in (("LUNAR_UHD", "0"), ("LUNAR_ALL_UHD", "2")):
+                with patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
+                    camera_fps(2)
+        with self.assertRaises(ValueError):
+            fixture_names(1, "unknown")
+        with self.assertRaises(ValueError):
+            camera_size(2, False, True)
+
+    def test_shared_feedback(self):
+        """Recover only after low pressure persists and reject mixed profiles."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            controller = Feedback(root, 32, 56, 2, "shared")
+            self.assertEqual(choose(root, 0, "shared")[-1], 1600)
+            for now, depth, expected in ((1, 0, 2400), (2, 56, 1600), (3, 32, 1600),
+                                         (4, 32, 1600), (5, 32, 2400)):
+                controller.sample(now, depth)
+                self.assertEqual(choose(root, now, "shared")[-1], expected)
+            self.assertEqual(choose(root, 8, "shared")[-1], 1600)
+            atomic(root / "rover.json", [8, 0, 5000])
+            with self.assertRaises(ValueError):
+                choose(root, 8, "shared")
 
     def test_30hz_reserve(self):
         """Conserve the queue only under pressure and respect the bounded drift."""
