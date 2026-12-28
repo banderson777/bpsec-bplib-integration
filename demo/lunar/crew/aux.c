@@ -4,7 +4,7 @@
 #include <endian.h>
 #include <errno.h>
 #include <openssl/crypto.h>
-#include <openssl/hmac.h>
+
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,7 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { MAX_ROWS = 512, BODY = 12288, META = 20, TAG = 32, LIMIT = BODY + 192 };
+enum { MAX_ROWS = 512, BODY = 12288 };
 typedef unsigned char Byte;
 static const Byte eid[] = {0,10,20,30,40,41,42,70,80,43,44,50,11,12};
 
@@ -127,40 +127,8 @@ static Byte *ipn(Byte *p, Byte id, Byte service)
     return p;
 }
 
-// Private link metadata binds origin, class, creation time, sequence and ADU length.
-// Only the bytes between metadata and MAC are the BPv7 bundle.
-static size_t frame(Byte *dst, const Byte *meta, const Byte *body, size_t len, const Byte *key)
-{
-    Byte service = meta[1] == 'R' ? 0 : 2;
-    memcpy(dst, meta, META);
-    Byte *p = dst + META;
-    *p++ = 0x9f;
-    Byte *start = p;
-    *p++ = 0x89;
-    *p++ = 7;
-    *p++ = service ? 0 : 2;
-    *p++ = 1;
-    p = ipn(p, 50, service);
-    p = ipn(p, eid[meta[0]], service);
-    memcpy(p, "\x82\x01\x00\x82", 4);
-    p = arg(p+4, 0, read64(meta+2));
-    p = arg(p, 0, read64(meta+10));
-    p = finish(start, arg(p, 0, 600000));
-    start = p;
-    memcpy(p, "\x86\x01\x01\x00\x01", 5);
-    p = arg(p+5, 64, len);
-    memcpy(p, body, len);
-    p = finish(start, p+len);
-    *p++ = 0xff;
-    unsigned bytes = 0;
-    if (!HMAC(EVP_sha256(), key, 32, dst, p-dst, p, &bytes) || bytes != TAG) return 0;
-    return p - dst + TAG;
-}
-
-typedef struct {
-    size_t len;
-    Byte data[];
-} Packet;
+#include "wire.h"
+#include "custody.h"
 
 static int reply(int fd, const Byte *p, size_t len)
 {
@@ -174,102 +142,150 @@ static ssize_t request(int fd, Byte *p, size_t max)
     return n > 0 && (size_t)n <= max ? n : -1;
 }
 
+// The supervisor creates connected loopback TCP sockets in the isolated lab
+// namespace. SCM_RIGHTS hands both ends to the native peers before the handshake.
+static int take_socket(int control)
+{
+    Byte mark;
+    union { struct cmsghdr hdr; Byte bytes[CMSG_SPACE(sizeof(int))]; } buf;
+    struct iovec iov = {&mark, 1};
+    struct msghdr msg = {.msg_iov=&iov, .msg_iovlen=1, .msg_control=buf.bytes,
+                         .msg_controllen=sizeof buf.bytes};
+    if (recvmsg(control, &msg, MSG_CMSG_CLOEXEC) != 1) return -1;
+    struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+    if (!c || c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS ||
+        c->cmsg_len != CMSG_LEN(sizeof(int))) return -1;
+    int fd;
+    memcpy(&fd, CMSG_DATA(c), sizeof fd);
+    return fd;
+}
+
+static bool command(Worker *w, int fd, Byte *in, ssize_t n)
+{
+    Row row = {0};
+    Byte out[LIMIT], wire[LIMIT];
+    Byte cmd = in[0], local = w->config.node;
+    if (cmd == 'U' && n == 1) {
+        struct timespec cpu;
+        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu)) return false;
+        put16(out, w->held);
+        write64(out+2, cpu.tv_sec * 1000000000ULL + cpu.tv_nsec);
+        write64(out+10, w->released);
+        write64(out+18, w->delivered);
+        return reply(fd, out, 26);
+    }
+    if (cmd == 'L' && n == 9) {
+        int found = lookup(w, read64(in+1), &row, true);
+        if (found < 0) return false;
+        if (!found) return reply(fd, (Byte *)"E", 1);
+        memcpy(out, &row.meta, META);
+        put16(out+META, row.size);
+        out[META+2] = row.peer;
+        return reply(fd, out, META+3);
+    }
+    if ((cmd == 'R' || cmd == 'T') && local != HOUSTON) {
+        size_t len = lunar_record(out+META+3, BODY, local, cmd, in+1, n-1);
+        if (!len || len > BODY) return false;
+        if (w->held == get16(w->config.slots)) {
+            memset(out, 0, META+3);
+            out[0] = 'X';
+        } else {
+            if (!originate(w, &row, out+META+3, len, cmd)) return false;
+            out[0] = 'Q';
+            put16(out+1, row.size);
+            memcpy(out+3, &row.meta, META);
+        }
+        return reply(fd, out, META+3+len);
+    }
+    if (n < 2 || !in[1] || in[1] >= NODES || in[1] == local) return false;
+    Byte peer = in[1];
+    Link *link = w->links[peer];
+    if (cmd == 'H' && n == 2 && !link) {
+        int tcp = take_socket(fd);
+        if (tcp < 0) return false;
+        w->links[peer] = connect_link(tcp, eid[local], eid[peer], local < peer);
+        return w->links[peer] && reply(fd, (Byte *)"K", 1);
+    }
+    if (!link) return false;
+    if (cmd == 'I' && n == 2+META+HASH) {
+        Meta m;
+        memcpy(&m, in+2, META);
+        if (!valid(&m)) return false;
+        size_t size = receive_link(link, wire, sizeof wire);
+        Byte digest[HASH];
+        if (!size || !SHA256(wire, size, digest) ||
+            CRYPTO_memcmp(digest, in+2+META, HASH)) return false;
+        int found = lookup(w, read64(m.id), &row, false);
+        if (found < 0) return false;
+        if (found) {
+            if (peer != row.upstream || CRYPTO_memcmp(&m,&row.meta,META) ||
+                CRYPTO_memcmp(digest,row.digest,HASH)) return false;
+            out[0] = 'B'; // duplicate: replay the original durable CCS
+        } else {
+            if (w->held >= get16(w->config.slots)) return reply(fd, (Byte *)"X", 1);
+            row.meta = m;
+            memcpy(row.digest, digest, HASH);
+            if (!accept_data(w, &row, peer, wire, size, out+5)) return false;
+            out[0] = local == HOUSTON ? 'D' : 'Q';
+        }
+        put16(out+1, row.size);
+        put16(out+3, row.ack_size);
+        return reply(fd, out, 5+(out[0] == 'D' ? get16(m.length) : 0));
+    }
+    if (n != 10) return false;
+    uint64_t id = read64(in+2);
+    if (lookup(w, id, &row, false) != 1) return false;
+    if (cmd == 'P' && row.state == 0 && (!row.peer || row.peer == peer)) {
+        if (!row.peer && !update(w, id, peer, false)) return false;
+        return SHA256(row.wire, row.size, out) && reply(fd,out,HASH);
+    }
+    if (cmd == 'F' && row.state == 0 && row.peer == peer)
+        return transmit(link,row.wire,row.size) && reply(fd,(Byte *)"K",1);
+    if (cmd == 'A' && row.upstream == peer && row.ack_size)
+        return transmit(link,row.ack,row.ack_size) && reply(fd,(Byte *)"K",1);
+    if (cmd == 'V') {
+        size_t size = receive_link(link, wire, sizeof wire);
+        return size && release_data(w, &row, peer, wire, size) && reply(fd,(Byte *)"K",1);
+    }
+    return false;
+}
+
 static int serve(int fd)
 {
-    Byte init[35], in[LIMIT+1], wire[LIMIT], response[BODY+3];
-    if (request(fd, init, sizeof init) != sizeof init) goto invalid;
-    Byte node = init[0];
-    unsigned slots = init[1]*256 + init[2], head = 0, count = 0;
-    if (!node || node >= sizeof eid || !slots || slots > 2048) goto invalid;
-    Packet **queue = calloc(slots, sizeof *queue);
-    if (!queue) goto invalid;
-    uint64_t serial = 0;
-    const Byte *key = init+3;
+    Worker w = {0};
+    Byte in[LIMIT+1];
+    ssize_t size = request(fd, in, LIMIT);
+    int error = 1;
+    if (size <= (ssize_t)sizeof(Config)) goto done;
+    memcpy(&w.config, in, sizeof w.config);
+    OPENSSL_cleanse(in, sizeof w.config);
+    in[size] = 0;
+    const char *path = (char *)in + sizeof w.config;
+    if (!w.config.node || w.config.node >= NODES || get16(w.config.slots) < 1 ||
+        get16(w.config.slots) > 2048 || *path != '/' || !open_store(&w,path)) goto done;
     errno = 0;
     if (nice(10) == -1 && errno) goto done;
-    ssize_t size;
 #ifdef RUST_RECORDS
     const Byte ready = 'S';
 #else
     const Byte ready = 'K';
 #endif
     if (!reply(fd, &ready, 1)) goto done;
-    while ((size = request(fd, in, sizeof in)) > 0) {
-        size_t n = size-1, len, adu;
-        Byte cmd = in[0], *data = in+1;
-        if (cmd == 'U' && !n) {
-            struct timespec cpu;
-            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu)) goto done;
-            response[0] = count >> 8;
-            response[1] = count;
-            write64(response+2, cpu.tv_sec * 1000000000ULL + cpu.tv_nsec);
-            if (!reply(fd, response, 10)) goto done;
-            continue;
+    while ((size = request(fd, in, LIMIT)) > 0) {
+        if (!command(&w,fd,in,size)) {
+            fprintf(stderr, "auxiliary node %u rejected command %02x (%s)\n",
+                    w.config.node, in[0], sqlite3_errmsg(w.db));
+            goto done;
         }
-        if (cmd == 'P' && !n && count) {
-            Packet *packet = queue[head];
-            if (!reply(fd, packet->data, packet->len)) goto done;
-            free(packet);
-            head = (head+1) % slots;
-            --count;
-            continue;
-        }
-        if (cmd == 'I' && n > META+4+TAG) {
-            adu = data[18]*256 + data[19];
-            if (!data[0] || data[0] >= sizeof eid || data[0] == 11 ||
-                (data[1] != 'T' && data[1] != 'R') || !adu || adu > BODY ||
-                adu > n-META-4-TAG) goto done;
-            // Reconstruct the complete canonical bundle, including both CRCs and MAC.
-            // No received metadata or body is accepted until every byte matches.
-            const Byte *body = data + n-TAG-4-adu;
-            len = frame(wire, data, body, adu, key);
-            if (len != n || CRYPTO_memcmp(wire, data, len)) goto done;
-            memcpy(response+3, body, adu);
-        } else if ((cmd == 'R' || cmd == 'T') && node != 11) {
-            adu = lunar_record(response+3, BODY, node, cmd, data, n);
-            if (!adu || adu > BODY) goto done;
-            struct timespec now;
-            if (clock_gettime(CLOCK_REALTIME, &now)) goto done;
-            Byte meta[META] = {node,cmd};
-            write64(meta+2, (now.tv_sec-946684800ULL)*1000 + now.tv_nsec/1000000);
-            write64(meta+10, ++serial);
-            meta[18] = adu >> 8;
-            meta[19] = adu;
-            len = frame(wire, meta, response+3, adu, key);
-            if (!len) goto done;
-        } else goto done;
-
-        response[0] = 'D';
-        if (node != 11) {
-            response[0] = 'X';
-            if (count < slots) {
-                Packet *packet = malloc(sizeof *packet + len);
-                if (packet) {
-                    packet->len = len;
-                    memcpy(packet->data, wire, len);
-                    queue[(head+count++) % slots] = packet;
-                    response[0] = 'Q';
-                }
-            }
-        }
-        response[1] = len >> 8;
-        response[2] = len;
-        if (!reply(fd, response, adu+3)) goto done;
     }
+    error = 0;
 done:
-    OPENSSL_cleanse(init, sizeof init);
-    while (count) {
-        free(queue[head]);
-        head = (head+1) % slots;
-        --count;
-    }
-    free(queue);
+    for (int i=1; i<NODES; ++i) if (w.links[i]) close_link(w.links[i]);
+    if (w.db) sqlite3_close(w.db);
+    OPENSSL_cleanse(&w, sizeof w);
+    OPENSSL_cleanse(in, sizeof in);
     close(fd);
-    return 0;
-invalid:
-    OPENSSL_cleanse(init, sizeof init);
-    close(fd);
-    return 1;
+    return error;
 }
 
 #ifdef ADAPTER

@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Build same-architecture cFE libraries and external station companions.
 set -eu
 dst=${1:?absolute output directory}
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/librecords.a"; rmdir "$tmp"' EXIT
-rustc --edition=2021 --crate-name lunar_records --crate-type staticlib -C relocation-model=pic \
-    -C panic=abort -O -D warnings aux.rs -o "$tmp/librecords.a"
+trap 'rm -f "$tmp"/{librecords.a,aux.rs,tcp.rs,memory.rs,tcpcl.rs,cla.o}; rmdir "$tmp"' EXIT
+rust=${RUST_REPO:-../../../../bpsec-bplib-rust}
+cla=${CLA_ROOT:-../../../integration}
+cp aux.rs tcp.rs "$rust"/src/{tcpcl,memory}.rs "$tmp/"
+echo 'include!("tcp.rs");' >> "$tmp/aux.rs"
+rustc --cfg 'feature="tcpcl"' --edition=2021 --crate-name lunar_records --crate-type staticlib -C relocation-model=pic \
+    -C panic=abort -O -D warnings "$tmp/aux.rs" -o "$tmp/librecords.a"
+cc -std=gnu11 -O2 -fPIC -fvisibility=hidden -Istandalone -c "$cla/bplib_tcp_cla.c" -o "$tmp/cla.o"
 build() {
-    cc -std=c11 -O2 -fPIC -Wall -Wextra -Werror -Wl,-z,defs -pthread aux.c "$@" -lcrypto
+    cc -std=c11 -O2 -fPIC -Wall -Wextra -Werror -Wl,-z,defs -pthread -Istandalone -I"$cla" \
+        aux.c "$@" -lcrypto -lsqlite3
 }
-build -shared -o "$dst/lunar_c.so"
+build -shared "$tmp/cla.o" -o "$dst/lunar_c.so"
 build -shared -DRUST_RECORDS "$tmp/librecords.a" -Wl,--exclude-libs,ALL -ldl -lm -o "$dst/lunar_rust.so"
-build -DADAPTER -o "$dst/lunar_adapter"
+build -DADAPTER "$tmp/cla.o" -o "$dst/lunar_adapter"

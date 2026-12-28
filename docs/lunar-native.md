@@ -1,5 +1,7 @@
 # Native lunar reporting and telemetry
 
+The current service runs [TCPCLv4, BPSec and persistent custody](lunar-secure.md). This page describes the earlier private-channel experiment at commit `5e8f5d1`. Use that revision to reproduce the measurements below.
+
 The live AlmaLinux wall now uses native C and Rust workers. In [Live Video](http://127.0.0.1:2900/tools/staticlivevideo/index.html) on the guest, choose **Start simulation**. Pink marks compressed reception reports. Yellow marks telemetry. Green shows video and setup, amber shows custody responses and blue shows the scheduled connection. Use **Delivered to Houston** to distinguish remote delivery from the local observer. The [wall guide](lunar-wall.md) explains the controls.
 
 ## Result

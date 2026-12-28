@@ -297,7 +297,7 @@ async def transfer(work, data, slot):
 
                 require(INDEPENDENT and os.getenv("LUNAR_TRACKER") == "1", "native crew profile")
                 native = Native(sw, os.environ["LUNAR_AUX"], float(os.environ["LUNAR_LINK_MBPS"]),
-                                int(os.getenv("LUNAR_AUX_SLOTS", "128")), stack)
+                                int(os.getenv("LUNAR_AUX_SLOTS", "128")), stack, work)
             for i in reversed(nodes):
                 procs[i] = boot(stack, work, nodes, i, native)
                 await aio.sleep(0.15)
@@ -383,8 +383,11 @@ async def transfer(work, data, slot):
                             print(json.dumps([last_poll - t, (now - last_poll) * 1000, age, ages]), file=log)
                         feedback.sample(now, h[2], max(map(guard.pressure, ages)) if guard else 0)
                     if tracker:
-                        tracker.sample(work, sw, clock(), h, feedback.rate if feedback else None,
-                                       samples[-1][1])
+                        rate = feedback.rate if feedback else None
+                        if native:
+                            await native.observe(tracker, work, h, rate, samples[-1][1])
+                        else:
+                            tracker.sample(work, sw, clock(), h, rate, samples[-1][1])
                         if done and sw.downlink:
                             sw.downlink.generating = False
                     for i in peak:
@@ -399,7 +402,7 @@ async def transfer(work, data, slot):
                     ):
                         if clear is None:
                             clear = clock()
-                        if clock() - clear > 2:
+                        if clock() - clear > 2 and (not native or native.drained()):
                             break
                     else:
                         clear = None

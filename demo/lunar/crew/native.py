@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Bridge cFE worker FIFOs to the shared lunar contact schedule."""
 
+import asyncio
+import copy
+import threading
+import array
 import base64
 import heapq
+import itertools
 import os
 import shutil
 import socket
@@ -11,6 +16,7 @@ import subprocess
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 import cbor2
 
@@ -27,12 +33,98 @@ def rpc(sock, request):
     return data
 
 
+class Ticket(NamedTuple):
+    """Local scheduling metadata, without any application or TCPCL payload."""
+
+    meta: bytes
+    source: int
+    kind: str
+    created: float
+    size: int
+    peer: int = 0
+
+    @property
+    def identity(self):
+        """Unique persistent creation sequence, including the origin namespace."""
+        return self.meta[9:17]
+
+
+def provision_keys(folder):
+    """Keep per-origin data keys and pairwise signal keys private to a single mission."""
+    folder.mkdir(mode=0o700, exist_ok=True)
+    path = folder / "mission.keys"
+    if not path.exists():
+        if any(folder.glob("*.db*")):
+            raise RuntimeError("missing custody keys")
+        tmp = folder / "mission.tmp"
+        with tmp.open("xb") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(os.urandom(32*(14+14*14)))
+            f.flush()
+            os.fsync(f.fileno())
+        tmp.replace(path)
+    keys = path.read_bytes()
+    if len(keys) != 32*(14+14*14) or path.stat().st_mode & 0o077:
+        raise RuntimeError("invalid custody keys or permissions")
+    return [keys[i:i+32] for i in range(0, len(keys), 32)]
+
+
+def initialize(local, folder, keys, node, slots):
+    """Provision the local worker. Only Houston receives all the origin keys."""
+    data = [keys[i] if i == node or node == 11 else bytes(32)
+            for i in range(14)]
+    signals = [keys[14+14*min(i,node)+max(i,node)] for i in range(14)]
+    return rpc(local, struct.pack(">BH", node, slots)+b"".join(data+signals)
+               + os.fsencode(folder / f"aux{node}.db"))
+
+
+def pair(sockets, i, j):
+    """Hand connected TCP descriptors to the workers for their native TCPCL handshake."""
+    with socket.socket() as listener, socket.socket() as active:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        active.connect(listener.getsockname())
+        passive, _ = listener.accept()
+        with passive:
+            for a,b,stream in ((i,j,active), (j,i,passive)):
+                stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                sockets[a].sendall(bytes([ord("H"),b]))
+                sockets[a].sendmsg([b"F"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                             array.array("i", [stream.fileno()]))])
+        if any(sockets[a].recv(8) != b"K" for a in (i,j)):
+            raise RuntimeError(f"TCPCL startup failed {i} {j}")
+
+
+def exchange(sockets, i, j, ticket, digest=None):
+    """Run both halves of a native data or reverse CCS transfer on a real TCP stream."""
+    send, receive = (b"F", b"I") if digest else (b"A", b"V")
+    sockets[j].sendall(receive+bytes([i])+(ticket.meta+digest if digest else ticket.identity))
+    if rpc(sockets[i], send+bytes([j])+ticket.identity) != b"K":
+        raise RuntimeError("TCPCL sender failure")
+    response = sockets[j].recv(16384)
+    if not response:
+        raise RuntimeError("TCPCL receiver rejected the transfer")
+    return response
+
+
 class Native(Downlink):
     """Keep scheduling metadata here. Payloads wait at each node in native memory."""
 
-    def __init__(self, switch, mode, mbps, slots, stack):
+    def __init__(self, switch, mode, mbps, slots, stack, work):
         super().__init__(switch, mode, mbps, slots)
-        self.key = os.urandom(32)
+        self.folder = work.resolve() / "aux"
+        self.returns = []
+        self.sessions = set()
+        self.order = itertools.count()
+        self.burst = int(os.getenv("LUNAR_AUX_BURST", "4"))
+        if not 1 <= self.burst <= 16:
+            raise ValueError("invalid auxiliary burst limit")
+        self.deferred = Counter()
+        self.held_peak = Counter()
+        self.retries = self.duplicates = self.confirmed = self.recovered = 0
+        self.drop = os.getenv("LUNAR_AUX_LOSE_CCS") == "1"
+        self.lock = asyncio.Lock()
+        self.budget = threading.Lock()
         self.sockets = {}
         self.companions = {}
         self.stack = stack
@@ -64,49 +156,41 @@ class Native(Downlink):
         return peer
 
     def start(self):
-        """Require positive readiness from all thirteen independent endpoints."""
+        """Restore committed backlog before releasing media or starting new traffic."""
         for i in (7, 8):
             self.connect(i)
+        keys = provision_keys(self.folder)
         for i in IDENTITIES:
             expected = b"S" if i in (2, 10) else b"K"
-            if rpc(self.sockets[i], struct.pack(">BH", i, self.slots) + self.key) != expected:
+            if initialize(self.sockets[i], self.folder, keys, i, self.slots) != expected:
                 raise RuntimeError(f"native worker mismatch at node {i}")
-            self.sockets[i].settimeout(1)
-        self.key = None
+            last = bytes(8)
+            while (row := rpc(self.sockets[i], b"L"+last)) != b"E":
+                ticket = self.ticket(row[:19], time.monotonic(), int.from_bytes(row[19:21],"big"), row[21])
+                self.enqueue(i, ticket)
+                self.counts[ticket.kind]["generated"] += 1
+                self.recovered += 1
+                last = ticket.identity
 
-    def admit(self, i, request, item):
-        """Verify native queue acceptance and track only the corresponding ticket."""
-        serial, source, kind, created, length = item
-        response = rpc(self.sockets[i], request)
-        self.calls[i] += 1
-        state, size = struct.unpack(">cH", response[:3])
-        if not length:
-            self.counts[kind]["generated"] += 1
-            self.counts[kind]["bytes"] += size
-        elif length != size:
-            raise ValueError("forwarding changed frame length")
-        if state == b"X" and i != 11:
-            self.counts[kind]["dropped"] += 1
-        elif state == b"Q" and i != 11:
-            self.queues[i].append((serial, source, kind, created, size))
-            self.peak[i] = max(self.peak[i], len(self.queues[i]))
-        elif state == b"D" and i == 11:
-            self.receipts[f"{source}-{kind}"] += 1
-            self.counts[kind]["delivered"] += 1
-            self.latency[kind].append(1000*(time.monotonic()-created))
-            if kind == "telemetry":
-                self.latest[source] = cbor2.loads(response[3:])
-            else:
-                self.arrived.append([source, base64.b64encode(response[3:]).decode("ascii")])
-        else:
-            raise ValueError("unexpected native queue result")
-        return response[3:]
+    @staticmethod
+    def ticket(meta, now, size, peer=0):
+        """Recover source and class from the durable ticket."""
+        return Ticket(meta, meta[10], {82:"report",84:"telemetry"}[meta[0]], now, size, peer)
 
     def generate(self, i, kind, data, now):
-        """Submit measurements to the observing node, never a Python-built bundle."""
-        self.serial += 1
-        return self.admit(i, (b"R" if kind == "report" else b"T") + data,
-                          (self.serial, i, kind, now, 0))
+        """Generate, seal and durably admit at the native source."""
+        reply = rpc(self.sockets[i], (b"R" if kind == "report" else b"T")+data)
+        self.calls[i] += 1
+        self.counts[kind]["generated"] += 1
+        if reply[:1] == b"X":
+            self.counts[kind]["dropped"] += 1
+        elif reply[:1] == b"Q":
+            size = int.from_bytes(reply[1:3], "big")
+            self.counts[kind]["bytes"] += size
+            self.enqueue(i, self.ticket(reply[3:22], now, size))
+        else:
+            raise ValueError("worker failed to seal auxiliary bundle")
+        return reply[22:]
 
     def reception(self, node, rows, now):
         """Use the native record for both the tracker and the reporting queue."""
@@ -135,39 +219,148 @@ class Native(Downlink):
                                    rss, tasks, queues.get(i, 2**64-1))
                 self.generate(i, "telemetry", data, now)
 
+    def session(self, i, j):
+        """Negotiate each physical TCPCL pair once, even across handovers."""
+        if (i,j) not in self.sessions:
+            pair(self.sockets, i, j)
+            self.sessions.add((i,j))
+
+    def receive(self, i, j, item):
+        """Commit the next copy before scheduling its authenticated reverse acceptance."""
+        ticket, digest, kind, sent, delay = item
+        result = exchange(self.sockets, i, j, ticket, digest)
+        self.calls[j] += 1
+        now = time.monotonic()
+        if result == b"X":
+            heapq.heappush(self.returns, (now+delay+1, next(self.order), i,j,ticket,True))
+            return
+        state, size, ack = struct.unpack(">cHH", result[:5])
+        self.moves[i,j,kind] += 1
+        self.hops[f"{i}-{j}"].append(1000*(now-sent))
+        if state == b"D" and j == 11:
+            self.receipts[f"{ticket.source}-{kind}"] += 1
+            self.counts[kind]["delivered"] += 1
+            self.latency[kind].append(1000*(now-ticket.created))
+            if kind == "telemetry":
+                self.latest[ticket.source] = cbor2.loads(result[5:])
+            else:
+                self.arrived.append([ticket.source, base64.b64encode(result[5:]).decode("ascii")])
+        elif state == b"Q" and j != 11:
+            self.enqueue(j, ticket._replace(size=size, peer=0))
+        elif state == b"B":
+            self.duplicates += 1
+        else:
+            raise ValueError("invalid native admission")
+        # The reverse leg models the TCPCL ACK and the following BP acceptance.
+        # A missing CCS expires one second after modeled transport confirmation.
+        key = j,i
+        self.reserve(j, i, ack, max(now, self.free[key]), "aux_ccs")
+        lost, self.drop = self.drop, False
+        due = self.free[key]+delay+int(lost)
+        heapq.heappush(self.returns, (due, next(self.order), i,j,ticket,lost))
+
+    def reserve(self, i, j, size, now, kind="native"):
+        """Only lock the link accounting, never the filesystem or TCP exchange."""
+        with self.budget:
+            if kind == "aux_ccs":
+                now = max(now, self.free[i,j])
+            return super().reserve(i, j, size, now, kind)
+
+    async def run(self):
+        """Keep disk sync and transport waits off the video event loop."""
+        from contact import passes
+
+        while True:
+            async with self.lock:
+                now = time.monotonic()
+                while int((now-self.sw.t0)/self.sw.slot) >= len(self.sw.calendar):
+                    self.sw.calendar += passes(len(self.sw.calendar)//4)
+                if not self.generating and self.drained():
+                    return
+                await asyncio.to_thread(self.step, now)
+            await asyncio.sleep(.005)
+
+    async def observe(self, tracker, work, queues, rate, current):
+        """Freeze counters and sequence windows before asynchronous durable generation."""
+        async with self.lock:
+            view = copy.copy(self.sw)
+            view.links = {k:range(len(v)) for k,v in self.sw.links.items()}
+            view.readings = {k:list(v) for k,v in self.sw.readings.items()}
+            await asyncio.to_thread(tracker.sample, work, view, time.monotonic(), queues, rate, current)
+
     def step(self, now):
-        """Only request a native dequeue when the directed serializer is idle."""
-        while self.pending and self.pending[0][0] <= now:
-            _, item, i, j = heapq.heappop(self.pending)
-            ticket, wire, sent = item[0], item[1], item[3]
-            self.admit(j, b"I"+wire, ticket)
-            self.moves[i, j, ticket[2]] += 1
-            self.hops[f"{i}-{j}"].append(1000*(time.monotonic()-sent))
-        for i, queue in self.queues.items():
-            if not queue or len(self.pending) >= 4096:
-                continue
-            now = time.monotonic()
-            route = self.route(i, now)
-            if route is None or self.free[i, route[0]] > now:
-                continue
-            j, delay = route
-            ticket = queue.popleft()
-            _, source, kind, _, size = ticket
-            wire = rpc(self.sockets[i], b"P")
-            if len(wire) != size or wire[:2] != bytes([source])+kind[0].upper().encode():
-                raise ValueError("native FIFO mismatch")
-            now = time.monotonic()
-            wait = self.reserve(i, j, size, now, kind)
-            heapq.heappush(self.pending, (now+wait+delay, (ticket, wire, kind, now), i, j))
+        """Bound work per pass and retain the sending copy through the return leg."""
+        for _ in range(16):
+            if not self.returns or self.returns[0][0] > now:
+                break
+            _, _, i,j,ticket,lost = heapq.heappop(self.returns)
+            if lost:
+                self.retries += 1
+                self.queues[i].appendleft(ticket._replace(peer=j))
+            elif exchange(self.sockets,j,i,ticket) == b"K":
+                self.confirmed += 1
+            else:
+                raise ValueError("missing authenticated acceptance")
+        for _ in range(16):
+            if not self.pending or self.pending[0][0] > now:
+                break
+            _, item, i,j = heapq.heappop(self.pending)
+            self.receive(i,j,item)
+        # A sender still owns its copy until the reverse CCS arrives. Reserve
+        # an admission credit at the next hop as well while data is in flight.
+        used = Counter({i:len(q) for i,q in self.queues.items()})
+        for _,_,i,j in self.pending:
+            used[i] += 1
+            used[j] += 1
+        for _,_,i,_,_,_ in self.returns:
+            used[i] += 1
+        self.held_peak |= used
+        allowance = self.slots - min(self.slots//4, 16)
+        for _ in range(self.burst):
+            for i, queue in self.queues.items():
+                if not queue or len(self.pending)+len(self.returns) >= 4096:
+                    continue
+                now = time.monotonic()
+                route = self.route(i, now)
+                if route is None or self.free[i, route[0]] > now:
+                    continue
+                j, delay = route
+                if queue[0].peer and j != queue[0].peer:
+                    continue
+                if j != 11 and used[j] >= allowance:
+                    self.deferred[j] += 1
+                    continue
+                self.session(i,j)
+                ticket = queue[0]
+                now = time.monotonic()
+                wait = self.reserve(i, j, ticket.size, now, ticket.kind)
+                if wait is None:
+                    continue
+                digest = rpc(self.sockets[i], b"P"+bytes([j])+ticket.identity)
+                queue.popleft()
+                used[j] += 1
+                item = (ticket,digest,ticket.kind,now,delay)
+                heapq.heappush(self.pending, (now+wait+delay,item,i,j))
+
+    def drained(self):
+        """Require both data and custody signals to finish before the mission exits."""
+        return not (self.pending or self.returns or any(self.queues.values()))
 
     def summary(self):
-        """Check the native backlogs and separate thread CPU from simulator CPU."""
-        for i, sock in self.sockets.items():
-            count, cpu = struct.unpack(">HQ", rpc(sock, b"U"))
-            if count != len(self.queues.get(i, ())):
-                raise ValueError("native FIFO accounting mismatch")
-            self.cpu_ns[i] = cpu
+        """Cross-check SQLite release and delivery counts against observed traffic."""
+        held, released, delivered = {}, {}, {}
+        for i,sock in self.sockets.items():
+            held[i], self.cpu_ns[i], released[i], delivered[i] = struct.unpack(">HQQQ", rpc(sock,b"U"))
+        if (not self.drained() or any(held.values()) or sum(released.values()) != self.confirmed
+                or delivered[11] != sum(self.receipts.values())):
+            raise ValueError("auxiliary custody accounting mismatch")
         result = super().summary()
         result.update(engine="native", workers=len(self.sockets), receipts=self.receipts,
-                      admissions=self.calls, hop_ms={k:stats(v) for k,v in self.hops.items()})
+                      admissions=self.calls, hop_ms={k:stats(v) for k,v in self.hops.items()},
+                      tcpcl_sessions=sorted(self.sessions), confirmations=self.confirmed,
+                      burst=self.burst, credit_deferrals=self.deferred, credit_peak=self.held_peak,
+                      held=held, released=released, deliveries=delivered,
+                      duplicates=self.duplicates, retries=self.retries, recovered=self.recovered,
+                      database_bytes=sum(f.stat().st_size for f in self.folder.glob("*.db*")),
+                      drained_s=time.monotonic()-self.sw.t0)
         return result

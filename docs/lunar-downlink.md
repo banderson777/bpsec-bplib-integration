@@ -1,6 +1,6 @@
 # Downlink traffic on the COSMOS lunar wall
 
-The current service uses [native C and Rust workers](lunar-native.md). This page records the earlier Python simulator study. Set `LUNAR_NATIVE_AUX=0` after reading the service settings to repeat that study.
+The current service uses [native TCPCL and BPSec workers](lunar-secure.md). This page records the earlier Python simulator study. Set `LUNAR_NATIVE_AUX=0` after reading the service settings to repeat that study.
 
 Open [Live Video](http://127.0.0.1:2900/tools/staticlivevideo/index.html) inside the AlmaLinux guest. Refresh with Ctrl+Shift+R and choose **Start simulation**. The [operator guide](lunar-wall.md) covers orbit display and viewer controls. Version 1.3.0 adds two lower-priority classes to the shared contact simulator.
 

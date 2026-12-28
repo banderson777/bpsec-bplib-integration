@@ -679,3 +679,12 @@ cover the in-process workers in `demo/lunar/crew/aux.c` and
 `demo/lunar/crew/aux.rs`. Build them with `demo/lunar/crew/build_aux.sh`.
 The scheduler adapter is `demo/lunar/crew/native.py` and
 `demo/lunar/crew/test_native.py` checks the native libraries.
+
+The [TCPCLv4 and BPSec lunar experiment](lunar-secure.md) includes
+[the four comparison runs](lunar-secure.json) and
+[one lost acceptance](lunar-loss.json). Native hosts share
+`demo/lunar/crew/wire.h` and `demo/lunar/crew/custody.h`. The Rust transport
+bridge is `demo/lunar/crew/tcp.rs` and the private standalone C transport
+definitions are in `demo/lunar/crew/standalone/bplib_cla.h`.
+`demo/lunar/crew/audit_custody.py` independently verifies the stored data
+and reverse signals after shutdown.

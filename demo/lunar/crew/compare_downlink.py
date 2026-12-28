@@ -25,6 +25,11 @@ def reduce_case(path):
         if bool(counts["delivered"]) != (d["mode"] == "both"):
             raise ValueError("unexpected delivery")
     if os.getenv("LUNAR_NATIVE_AUX") == "1" and d["mode"] != "off":
+        if "confirmations" in d:
+            from crew.audit_custody import audit
+            d["audit"] = audit(path/"pass/aux",d)
+        elif os.getenv("LUNAR_REQUIRE_AUX_CUSTODY") == "1":
+            raise ValueError("missing TCPCL custody evidence")
         if d.get("engine") != "native" or d["workers"] != 13:
             raise ValueError("expected native downlink")
         if set(d["admissions"]) != {str(i) for i in range(1,14)}:
@@ -42,7 +47,7 @@ def reduce_case(path):
                                 "mbps","octets","sqlite_bytes","delivery_s","drain_s","records","custody")}
     result["node_cpu_pct"] = sum(n["weighted_cpu_pct"] for n in m["usage"].values())
     result["traffic_bytes"] = {k:sum(v.get(k,0) for v in d["links"].values())
-                               for k in ("native","report","telemetry")}
+                               for k in ("native","report","telemetry","aux_ccs")}
     if result["traffic_bytes"]["native"] != sum(x["bp"] for x in m["links"].values()):
         raise ValueError("wire accounting")
     total = sum(result["traffic_bytes"].values())
