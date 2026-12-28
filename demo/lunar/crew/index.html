@@ -84,14 +84,14 @@ a{color:var(--mint)}.hint{font-size:13px;margin:10px 0}
 <span id="population"></span>
 </div>
 <div id="wall" aria-label="Helmet camera feeds"></div>
-<p class="hint">Three adaptive 4K30 sources · 1080p previews · Select a camera to enlarge it, then select it again for equal views.</p>
+<p class="hint">Three adaptive 4K30 sources · 1080p previews <span id="fps"></span> · Select a camera to enlarge it, then select it again for equal views.</p>
 <div class="network">
 <div class="row"><h2>Bundle tracker</h2><div class="legend">
 <span class="mint">● Video &amp; setup →</span><span class="amber">← Custody</span>
 <span class="reportColor">━ Reports →</span><span class="tlmColor">● Telemetry →</span>
 <label>Orbit view <select id="orbitMode">
-<option value="slow">Slow · 60 s / orbit</option>
-<option value="model">Model position</option>
+<option value="slow">Continuous orbit</option>
+<option value="model">Sampled position</option>
 </select></label></div></div>
 <div class="contactBar"><span id="connected">No active link</span>
 <span id="route">Waiting for a contact</span><span id="lost"></span></div>
@@ -131,7 +131,7 @@ CPU time is cumulative for the native process. A dash means no pending-record co
 <div class="scroll"><table><thead><tr><th>Pass time</th><th>From → to</th><th>Source</th><th>First sequence</th><th>Run lengths</th><th>Received</th><th>Type 14</th></tr></thead><tbody id="rows"></tbody></table></div>
 </details></section>
 <p class="hint" id="note">Choose a relay count, routing mode and selector. Start to run or join the shared simulation. Disconnect to leave. The last viewer leaving ends transmission after a short drain.</p>
-<p class="hint">Slow view illustrates motion. Model position follows the accelerated simulation. The blue link follows the scheduled contact in both views. Dashed teal shows the direct Earth link. Path rates include video and setup at Moonbase. Houston shows unique video ingress per scan and the pass average. Disconnect to change settings.</p>
+<p class="hint">Orbital clock runs continuously. Sampled view shows the latest snapshot. Dimmed relays are below 10° from Moonbase. Dashed teal shows the direct Earth link. Path rates include video and setup at Moonbase. Houston shows unique video ingress per scan and the pass average. Disconnect to change settings.</p>
 </main>
 <script>
 'use strict';
@@ -149,11 +149,11 @@ function svg(parent,tag,attrs,content=''){
 
 const historyRows=[],delivered=[];
 let lastPass=null,lastScan=0;
-// The scheduler skips entire orbit arcs between reserved contacts. Smooth mode
-// advances a separate display clock while telemetry alone selects the links.
+// Animate the orbital phase on the same clock used by the contact switch.
 const allRelays=[4,5,6,14,15,16];
 let relays=allRelays.slice(0,3);
-const periodMs=60000, reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let periodMs=60000;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const positions={...fixed},markers=new Map(),moving=[];
 let latest=null,angle=0,anchor=0,anchorTime=0,frame=0,lastPaint=0;
 const view=$('orbitMode');
@@ -212,7 +212,7 @@ function line(i,j,color,width,offset=0,style=''){
 function paint(degrees){
   angle=degrees%360;
   for(const i of relays){
-    const spacing=latest?.spacing??(relays.length===2?90:360/relays.length);
+    const spacing=latest?.spacing??(360/relays.length);
     const a=(angle-spacing*relays.indexOf(i))*Math.PI/180;
     const c=Math.cos(a),s=-Math.sin(a);
     const pos=positions[i]=[555+103*c,174+103*s];
@@ -249,29 +249,32 @@ reduced.addEventListener('change',()=>{
 });
 function map(data){
   const old=latest;
+  $('map').dataset.period=String(data?.orbit_s||60);
+  $('map').dataset.scale=String(data?.scale||1);
   latest=data;
   if(!data){
     cancelAnimationFrame(frame);frame=0;
     $('goodput').textContent='Houston ingress —';
     $('lost').textContent='';$('connected').textContent='No active link';
   }else{
-    if(!old){
-      anchor=360*data.elapsed*1000/periodMs;anchorTime=performance.now();
-      angle=anchor;
-    }
+    periodMs=(data.orbit_s||60)*1000;
+    anchor=data.phase;anchorTime=performance.now();
+    angle=anchor;
     const dropped=old&&old.pass_id===data.pass_id ? old.routes.filter(r=>
         old.station!==data.station||!data.routes.some(n=>r.via===n.via)) : [];
     if(!old||old.pass_id!==data.pass_id)$('lost').textContent='';
     else if(dropped.length)$('lost').textContent='Released · '+names[old.station];
-    $('connected').textContent=data.routes.length+' connected path'+(data.routes.length===1?'':'s');
+    $('connected').textContent=!data.routes.length?'No line of sight':data.routes.length+' connected path'+(data.routes.length===1?'':'s');
   }
-  $('connected').classList.toggle('linked',!!data);
+  $('connected').classList.toggle('linked',!!data?.routes.length);
   $('links').replaceChildren();moving.length=0;
   for(const [i,j] of path)line(i,j,'#263c50',1);
   const visible=new Set();
   const lanes=$('paths');
   lanes.replaceChildren();
   if(!data)lanes.textContent='Moonbase outbound rates will appear during the pass.';
+  if(data&&!data.routes.length)
+    lanes.textContent='Store and forward · '+data.held+' Moonbase offers waiting for contact';
   for(const r of data?.routes||[]){
     const straight=r.via===data.station;
     const from=straight?3:r.via;
@@ -310,11 +313,14 @@ function map(data){
     svg(edge,'title',{},names[i]+' → '+names[j]+' · '+n+' '+kind+' bundles');
   }
   for(const [i,{g,ring,title,color}] of markers){
-    const linked=visible.has(i)||i===data?.station;
+    const linked=visible.has(i)||(!!data?.routes.length&&i===data.station);
+    const elevation=data?.elevations?.[i];
+    g.style.opacity=elevation!=null&&elevation<10?'.47':'1';
     g.classList.toggle('inContact',linked);
     ring.setAttribute('visibility',linked||live.has(i)?'visible':'hidden');
     ring.setAttribute('stroke',linked?'#75d4ff':color);
     title.textContent=names[i]+' · '+roles[i]+(data?.sites[i]?' · '+data.sites[i].join(', ') : '')+
+        (elevation!=null?' · '+elevation.toFixed(1)+'° from Moonbase':'')+
         (data?.queues[i]!=null?' · '+data.queues[i]+' pending':'')+(linked?' · Connected':'');
   }
   paint(data&&view.value==='model'?data.phase:angle);
@@ -404,14 +410,15 @@ function telemetry(data){
   }
   if(historyRows.length>100)historyRows.length=100;
   auxiliary(data);table();map(data);
-  $('route').textContent=data.routes.map(r=>r.via===data.station?'Direct':names[r.via]).join(' + ')+' → '+names[data.station];
+  $('route').textContent=!data.routes.length?'Waiting for a relay to rise':data.routes.map(r=>r.via===data.station?'Direct':names[r.via]).join(' + ')+' → '+names[data.station];
   $('goodput').textContent='Houston ingress '+data.houston.mbps.toFixed(2)+' Mbps · '+data.houston.mean.toFixed(2)+' avg';
+  $('fps').textContent=data.viewer_fps?'up to '+data.viewer_fps+' fps':'';
   $('elapsed').textContent='T+'+clock(data.elapsed);
   $('flight').textContent=data.flight+' in flight';
   $('depth').textContent='Rover queue '+data.queues[2];
   $('rate').textContent=(data.rate/1000).toFixed(1)+' Mbps target / suit';
   $('reports').textContent=data.reports+' local reports';
-  $('note').textContent='Contact '+(data.slot+1)+' · Model time '+data.epoch.toFixed(1)+' s · '+data.sites[data.station].join(', ')+'° · Persistent custody · Encrypted';
+  $('note').textContent=(data.scale?data.scale+'× orbital clock · ':'')+'Model time '+data.epoch.toFixed(1)+' s · '+names[data.station]+' elevation '+(data.earth_deg??'—')+'° · Persistent custody · Encrypted';
 }
 const views=['Habitat approach','Surface sampling','Rover operations'].map((label,i)=>{
   const panel=document.createElement('button');

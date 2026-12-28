@@ -154,6 +154,27 @@ class Buffered(unittest.TestCase):
         self.assertEqual(seen, [bytes(12), bytes(13)])
         self.assertLessEqual(writer.deadlines[-1], time.monotonic())
 
+    def test_shared_deadline(self):
+        """Each deadline advances exactly once even with three competing clocks."""
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, LUNAR_PLAYOUT_WORKERS="3"):
+            seen = []
+            writer = Playout(seen.append, 1, 8, fps=30)
+            origin = time.monotonic()
+            records = [bytes([n])*12 for n in range(12)]
+            for n, record in enumerate(records):
+                writer.submit(origin, n*1000000000//30, record)
+            writer.finish()
+            self.assertEqual(seen, records)
+            self.assertEqual(len(writer.workers), 3)
+            self.assertEqual(sum(writer.counts), len(records))
+            self.assertFalse(any(t.is_alive() for t in writer.workers))
+        for value in ("0", "4"):
+            with patch.dict(os.environ, LUNAR_PLAYOUT_WORKERS=value), self.assertRaises(ValueError):
+                Playout(seen.append, 1)
+
     def test_bound(self):
         """A stalled publisher cannot grow memory or silently discard a frame."""
         entered = threading.Event()

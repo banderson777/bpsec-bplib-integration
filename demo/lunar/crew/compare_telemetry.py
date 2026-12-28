@@ -33,7 +33,7 @@ def reduce_live(path, observations):
     if not any(r["direct"] and r["rates"] == 3 and r["count"] for r in samples):
         raise ValueError("missing hybrid routes or compressed reports")
     result = {k: m[k] for k in (
-        "mbps", "records", "video", "orbital_custody", "cpu_pct", "nodes_rss_mib",
+        "mbps", "records", "routing", "video", "orbital_custody", "cpu_pct", "nodes_rss_mib",
         "load", "storage_check", "selinux_types", "sqlite_bytes", "final_pending",
         "delivery_s", "drain_s", "usage", "links", "downlink", "distinct_sessions_and_keys",
     )}
@@ -41,6 +41,8 @@ def reduce_live(path, observations):
     charged = sum(sum(row.values()) for row in d["links"].values())
     useful = sum(row["useful_bytes"] for row in m["links"].values())
     result["all_hops_efficiency_pct"] = 100 * useful / charged
+    result["viewer_fps_limit"] = m.get("viewer_fps_limit",30)
+    result["playout"] = m.get("playout")
     result["observations"] = samples
     return result
 

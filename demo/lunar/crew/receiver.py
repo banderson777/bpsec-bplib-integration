@@ -31,6 +31,7 @@ class View:
         self.trace = os.getenv("LUNAR_UHD") == "1"
         self.ends, self.decoded, self.published = [], [], []
         self.ready = []
+        self.write_ms = []
         self.origin = None
         self.failure = None
         self.fps = camera_fps(i)
@@ -47,14 +48,25 @@ class View:
                 int(os.getenv("LUNAR_STRETCH_MS", "0")), self.fps,
                 int(os.getenv("LUNAR_RESERVE_MS", "0")),
             )
+        if os.getenv("LUNAR_BIND_VIEWS") == "1" and hasattr(os, "sched_getaffinity"):
+            allowed = sorted(os.sched_getaffinity(0))
+            if len(allowed) >= 4:
+                # Spread decoders across cores and give the clocks independent wakeups.
+                if self.buffer:
+                    for offset, worker in enumerate(self.buffer.workers):
+                        os.sched_setaffinity(worker.native_id, {allowed[(i-1+offset) % 3]})
+                os.sched_setaffinity(0, {allowed[i-1]})
         self.sizes = set()
         self.jpeg_bytes = []
         preview = ""
         if self.expected == (3840, 2160) and os.getenv("LUNAR_PREVIEW_HD") == "1":
-            preview = "videoscale ! video/x-raw,width=1920,height=1080 ! "
+            preview = "videoscale method=nearest-neighbour ! video/x-raw,width=1920,height=1080 ! "
         queue = 2097152 if self.expected == (3840, 2160) else 262144
+        threads = int(os.getenv("LUNAR_VP9_THREADS","2"))
+        if not 1 <= threads <= 8:
+            raise ValueError("invalid decoder thread count")
         self.pipe = Gst.parse_launch(
-            f"appsrc name=inlet is-live=true format=time block=true max-bytes={queue} ! rtpvp9depay ! vp9dec name=decoder threads=2 !"
+            f"appsrc name=inlet is-live=true format=time block=true max-bytes={queue} ! rtpvp9depay ! vp9dec name=decoder threads={threads} !"
             f" {preview}videoconvert ! jpegenc quality=82 ! appsink name=screen emit-signals=true sync=false async=false max-buffers=2"
         )
         if self.trace:
@@ -118,10 +130,12 @@ class View:
             return Gst.FlowReturn.OK
         except Exception as exc:
             self.failure = exc
+            print(f"camera {self.i} preview failure {exc!r}", flush=True)
             return Gst.FlowReturn.ERROR
 
     def publish(self, record):
         """Expose a single whole preview to all viewers."""
+        before = time.monotonic()
         tmp = self.work / f"view{self.i}.tmp"
         tmp.write_bytes(record)
         tmp.replace(self.work / f"view{self.i}")
@@ -130,6 +144,7 @@ class View:
             self.first_picture = now - self.t0
         if self.trace:
             self.published.append(now)
+            self.write_ms.append(1000*(now-before))
 
     def finish(self):
         """Flush the decoder and summarize independently observed frames."""
@@ -148,7 +163,10 @@ class View:
                 raise ValueError(f"unexpected decoded sizes {self.sizes}")
             (self.work / f"timing{self.i}.json").write_text(json.dumps(dict(
                 fps=self.fps, reserve_ms=self.buffer.reserve_ms if self.buffer else 0,
-                ready=self.ready,
+                ready=self.ready, write_ms=self.write_ms,
+                clocks=self.buffer.counts if self.buffer else [],
+                wake_ms=self.buffer.wake_ms if self.buffer else [],
+                runqueue_ms=self.buffer.runqueue_ms if self.buffer else [],
                 deadlines=self.buffer.deadlines if self.buffer else [],
                 stretch_ms=self.buffer.stretch_ms if self.buffer else 0,
                 peak=self.buffer.peak if self.buffer else 0,
@@ -168,8 +186,8 @@ def main():
     """Take RTP only from the isolated local network after endpoint authentication."""
     t = Path(os.environ["T"])
     work = t / "pass"
-    Gst.init(None)
     i = int(os.environ["SUIT_INDEX"])
+    Gst.init(None)
     view = View(i, work, float((work / "release.time").read_text()))
     digest = hashlib.sha256()
     out = work / f"runtime/node11/suit{9 + i}/output"

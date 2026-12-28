@@ -188,7 +188,10 @@ class Switch:
 
     def __init__(self, base, slot, external):
         """Set up private queues, sockets and counters for this campaign."""
-        self.base, self.slot, self.external = base, slot, external
+        self.base, self.slot, self.external = base, rt.TICK if rt.CONTINUOUS else slot, external
+        self.coverage = Counter()
+        self.min_elevation = {}
+        self.max_queue_ms = 0.0
         self.drop_suit_reply = os.getenv("LUNAR_DROP_SUIT_CCS") == "1"
         self.orbital = OrbitalCustody() if INDEPENDENT and CUSTODY else None
         self.calendar = passes()
@@ -202,6 +205,7 @@ class Switch:
         self.tasks = set()
         self.out = defaultdict(lambda: aio.Queue(4096))
         self.live = set()
+        self.unconfirmed = {}  # At most one outstanding TCPCL transfer per channel.
         self.errors = []
         self.events = Counter()
         self.pending = 0
@@ -228,6 +232,56 @@ class Switch:
 
         t.add_done_callback(finished)
         return t
+
+    def advance(self, now):
+        """Record continuous coverage even in a complete blackout with no offers."""
+        k = int(max(0, now-self.t0)/self.slot)
+        while k >= len(self.calendar):
+            self.calendar += passes(len(self.calendar) // 4)
+        while len(self.log) <= k:
+            index = len(self.log)
+            start, paths, site, elevation = rt.window(index)
+            self.coverage[len(paths)] += 1
+            self.log.append(dict(slot=index, wall_s=round(index*self.slot, 3), epoch_s=start,
+                                 relays=paths, direct=rt.DIRECT, station=site,
+                                 earth_min_deg=round(elevation, 3)))
+        return k
+
+    async def dispatch(self):
+        """Keep outage samples even when no offers enter the contact switch."""
+        while True:
+            self.advance(clock())
+            await aio.sleep(.05)
+
+    def closed(self, now):
+        """An unavailable path cannot accept Moonbase data or complete an outduct handshake."""
+        return (self.t0 is not None and rt.CONTINUOUS and not rt.DIRECT
+                and not rt.visible(self.advance(now)))
+
+    async def space_ready(self, i, wire):
+        """Pace at the real sender so a queued burst cannot continue through a set."""
+        if not rt.CONTINUOUS or (i != 3 and i not in rt.RELAYS) or header(wire)[1] == "control":
+            return clock()
+        source = cbor2.loads(wire)[0][4][1][-2]
+        while True:
+            now = clock()
+            k = self.advance(now)
+            start, paths, site, _ = rt.window(k)
+            epoch = rt.epoch_at(start, (now-self.t0) % self.slot)
+            if i == 3:
+                if not paths and not rt.DIRECT:
+                    return None
+                target = rt.choose(k, site, source-10, now, self.downlink.free if self.downlink else {})
+            else:
+                if not rt.earth_clear(epoch, i):
+                    return None
+                target = site
+            if not self.downlink:
+                return now
+            ahead = self.downlink.free[i,target] - now
+            if ahead <= .015:
+                return now
+            await aio.sleep(ahead - .010)
 
     def contact(self, when):
         """Select the currently visible reserved pair using the mission clock."""
@@ -264,7 +318,19 @@ class Switch:
         self.peak = max(self.pending, self.peak)
         ts = clock()
         if self.downlink:
-            delay += self.downlink.reserve(i, j, len(data), ts)
+            serialization = self.downlink.reserve(i, j, len(data), ts)
+            delay += serialization
+            if rt.CONTINUOUS and kind != "control" and (i == 3 or i in rt.RELAYS):
+                self.max_queue_ms = max(self.max_queue_ms, serialization*1000)
+                for wall in (ts, ts+serialization):
+                    epoch = (wall-self.t0)*rt.SCALE
+                    if j in rt.RELAYS:
+                        angle, mask = geometry(epoch,j,7)[0], "lunar"
+                    else:
+                        angle, mask = geometry(epoch,rt.RELAYS[0],j)[1], "earth"
+                        require(i == 3 or rt.earth_clear(epoch,i), "occulted orbiter")
+                    require(angle >= 10, "transmission past horizon mask")
+                    self.min_elevation[mask] = min(angle, self.min_elevation.get(mask,90))
 
         def arrive():
             """Account for flight time and enqueue at the selected receiver."""
@@ -313,7 +379,7 @@ class Switch:
         number, sequence, _ = cbor2.loads(cte)
         self.reverse[i,sequence,number] = j
 
-    def route(self, i, wire):
+    def route(self, i, wire, dispatch_time=None):
         """Route by validated destination, retaining reverse paths across handovers."""
         dest, kind, sz = header(wire)
         if INDEPENDENT:
@@ -323,7 +389,7 @@ class Switch:
                 ctes = sum(block[0] == 13 for block in cbor2.loads(wire)[1:])
                 require(ctes == int(CUSTODY), "custody profile mismatch")
         require(self.t0 is not None, "unexpected traffic before release")
-        now = clock()
+        now = clock() if dispatch_time is None else dispatch_time
         if kind == "control":
             j = next(n for n in EID if EID[n] == dest)
             if self.orbital and j == 3 and (i in rt.RELAYS or rt.DIRECT and i in (9,10,11)):
@@ -350,18 +416,26 @@ class Switch:
         elif i == 2:
             j, delay = 3, 18 / LIGHT
         elif i == 3:
-            j, site, delay, space, fiber = self.contact(now)
+            if rt.CONTINUOUS:
+                slot = self.advance(now)
+                start, paths, site, _ = rt.window(slot)
+                require(paths or rt.DIRECT, "closed Moonbase contact")
+                epoch = rt.epoch_at(start, (now-self.t0) % self.slot)
+                fiber = geometry(epoch, rt.RELAYS[0], site)[4]/200000
+            else:
+                j, site, delay, space, fiber = self.contact(now)
             primary = cbor2.loads(wire)[0]
             source = primary[4][1][-2]
             if rt.ACTIVE:
                 slot = int((now-self.t0)/self.slot)
-                epoch = self.calendar[slot][0] + (now-self.t0)%self.slot
+                if not rt.CONTINUOUS:
+                    epoch = self.calendar[slot][0] + (now-self.t0)%self.slot
                 j = rt.choose(slot,site,source-10,now,self.downlink.free if self.downlink else {})
                 if j == site:
                     delay = space = rt.direct_delay(epoch,site)
                 else:
                     m,e,up,dist,_ = geometry(epoch,j,site)
-                    require(m > 10 and e > 15, "unavailable relay")
+                    require(m >= 10 and e >= (10 if rt.CONTINUOUS else 15), "unavailable relay")
                     delay,space = up/LIGHT,dist/LIGHT
                 self.path_counts[slot,source,j,site] += len(wire)
             if j != site:
@@ -374,6 +448,13 @@ class Switch:
         elif i in rt.RELAYS:
             primary = cbor2.loads(wire)[0]
             j, delay = self.forwarding[(i,primary[4][1][-2],*primary[6])]
+            if rt.CONTINUOUS:
+                epoch = (now-self.t0)*rt.SCALE
+                j = rt.window(self.advance(now))[2]
+                _, _, _, dist, ground = geometry(epoch, i, j)
+                delay = dist / LIGHT
+                self.earth[j] = ground / 200000
+                self.legs[i,j] = delay, self.earth[j]
         elif i in (9, 10):
             j, delay = 11, self.earth[i]
         else:
@@ -419,8 +500,16 @@ class Switch:
             """Wait for local TCPCL transfer confirmation before reusing the slot."""
             tag = 0
             nonlocal ack, terminating
-            while True:
-                packet, origin, sent = await q.get()
+            while not terminating:
+                if key in self.unconfirmed:
+                    self.events["tcpcl_replayed"] += 1
+                    packet, origin, sent = self.unconfirmed[key]
+                else:
+                    packet, origin, sent = await q.get()
+                    if rt.CONTINUOUS and i == 10 and forward:
+                        # The Rust induct rotates peer sessions. Keep the exact offer
+                        # across a close until a matching transfer ACK arrives.
+                        self.unconfirmed[key] = packet, origin, sent
                 ack = (tag, len(packet), aio.Event())
                 w.write(struct.pack("!BBQIQ", 1, 3, tag, 0, len(packet)) + packet)
                 await w.drain()
@@ -456,6 +545,7 @@ class Switch:
                         ack and flags == 3 and (tag, n) == ack[:2],
                         "transfer acknowledgment mismatch",
                     )
+                    self.unconfirmed.pop(key, None)
                     ack[2].set()
                 elif frame == 1:
                     flags, tag, ext = struct.unpack("!BQI", await read(13))
@@ -481,7 +571,11 @@ class Switch:
                         self.drop_suit_reply = False
                         self.events["dropped_suit_ccs"] += 1
                     else:
-                        self.route(i, wire)
+                        instant = await self.space_ready(i, wire)
+                        if instant is None:
+                            self.events["blocked_offers"] += 1
+                            return
+                        self.route(i, wire, instant)
                     if rover:
                         returns += 1
                         progress.set()
@@ -492,6 +586,7 @@ class Switch:
                 if sender.done():
                     sender.result()
         finally:
+            terminating = True
             self.live.discard(key)
             if ack and not ack[2].is_set():
                 self.events["unconfirmed_local"] += 1
@@ -502,6 +597,10 @@ class Switch:
     async def serve(self, i, forward, peer, r, w):
         """Record orderly closes and permit the flight stacks to reconnect."""
         try:
+            if i == 3 and not forward and self.closed(clock()):
+                self.events["closed_handshakes"] += 1
+                await aio.sleep(.08)
+                return
             await self.session(i, forward, peer, r, w)
         except (aio.IncompleteReadError, ConnectionError, TimeoutError):
             self.events[f"closed_{i}"] += 1

@@ -183,10 +183,20 @@ class Playout:
         self.pending = queue.Queue(slots)
         self.publish = publish
         self.error = None
+        self.wake_ms = []
+        self.runqueue_ms = []
         self.peak = 0
         self.deadlines = []
-        self.thread = threading.Thread(target=self.run, daemon=True)
-        self.thread.start()
+        count = int(os.getenv("LUNAR_PLAYOUT_WORKERS", "1"))
+        if not 1 <= count <= 3:
+            raise ValueError("invalid number of playback workers")
+        self.counts = [0] * count
+        self.lock = threading.Lock()
+        self.current = self.previous = None
+        self.stopped = False
+        self.workers = [threading.Thread(target=self.run, args=(i,), daemon=True) for i in range(count)]
+        for worker in self.workers:
+            worker.start()
 
     def submit(self, origin, pts_ns, record):
         """Keep decoded media ordered and reject oversized or unbufferable previews."""
@@ -196,7 +206,7 @@ class Playout:
             raise ValueError("invalid preview size or timestamp")
         target = origin + pts_ns / 1e9 + self.delay
         self.last_ready = time.monotonic()
-        self.pending.put_nowait((target, record))
+        self.pending.put((target, record), timeout=1)
         self.deadlines.append(target)
         self.peak = max(self.peak, self.pending.qsize())
 
@@ -219,17 +229,42 @@ class Playout:
         period = (1.8 if self.reserve_ms else 1.7) / self.fps if low else 1 / self.fps
         return max(due, min(target + self.stretch_ms / 1000, previous + period))
 
-    def run(self):
-        """Drain without sleeping on the GStreamer streaming thread."""
-        previous = None
+    def run(self, index):
+        """Sleep independently for the same deadline. Only one writer advances the queue."""
+        from pathlib import Path
+        sched = Path("/proc/thread-self/schedstat")
+        trace = sched.is_file()
         try:
-            while (item := self.pending.get()) is not None:
-                target, record = item
-                seconds = self.paced(target, previous, self.pending.qsize()) - time.monotonic()
+            while True:
+                with self.lock:
+                    if self.stopped or self.error:
+                        return
+                    if self.current is None:
+                        item = self.pending.get()
+                        if item is None:
+                            self.stopped = True
+                            return
+                        self.current = item
+                        self.deadline = self.paced(item[0], self.previous, self.pending.qsize())
+                    item, due = self.current, self.deadline
+                start = int(sched.read_text().split()[1]) if trace else 0
+                seconds = due - time.monotonic()
                 if seconds > 0:
                     time.sleep(seconds)
-                self.publish(record)
-                previous = time.monotonic()
+                with self.lock:
+                    if self.current is not item or self.error:
+                        continue
+                    self.wake_ms.append(1000*(time.monotonic()-due))
+                    try:
+                        self.publish(item[1])
+                    except Exception as exc:
+                        self.error = exc
+                        return
+                    self.previous = time.monotonic()
+                    self.current = None
+                    self.counts[index] += 1
+                    if trace:
+                        self.runqueue_ms.append((int(sched.read_text().split()[1])-start)*1e-6)
         except Exception as exc:
             self.error = exc
 
@@ -237,6 +272,8 @@ class Playout:
         """Require all queued records to be published before verification."""
         self.ending.set()
         self.pending.put(None, timeout=6)
-        self.thread.join(timeout=7)
-        if self.error or self.thread.is_alive():
+        stop = time.monotonic() + 7
+        for worker in self.workers:
+            worker.join(timeout=max(0, stop-time.monotonic()))
+        if self.error or any(worker.is_alive() for worker in self.workers):
             raise RuntimeError("playback incomplete") from self.error

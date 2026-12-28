@@ -139,10 +139,11 @@ class Downlink:
         if slot >= len(self.sw.calendar):
             return None
         t, orb, site, _ = self.sw.calendar[slot]
+        epoch = rt.epoch_at(t, elapsed % self.sw.slot)
         if rt.ACTIVE:
             choices = rt.visible(slot)
             if node in rt.RELAYS:
-                if node not in choices:
+                if (not rt.earth_clear(epoch, node) if rt.CONTINUOUS else node not in choices):
                     return None
                 orb = node
             elif node == 3:
@@ -150,12 +151,12 @@ class Downlink:
                 stream = ticket.source if ticket else 0
                 orb = preferred or rt.choose(slot,site,stream,now,self.free)
                 if orb == site and rt.DIRECT:
-                    return site, rt.direct_delay(t+elapsed%self.sw.slot,site)
+                    return site, rt.direct_delay(epoch,site)
                 if orb not in choices:
                     return None
         if node in rt.RELAYS and node != orb:
             return None
-        _, _, up, space, ground = geometry(t + elapsed % self.sw.slot, orb, node if 7 <= node <= 10 else site)
+        _, _, up, space, ground = geometry(epoch, orb or rt.RELAYS[0], node if 7 <= node <= 10 else site)
         if node == 3:
             return orb, up / LIGHT
         if node == orb:

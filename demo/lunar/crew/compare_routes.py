@@ -23,6 +23,19 @@ def check(path):
     if set(run["usage"]) != {str(n) for n in relays | {1,2,3,7,8,9,10,11,12,13}}:
         raise ValueError("missing or extra native processes")
     contacts = {r["slot"]: r for r in run["contacts"]}
+    if routes.get("continuous"):
+        dt = routes["tick_s"]
+        if list(contacts) != list(range(len(run["contacts"]))):
+            raise ValueError("skipped or repeated contact tick")
+        if any(abs(row["epoch_s"] - k*dt*routes["time_scale"]) > .001
+               or row["earth_min_deg"] < 10 for k,row in contacts.items()):
+            raise ValueError("invalid epoch or station")
+        if min(routes["min_elevation"].values()) < 10:
+            raise ValueError("transmission below mask")
+        outages = [k for k,row in contacts.items() if not row["relays"] and not row["direct"]]
+        routes["blocked_ticks"] = len(outages)
+        if len(relays) <= 2 and mode != "hybrid" and not outages:
+            raise ValueError("expected a break in contact")
     charged, total, by_slot = Counter(), Counter(), {}
     for slot, source, via, site, size in routes["station_paths"]:
         contact = contacts[slot]
@@ -42,7 +55,8 @@ def check(path):
         link = run["links"][f"3-{via}"]
         if not link["media"] or link["bp"] != size:
             raise ValueError("Moonbase offer/arrival mismatch")
-    width = (1 if mode == "single" else min(2,len(relays))) + int(mode == "hybrid")
+    width = (1 if mode == "single" or (routes.get("continuous") and len(relays) <= 2)
+             else min(2,len(relays))) + int(mode == "hybrid")
     if max(map(len,by_slot.values())) != width:
         raise ValueError("missing concurrent paths")
     routes.update(bytes_by_next_hop=charged, totals=total, concurrent=width,

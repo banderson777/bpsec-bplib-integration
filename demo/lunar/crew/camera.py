@@ -98,7 +98,7 @@ def main():
         atomic(root / "pass" / f"origin{i}.json", start)
     n = 0
     # Cover each reserved relay even after a quick disconnect in single-path mode.
-    minimum = max(17, 4 * int(os.getenv("LUNAR_RELAYS", "3")) + 1)
+    minimum = 28 if os.getenv("LUNAR_ROUTING") and os.getenv("LUNAR_CONTINUOUS","1")=="1" else max(17, 4 * int(os.getenv("LUNAR_RELAYS", "3")) + 1)
     while n < int(os.environ["CREW_SECONDS"]) * fps:
         if n >= minimum * fps and (root / "close").exists():
             break

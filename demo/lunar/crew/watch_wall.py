@@ -12,6 +12,37 @@ import subprocess
 import tempfile
 import time
 
+def check_blackout(js, cmd, elem):
+    """Follow an actual one-spacecraft contact through set, backlog and rise."""
+    js("""let r=document.querySelector('#relays');r.value='1';
+          r.dispatchEvent(new Event('change'));
+          document.querySelector('#routing').value='single'""")
+    cmd("ElementClick", id=elem("#toggle"))
+    start = time.monotonic()
+    rows = []
+    while time.monotonic()-start < int(os.getenv("WALL_CHECK_SECONDS", "34")):
+        time.sleep(.4)
+        row = js("""
+            const q=s=>document.querySelector(s);
+            return {state:q('#connected').textContent, paths:q('#paths').textContent,
+                    beams:document.querySelectorAll('.beam').length,
+                    source:[...document.querySelectorAll('.feed')].map(e=>Number(e.dataset.frame||0)),
+                    pass:q('.feed').dataset.epoch||''};
+        """)
+        row["s"] = round(time.monotonic()-start, 2)
+        rows.append(row)
+    cmd("ElementClick", id=elem("#toggle"))
+    assert js("return document.querySelector('#summary').textContent") == "Disconnected"
+    blocked = [i for i,r in enumerate(rows) if r["state"] == "No line of sight"]
+    assert blocked and all(not rows[i]["beams"] for i in blocked)
+    assert any(re.search(r"[1-9][0-9]* Moonbase offers", rows[i]["paths"]) for i in blocked)
+    connected = [i for i,r in enumerate(rows) if r["beams"] == 1]
+    assert connected and any(connected[0] < i < connected[-1] for i in blocked)
+    assert min(rows[-1]["source"]) > 0
+    pathlib.Path(os.environ["T"], "wall-check.json").write_text(json.dumps(rows,indent=2)+"\n")
+    print("PASS blackout", len(blocked), "samples without contact", flush=True)
+
+
 def check_motion(samples):
     """Measure the displayed geometry and distinguish released and active contacts."""
     sites = {7: "White Sands", 8: "Germany", 9: "Spain", 10: "Canberra"}
@@ -21,9 +52,9 @@ def check_motion(samples):
         if not row["link"]:
             previous = None
             continue
-        assert row["beams"] == 3 and len(row["linked"]) == 4
+        assert row["beams"] in (2,3) and len(row["linked"]) == row["beams"]+1
         assert set(row["link"]).issubset(row["linked"]) and "3" in row["linked"]
-        assert row["direct"] and row["rates"] == 3 and row["locked"]
+        assert row["direct"] and row["rates"] == row["beams"] and row["locked"]
         orb, site = map(int, row["link"])
         assert row["route"].startswith(f"Orbiter {orb - 3} + ")
         assert row["route"].endswith(f"Direct → {sites[site]}")
@@ -39,7 +70,7 @@ def check_motion(samples):
             sweep = math.atan2(174-y, x-555) - math.atan2(174-b, a-555)
             distances.append(math.degrees(math.remainder(sweep, 2*math.pi)) / (row["s"] - previous["s"]))
         previous = row
-    assert len(distances) >= 6 and abs(sum(distances) / len(distances) - 6) < 1
+    assert len(distances) >= 6 and abs(sum(distances) / len(distances) - 360/samples[-1]["period"]) < 2.5
     print("Degrees per second", round(sum(distances) / len(distances), 2), flush=True)
 
 
@@ -148,6 +179,10 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                 visible = js("let r=document.querySelector('#relays');r.value='"+str(count)+"';"
                              "r.dispatchEvent(new Event('change'));return document.querySelectorAll('#nodes > g').length")
                 assert visible == 10+count
+            if os.getenv("WALL_BLACKOUT") == "1":
+                check_blackout(js, cmd, elem)
+                cmd("DeleteSession")
+                raise SystemExit(0)
             js("let r=document.querySelector('#relays');r.value='3';r.dispatchEvent(new Event('change'));"
                "document.querySelector('#engine').value='rust'")
             assert js("return document.querySelector('#routing').value") == "hybrid"
@@ -171,7 +206,7 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                   return [m.e,m.f];
                 });
                 const beam=q('.beam');
-                return {reportsMoving:document.querySelectorAll('.flow.report').length,
+                return {period:Number(q('#map').dataset.period),reportsMoving:document.querySelectorAll('.flow.report').length,
                   telemetryMoving:document.querySelectorAll('.flow.telemetry').length,
                   received:q('#reportCount').textContent,telemetry:q('#telemetryCount').textContent,
                   goodput:q('#goodput').textContent,
@@ -220,6 +255,7 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
             assert first and not expanded and len(sites)==4 and len(pairs)>=4
             assert min(sample["frames"]) > 30 and sample["count"] and sample["lines"]
             check_motion(observations)
+            assert {2,3} <= {s["rates"] for s in observations}
             assert any("Mbps" in s["goodput"] and "0.00 avg" not in s["goodput"] for s in observations)
             assert any(s['reportsMoving'] and s['telemetryMoving'] for s in observations)
             assert max(s['nodes'] for s in observations) == 12

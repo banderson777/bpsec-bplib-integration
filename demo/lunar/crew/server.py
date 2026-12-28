@@ -16,6 +16,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 RUN = Path(os.environ["XDG_RUNTIME_DIR"]) / "lunar-crew"
 PORT = 46881
+VIEWER_FPS = int(os.getenv("LUNAR_VIEWER_FPS", "30"))
+if not 1 <= VIEWER_FPS <= 30:
+    raise ValueError("invalid browser preview rate")
 
 
 def parse_profile(target):
@@ -42,6 +45,32 @@ def publication_stats(timing):
             raise ValueError("out-of-order publication")
         result.update(interval_ms=[min(intervals), sum(intervals)/len(intervals), max(intervals)],
                       over_100ms=sum(x > 100 for x in intervals))
+    # For each slow publication distinguish a starved display from an empty decoder queue.
+    if intervals and timing.get("ready"):
+        ready, due = timing["ready"], timing["deadlines"]
+        if len(ready) != len(times) or len(due) != len(times):
+            raise ValueError("missing playback trace")
+        result["ready_late"] = sum(r > t for r,t in zip(ready,due))
+        result["slow"] = []
+        for k, gap in enumerate(intervals, 1):
+            if gap > 80:
+                result["slow"].append(dict(frame=k+1, gap_ms=gap,
+                    ready_after_previous_ms=(ready[k]-times[k-1])*1000,
+                    late_ms=(times[k]-due[k])*1000,
+                    packet_ms=(timing["ends"][k]-due[k])*1000,
+                    decode_ms=(timing["decoded"][k]-timing["ends"][k])*1000,
+                    write_ms=timing.get("write_ms", [None]*len(times))[k],
+                    wake_ms=timing.get("wake_ms", [None]*len(times))[k],
+                    runqueue_ms=timing.get("runqueue_ms", [None]*len(times))[k],
+                    jpeg_ms=(ready[k]-timing["decoded"][k])*1000))
+        result["slow"] = sorted(result["slow"], key=lambda v: -v["gap_ms"])[:12]
+        for key in ("wake_ms", "runqueue_ms", "write_ms"):
+            values = timing.get(key)
+            if values:
+                result[key] = [min(values),sum(values)/len(values),max(values)]
+        result["clocks"] = timing.get("clocks", [])
+        result["receiver_cpu_s"] = timing["cpu_s"]
+        result["receiver_peak_kib"] = timing["peak_kib"]
     return result
 
 
@@ -91,6 +120,10 @@ class Pass:
                 result["crew"] = json.loads((self.work / "crew.json").read_text())
                 if (self.work / "network.json").exists():
                     result["network"] = json.loads((self.work / "network.json").read_text())
+                    result["viewer_fps_limit"] = VIEWER_FPS
+                    result["playout"] = dict(bind_views=os.getenv("LUNAR_BIND_VIEWS") == "1",
+                                             slots=int(os.getenv("LUNAR_BUFFER_SLOTS","32")),
+                                             vp9_threads=int(os.getenv("LUNAR_VP9_THREADS","2")))
                     result["video"] = []
                     for i in (1, 2, 3):
                         timing = json.loads((self.work / f"timing{i}.json").read_text())
@@ -206,12 +239,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             seen = {}
+            next_draw = [0.0] * 4
             heartbeat = 0
             while True:
                 folder = channel.directory
                 if folder:
                     # Tag zero carries network telemetry on the same subscription.
                     for i in range(4):
+                        # Keep the full 30 Hz publishers and network snapshots independent
+                        # of the cost of decoding three simultaneous 1080p browser previews.
+                        if i and time.monotonic() < next_draw[i]:
+                            continue
                         path = folder / (f"view{i}" if i else "network.json")
                         try:
                             tag = folder, path.stat().st_mtime_ns
@@ -225,6 +263,9 @@ class Handler(BaseHTTPRequestHandler):
                         if 9 < len(body) < 524288:
                             self.wfile.write(struct.pack("!I", len(body)) + body)
                             seen[i] = tag
+                            if i and VIEWER_FPS < 30:
+                                now = time.monotonic()
+                                next_draw[i] = max(now - .009, next_draw[i]) + 1/VIEWER_FPS
                 if time.monotonic() >= heartbeat:
                     self.wfile.write(bytes(4))
                     heartbeat = time.monotonic() + 0.5

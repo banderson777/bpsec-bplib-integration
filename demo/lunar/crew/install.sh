@@ -25,7 +25,7 @@ build_tool(){
 }
 tool_cli(){
  local dir="$1" action="$2"
- dc run --rm -T --no-deps -v "$dir:/openc3/local:z" -w /openc3/local openc3-cosmos-cmd-tlm-api ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.4.0.gem DEFAULT
+ dc run --rm -T --no-deps -v "$dir:/openc3/local:z" -w /openc3/local openc3-cosmos-cmd-tlm-api ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.5.0.gem DEFAULT
 }
 
 mkdir -p "$target/tool/tools/staticlivevideo"

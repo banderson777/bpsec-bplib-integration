@@ -349,6 +349,8 @@ async def transfer(work, data, slot):
             peak = held(work, nodes)
             print("release", len(procs), clock(), flush=True)
             t = sw.t0 = clock()
+            if rt.CONTINUOUS:
+                sw.task(sw.dispatch())
             tracker = None
             if os.getenv("LUNAR_TRACKER") == "1":
                 from crew.tracker import Tracker
@@ -428,7 +430,7 @@ async def transfer(work, data, slot):
                     if (
                         done
                         and sum(h.values()) == 0
-                        and not sw.pending
+                        and not sw.pending and not sw.unconfirmed
                         and not any(q.qsize() for q in [*sw.out.values(), *sw.ground.values()])
                     ):
                         if clear is None:
@@ -538,8 +540,9 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
                 by_second[min(len(by_second) - 1, int(row[5]))] += row[2] * 8e-6
             stats["rate_mbps"] = span(by_second[:-1])
     require(
-        (set(EID) - {11}) <= set(i for i, j in sw.links if downstream(i, j))
-        and all(sw.handled[i] for i in (7, 8)),
+        ((set(SUITS) | {2, 3} if rt.CONTINUOUS else set(EID) - {11})
+         <= set(i for i, j in sw.links if downstream(i, j)))
+        and all(sw.handled[i] for i in (7, 8) if not rt.CONTINUOUS or any(j == i and downstream(a, j) for a,j in sw.links)),
         "unused path",
     )
     result = dict(
@@ -574,6 +577,9 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         peak_flight=sw.peak,
         contacts=sw.log,
         routing=dict(mode=rt.MODE, engine=rt.ENGINE, relays=rt.RELAYS, radius_km=rt.RADIUS,
+                     continuous=rt.CONTINUOUS, time_scale=rt.SCALE if rt.CONTINUOUS else None,
+                     tick_s=sw.slot, coverage_ticks=sw.coverage,
+                     min_elevation=sw.min_elevation, max_serializer_ms=sw.max_queue_ms,
                      station_paths=[[*k,v] for k,v in sorted(sw.path_counts.items())]),
         cosmos=bool(os.getenv("LIVE_COSMOS")),
     )

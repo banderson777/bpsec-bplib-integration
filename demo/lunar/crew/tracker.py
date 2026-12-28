@@ -3,6 +3,7 @@
 
 import base64
 import math
+import os
 import routing as rt
 from collections import defaultdict
 
@@ -53,13 +54,15 @@ class Tracker:
     def sample(self, work, switch, now, queues, rate, current=None):
         """Export only aggregate telemetry and compact sequence reports, never media."""
         from contact import OMEGA, SITES, downstream
+        if rt.CONTINUOUS:
+            from contact import geometry
 
         elapsed = now - switch.t0
         slot = int(elapsed / switch.slot)
         if slot >= len(switch.calendar):
             return
         t, orb, site, _ = switch.calendar[slot]
-        epoch = t + elapsed % switch.slot
+        epoch = rt.epoch_at(t, elapsed % switch.slot)
         edges = []
         received = 0
         for edge, rows in switch.links.items():
@@ -89,12 +92,17 @@ class Tracker:
         counters = getattr(switch, "path_counts", {})
         routes = []
         for via in (*relays, *((site,) if rt.DIRECT else ())):
-            totals = [counters.get((slot,src,via,site),0) for src in (10,11,12)]
-            key = slot,via
-            delta = sum(totals)-self.previous.get(key,0)
-            self.previous[key] = sum(totals)
+            start = int(self.scan / switch.slot)
+            totals = []
+            for src in (10,11,12):
+                key = src, via, site
+                count = sum(counters.get((k,src,via,site),0) for k in range(start,slot+1))
+                totals.append(count - self.previous.get((start,key),0))
+                self.previous[slot,key] = counters.get((slot,src,via,site),0)
+            delta = sum(totals)
             routes.append(dict(via=via, suits=[i+1 for i,v in enumerate(totals) if v],
                                mbps=round(8e-6*delta/max(.001,elapsed-self.scan),3)))
+        self.previous = {k:v for k,v in self.previous.items() if k[0] == slot}
         if received:
             self.delivery = elapsed
             self.octets += received
@@ -103,7 +111,12 @@ class Tracker:
         self.scan = elapsed
         atomic(work / "network.json", dict(
             relays=rt.RELAYS, spacing=math.degrees(rt.STEP), mode=rt.MODE, engine=rt.ENGINE,
-            routes=routes, radius_km=rt.RADIUS,
+            viewer_fps=int(os.getenv("LUNAR_VIEWER_FPS", "30")),
+            routes=routes, radius_km=rt.RADIUS, held=queues.get(3, 0),
+            scale=rt.SCALE if rt.CONTINUOUS else None,
+            orbit_s=2*math.pi/(OMEGA*rt.SCALE) if rt.CONTINUOUS else None,
+            elevations={n:round(geometry(epoch,n,site)[0],1) for n in rt.RELAYS} if rt.CONTINUOUS else {},
+            earth_deg=round(geometry(epoch,rt.RELAYS[0],site)[1],1) if rt.CONTINUOUS else None,
             houston=dict(mbps=round(now_mbps,3),mean=round(mean_mbps,3),octets=self.octets),
             aux=aux,
             pass_id=round(switch.t0 * 1000) % 2**32,
