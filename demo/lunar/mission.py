@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""One signed transfer across nine cFE hosts, HDTN and µD3TN."""
+"""Signed lunar transfers across cFE hosts, HDTN and µD3TN."""
 
 import asyncio as aio
 import hashlib
@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import five_node as f
 from test_ion import require
 
-from contact import EID, Switch, clock, span
+from contact import EID, INDEPENDENT, SUITS, Switch, clock, downstream, span
 
 
 def path(k):
@@ -93,7 +93,7 @@ def ground(stack, work, procs):
 
 
 def provision(work, data):
-    """Use one session and distinct PSP files for the whole clip."""
+    """Use distinct PSP files and one signed session per source."""
     runtime = work / "runtime"
     session, inputs = f.initialize_run(runtime, path("B"))
     (runtime / "node5").rename(runtime / "node11")
@@ -104,14 +104,35 @@ def provision(work, data):
             (node / "session").write_bytes(session)
     for i in (1, 11):
         (nodes[i] / "video.key").unlink()
-    for alg, n, a, b in [
-        ("ML-KEM-768", 11, "kem.pem", "kem.pub"),
-        ("ML-DSA-65", 1, "sign.pem", "sign.pub"),
-    ]:
-        sp.run(["openssl", "genpkey", "-algorithm", alg, "-out", nodes[n] / a], check=True)
-        sp.run(
-            ["openssl", "pkey", "-in", nodes[n] / a, "-pubout", "-out", nodes[12 - n] / b], check=True
-        )
+    for i in SUITS:
+        sender = nodes[i]
+        sink = nodes[11]
+        if INDEPENDENT:
+            slot = f"suit{EID[i]}"
+            sink = sink / slot
+            sink.mkdir()
+            (sink / "receipts").mkdir()
+            (sink / "output").mkdir()
+            (sender / "input").mkdir(exist_ok=True)
+            (sender / "input/stream").touch()
+            (sender / "session").write_bytes(os.urandom(16))
+            shutil.copy2(sender / "session", sink)
+        for alg, owner, peer, name in [
+            ("ML-KEM-768", sink, sender, "kem"),
+            ("ML-DSA-65", sender, sink, "sign"),
+        ]:
+            key = owner / (name + ".pem")
+            sp.run(["openssl", "genpkey", "-algorithm", alg, "-out", key], check=True)
+            sp.run(
+                ["openssl", "pkey", "-in", key, "-pubout", "-out", peer / (name + ".pub")],
+                check=True,
+            )
+        if INDEPENDENT:
+            for relay in (2, 10):
+                pins = nodes[relay] / slot
+                pins.mkdir()
+                for item in (sender / "session", sender / "kem.pub", sink / "sign.pub"):
+                    shutil.copy2(item, pins)
     (runtime / "manifest.json").write_text(json.dumps({"build": str(path("B"))}))
     if os.getenv("LUNAR_RTP"):
         (inputs / "stream").touch()
@@ -131,7 +152,7 @@ def provision(work, data):
 
 def boot(stack, work, nodes, i):
     """Boot the native lab role with a distinct local TCPCL access pair."""
-    role = 5 if i == 11 else min(i, 4)
+    role = 1 if i in SUITS else 5 if i == 11 else min(i, 4)
     cmd, env = f.node_command(work / "runtime", i, base + 10 * i - role)
     node = nodes[i]
     if i == 11 and os.getenv("LIVE_COSMOS"):
@@ -141,8 +162,16 @@ def boot(stack, work, nodes, i):
     if i in (2, 10):
         shutil.copy2(path("CARGO_TARGET_DIR") / "rust_bpnode_app.so", node / "cf")
         shutil.copy2(path("R") / "examples/cfs_bpnode_app.scr", node / "cf/cfe_es_startup.scr")
-        shutil.copy2(nodes[1] / "kem.pub", node)
-        shutil.copy2(nodes[11] / "sign.pub", node)
+        if INDEPENDENT:
+            env["RUST_BPNODE_INDEPENDENT"] = "1"
+            if i == 2:
+                env.update(
+                    RUST_BPNODE_TCPCL_EXTRA_IN_PEER_EIDS="ipn:11.0,ipn:12.0",
+                    RUST_BPNODE_INGRESS_WORKERS="6",
+                )
+        else:
+            shutil.copy2(nodes[1] / "kem.pub", node)
+            shutil.copy2(nodes[11] / "sign.pub", node)
         env.update(
             RUST_BPNODE_SIGNED_SETUP="1",
             RUST_BPNODE_ACCEPT_TRANSIT_CUSTODY="1",
@@ -170,6 +199,10 @@ def boot(stack, work, nodes, i):
             BPNODE_DEMO_SOURCE_CUSTODY_WINDOW="64",
             BPNODE_DEMO_FEED_BATCH="12",
         )
+        if INDEPENDENT and i in SUITS:
+            env["LAB_SUIT"] = str(EID[i])
+        if INDEPENDENT and i == 11:
+            env["LAB_HOUSTON"] = "1"
         if role == 4:
             env["LAB_EID"] = str(EID[i])
         if i in (9, 11):
@@ -242,13 +275,17 @@ async def transfer(work, data, slot):
                 procs[i] = boot(stack, work, nodes, i)
                 await aio.sleep(0.15)
             deadline = clock() + 20
-            while len(sw.live | {(2, False), (10, False)}) < 16:
+            while len(sw.live | {(2, False), (10, False)}) < 14 + 2 * len(SUITS):
                 if sw.errors:
                     raise sw.errors[0]
                 require(clock() < deadline, f"unready {sw.live}")
                 await aio.sleep(0.05)
             await probe(work, "before")
             samples = [snapshot(procs)]
+            domains = {
+                str(i): Path(f"/proc/{p.pid}/attr/current").read_text().strip().split(":")[2]
+                for i, p in procs.items()
+            }
             peak = held(work, nodes)
             print("release", len(procs), clock(), flush=True)
             t = sw.t0 = clock()
@@ -261,8 +298,10 @@ async def transfer(work, data, slot):
 
                 (work / "release.time").write_text(str(t))
                 capture = Capture(stack, work, nodes, t)
-            (nodes[1] / "input/release").touch()
+            for i in SUITS:
+                (nodes[i] / "input/release").touch()
             out = nodes[11] / "output"
+            sinks = {i: nodes[11] / f"suit{EID[i]}" if INDEPENDENT else nodes[11] for i in SUITS}
             done = clear = None
             last_poll = t
             while True:
@@ -272,7 +311,9 @@ async def transfer(work, data, slot):
                     raise sw.errors[0]
                 if capture:
                     capture.poll()
-                if not done and (out / "complete").is_file():
+                if not done and all(
+                    (sink / "output/complete").is_file() for sink in sinks.values()
+                ):
                     done = clock()
                 if clock() - last_poll > 0.45:
                     last_poll = clock()
@@ -293,29 +334,49 @@ async def transfer(work, data, slot):
                             break
                     else:
                         clear = None
-                require(clock() - t < max(80, len(data) / 120000, int(os.getenv("CREW_SECONDS", "0")) + 45), "transfer expired")
+                require(
+                    clock() - t
+                    < max(80, len(data) / 120000, int(os.getenv("CREW_SECONDS", "0")) + 45),
+                    "transfer expired",
+                )
             require(not sum(held(work, nodes, True).values()), "late custody")
             await probe(work, "after")
             if capture:
                 count, data = capture.verify(out)
             else:
                 require((out / "ground-000000.ts").read_bytes() == data, "Houston file mismatch")
-            pkg = (nodes[11] / "pq.package").read_bytes()
-            require(
-                (nodes[1] / "pq.source").read_bytes()[:4485] == pkg
-                and pkg.startswith(b"BPK1")
-                and len(pkg) == 4485,
-                "setup mismatch",
-            )
-            for n in set(nodes) - {1, 11}:
+            distinct = [set() for _ in range(5)]
+            for i, sink in sinks.items():
+                pkg = (sink / "pq.package").read_bytes()
+                saved = (nodes[i] / "pq.source").read_bytes()
                 require(
-                    not any(
-                        (nodes[n] / f).exists()
-                        for f in ["kem.pem", "sign.pem", "video.key", "pq.source"]
-                    ),
-                    "key leak",
+                    len(saved) == 4485 + 96
+                    and saved[:4485] == pkg
+                    and pkg[:8] == b"BPK1" + bytes([EID[i], 1, 50, 1])
+                    and pkg[8:24] == (nodes[i] / "session").read_bytes(),
+                    "setup mismatch",
                 )
-            report(work, sw, data, samples, peak, done - t, clear - t, count)
+                for group, value in zip(
+                    distinct, (pkg[8:24], pkg[24:56], pkg[56:88], saved[4485:4517], saved[4517:])
+                ):
+                    group.add(value)
+                require(
+                    sw.links[2, i] and all(row[0] == "control" for row in sw.links[2, i]),
+                    "missing return",
+                )
+            require(
+                all(len(group) == len(SUITS) for group in distinct),
+                "reused session, pin or traffic key",
+            )
+            for n, node in nodes.items():
+                for file in node.rglob("*"):
+                    if file.name in ("video.key", "sign.pem", "kem.pem", "pq.source"):
+                        require(
+                            (n in SUITS and file.name in ("sign.pem", "pq.source"))
+                            or (n == 11 and file.name == "kem.pem"),
+                            "key leak",
+                        )
+            report(work, sw, data, samples, peak, done - t, clear - t, count, domains)
         finally:
             print(
                 "end",
@@ -328,7 +389,7 @@ async def transfer(work, data, slot):
             await sw.close()
 
 
-def report(work, sw, data, samples, peak, delivery, drain, count):
+def report(work, sw, data, samples, peak, delivery, drain, count, domains):
     """Summarize process samples and observed propagation through the switch."""
     duration = samples[-1][0] - samples[0][0]
     usage = {}
@@ -346,6 +407,9 @@ def report(work, sw, data, samples, peak, delivery, drain, count):
     for (i, j), rows in sorted(sw.links.items()):
         links[f"{i}-{j}"] = dict(
             packets=len(rows),
+            setup=sum(r[0] == "setup" for r in rows),
+            media=sum(r[0] == "media" for r in rows),
+            repeated_media=sum(r[0] == "media" for r in rows) - len(dict(sw.readings[i, j])),
             payload=sum(r[1] for r in rows if r[0] == "media"),
             bp=sum(r[2] for r in rows),
             delay_ms=span([1000 * r[3] for r in rows]),
@@ -355,7 +419,7 @@ def report(work, sw, data, samples, peak, delivery, drain, count):
             useful_bytes=sum(dict(sw.readings[i, j]).values()),
         )
     for (i, j), rows in sw.links.items():
-        if i < j:
+        if downstream(i, j):
             stats = links[f"{i}-{j}"]
             stats["efficiency_pct"] = (
                 100 * stats["useful_bytes"] / (stats["bp"] + links[f"{j}-{i}"]["bp"])
@@ -365,7 +429,7 @@ def report(work, sw, data, samples, peak, delivery, drain, count):
                 by_second[min(len(by_second) - 1, int(row[5]))] += row[2] * 8e-6
             stats["rate_mbps"] = span(by_second[:-1])
     require(
-        (set(EID) - {11}) <= set(i for i, j in sw.links if i < j)
+        (set(EID) - {11}) <= set(i for i, j in sw.links if downstream(i, j))
         and all(sw.handled[i] for i in (7, 8)),
         "unused path",
     )
@@ -374,7 +438,20 @@ def report(work, sw, data, samples, peak, delivery, drain, count):
         load=os.getloadavg(),
         intervals=len(samples) - 1,
         octets=len(data),
-        records=count + 2,
+        records=count + 2 * len(SUITS),
+        independent_sources=len(SUITS),
+        selinux_types=domains,
+        nodes_rss_mib=span([sum(x[1] for x in row.values()) / 1048576 for _, row in samples]),
+        cpu_pct=span(
+            [
+                100 * sum(v[i][0] - u[i][0] for i in u) / (t - s)
+                for (s, u), (t, v) in zip(samples, samples[1:])
+            ]
+        ),
+        final_pending=held(work, {i: work / "runtime" / f"node{i}" for i in EID}, True),
+        storage_check="ok",
+        distinct_sessions_and_keys=True,
+        sqlite_bytes=sum(p.stat().st_size for p in (work / "runtime").glob("node*/*.db*")),
         delivery_s=delivery,
         drain_s=drain,
         mbps=len(data) * 8e-6 / delivery,

@@ -36,7 +36,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("invalid run".into());
     }
-    let socket = UdpSocket::bind("127.0.0.1:46720")?;
+    let suit = match std::env::var("SUIT_INDEX") {
+        Ok(s) if matches!(s.as_str(), "1" | "2" | "3") => s.parse::<u16>()?,
+        Err(std::env::VarError::NotPresent) => 0,
+        _ => return Err("invalid suit".into()),
+    };
+    let socket = UdpSocket::bind(("127.0.0.1", 46720 + 2 * suit))?;
     socket.set_read_timeout(Some(Duration::from_millis(5)))?;
     let mut pkt = [0; 1501];
     let mut batch = Vec::with_capacity(7580);
@@ -55,6 +60,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     return Err("unexpected RTP profile".into());
                 }
                 let source = u32::from_be_bytes(pkt[8..12].try_into()?);
+                if suit != 0 && source != 1000 + u32::from(suit) {
+                    return Err("incorrect camera for suit".into());
+                }
                 let channel = match (crew, source) {
                     (false, _) => 0,
                     (true, 1001..=1003) => (source - 1001) as usize,

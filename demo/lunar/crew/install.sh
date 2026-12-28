@@ -7,16 +7,9 @@ cd "$(dirname "$0")/.."
 M="$HOME/dtn-moc"
 G=${MOC_STORE:-/var/tmp/dtn-moc-guest-28}
 test -x "$M/lunar-live/pass.sh"
-target="$M/live-video"
-test ! -e "$target"
+target="$M/live-video13"
 test ! -e "$HOME/.config/systemd/user/lunar-video.service"
-test -s cameras/1.ivf && test -s cameras/2.ivf && test -s cameras/3.ivf
-mkdir -p "$target/crew"
-cp crew/{camera,receiver,server,channel}.py crew/pass.sh "$target/crew/"
-cp -r cameras "$target/"
-cp mission.py contact.py rtp.py "$target/"
-rustc --edition=2021 -O -D warnings rtp_input.rs -o "$target/rtp_input"
-cc -Wall -Wextra -Werror -std=c11 -O2 rtp_output.c -o "$target/rtp_output"
+bash crew/stage.sh "$target"
 export PATH="$M/bin:$PATH" DOCKER_HOST="unix://$XDG_RUNTIME_DIR/moc-podman.sock"
 export OPENC3_USER_ID=0 OPENC3_GROUP_ID=0
 mp(){ podman --root "$G/storage" --runroot "$XDG_RUNTIME_DIR/moc-run" "$@"; }

@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 ROOT=$(cd "$(dirname "$0")/..";pwd)
 export M="$HOME/dtn-moc" D="$HOME/dtn-8c1c832"
-export L="$M/lunar-live"
+export L="$ROOT/runtime" LUNAR_INDEPENDENT=1
 export H=${HDTN_ROOT:-/var/tmp/cla85.ibbVg1Fv/core}
 export C="$L/src" R="$L/rust" CARGO_TARGET_DIR="$L/mission/target" B="$L/src/build/native"
 export PATH="$M/bin:$L/micro/build/posix:/usr/local/bin:/usr/sbin:/usr/bin:/bin"

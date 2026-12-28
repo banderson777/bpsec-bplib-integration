@@ -623,6 +623,11 @@ deploys `demo/lunar/liveplayer/index.html` using
 
 ## Three-camera channel
 
+The [independent astronaut experiment](lunar13.md) uses `demo/lunar/crew/independent.patch`
+on the exported C and Rust sources. `demo/lunar/crew/stage.sh` stages a separate runtime.
+`demo/lunar/crew/check_keys.py` checks C decapsulation, `demo/lunar/crew/verify_crew.rs`
+checks the Rust pins, and `demo/lunar/crew/test_results.py` checks [both runs](lunar13.json).
+
 See [Live Video](live-video.md) for the COSMOS channel and measurements.
 `demo/lunar/crew/encode.sh` prepares distinct fixtures, `demo/lunar/crew/camera.py`
 paces each source, `demo/lunar/crew/channel.py` supervises capture and

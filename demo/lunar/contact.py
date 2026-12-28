@@ -3,6 +3,7 @@
 
 import asyncio as aio
 import math
+import os
 import struct
 import time
 from collections import Counter, defaultdict
@@ -13,6 +14,24 @@ from test_ion import require
 
 clock = time.monotonic
 EID = {1: 10, 2: 20, 3: 30, 4: 40, 5: 41, 6: 42, 9: 43, 10: 44, 11: 50}
+INDEPENDENT = os.getenv("LUNAR_INDEPENDENT") == "1"
+if INDEPENDENT:
+    EID.update({12: 11, 13: 12})
+SUITS = (1, 12, 13) if INDEPENDENT else (1,)
+
+
+def downstream(i, j):
+    """The two additional sources retain the historic relay numbering."""
+    return i in SUITS or (j not in SUITS and i < j)
+
+
+def channel(node, forward, peer):
+    """Keep a separate rover ingress queue per negotiated peer."""
+    if node == 2 and forward:
+        return node, forward, peer
+    return node, forward
+
+
 SITES = {7: (32.54, -106.61), 8: (47.88, 11.08), 9: (40.43, -4.25), 10: (-35.4, 148.98)}
 LIGHT = 299792.458
 RADIUS = 2037.4
@@ -165,7 +184,7 @@ class Switch:
             self.last = emitted
             if kind == "media":
                 primary = cbor2.loads(data)[0]
-                self.readings[i, j].append((tuple(primary[6]), sz))
+                self.readings[i, j].append(((primary[4][1][-2], *primary[6]), sz))
             self.links[i, j].append([kind, sz, len(data), delay, emitted - ts, ts - self.t0])
             try:
                 if j in self.ground and i != 11:
@@ -175,7 +194,7 @@ class Switch:
                     orb = dst - 36
                     self.link(j, orb, data, kind, sz, self.paths[orb][1])
                 else:
-                    self.out[j, i < j].put_nowait((data, i, ts))
+                    self.out[channel(j, downstream(i, j), EID.get(i))].put_nowait((data, i, ts))
             except Exception as e:  # noqa: BLE001 - report callbacks to supervisor
                 self.errors.append(e)
 
@@ -217,8 +236,11 @@ class Switch:
                 delay = self.paths[i][3]
             else:
                 delay = (1 if i == 2 else 18) / LIGHT
-        elif i < 3:
-            j, delay = i + 1, (1 if i == 1 else 18) / LIGHT
+        elif i in SUITS:
+            require(cbor2.loads(wire)[0][4] == [2, [EID[i], 1]], "wrong source on suit link")
+            j, delay = 2, 1 / LIGHT
+        elif i == 2:
+            j, delay = 3, 18 / LIGHT
         elif i == 3:
             j, site, delay, space, fiber = self.contact(now)
             self.paths[j] = site, space, fiber, delay
@@ -253,7 +275,7 @@ class Switch:
         )
         if not forward:
             w.write(init)
-        key = i, forward
+        key = channel(i, forward, peer)
         require(key not in self.live, "overlapping TCPCL sessions")
         self.live.add(key)
         q = self.out[key]
@@ -284,7 +306,8 @@ class Switch:
                 if frame == 2:
                     flags, tag, n = struct.unpack("!BQQ", await read(17))
                     require(
-                        ack and flags == 3 and (tag, n) == ack[:2], "transfer acknowledgment mismatch"
+                        ack and flags == 3 and (tag, n) == ack[:2],
+                        "transfer acknowledgment mismatch",
                     )
                     ack[2].set()
                 elif frame == 1:
@@ -296,11 +319,16 @@ class Switch:
                         0 < n <= 16384
                         and (
                             not extra
-                            or (extra[1:5] == b"\0\1\0\10" and int.from_bytes(extra[5:], "big") == n)
+                            or (
+                                extra[1:5] == b"\0\1\0\10" and int.from_bytes(extra[5:], "big") == n
+                            )
                         ),
                         "invalid transfer",
                     )
-                    self.route(i, await read(n))
+                    wire = await read(n)
+                    if i == 2 and forward:
+                        require(header(wire)[:2] == (peer, "control"), "cross-suit acknowledgment")
+                    self.route(i, wire)
                     w.write(struct.pack("!BBQQ", 2, 3, tag, n))
                     await w.drain()
                 else:
@@ -338,7 +366,16 @@ class Switch:
     async def start(self):
         """Connect each node on dedicated loopback ports."""
         self.earth = {}
-        for i, peer in [(1, 20), (2, 30), (3, 40), (4, 50), (5, 50), (6, 50), (9, 50), (10, 50)]:
+        for i, peer in [
+            *((s, 20) for s in SUITS),
+            (2, 30),
+            (3, 40),
+            (4, 50),
+            (5, 50),
+            (6, 50),
+            (9, 50),
+            (10, 50),
+        ]:
             self.services.append(
                 await aio.start_server(
                     lambda r, w, i=i, p=peer: self.task(self.serve(i, False, p, r, w)) and None,
@@ -346,7 +383,16 @@ class Switch:
                     self.base + 10 * i + 1,
                 )
             )
-        for i, peer in [(2, 10), (3, 20), (4, 30), (5, 30), (6, 30), (9, 40), (10, 42), (11, 40)]:
+        for i, peer in [
+            *((2, EID[s]) for s in SUITS),
+            (3, 20),
+            (4, 30),
+            (5, 30),
+            (6, 30),
+            (9, 40),
+            (10, 42),
+            (11, 40),
+        ]:
             self.task(self.dial(i, peer, self.base + 10 * i))
         for j in self.ground:
             self.task(self.station(j))

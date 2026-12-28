@@ -18,8 +18,11 @@ static unsigned read16(const unsigned char *p)
 
 int main(void)
 {
+    const char *index = getenv("SUIT_INDEX");
+    if (index && (strlen(index) != 1 || *index < '1' || *index > '3')) return 1;
+    unsigned suit = index ? (unsigned)(*index - '0') : 0;
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
-    struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(46721),
+    struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(46721 + 2 * suit),
                               .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     if (fd < 0 || connect(fd, (struct sockaddr *)&dst, sizeof(dst))) return 1;
     const char *mode = getenv("LUNAR_CREW");
@@ -55,6 +58,7 @@ int main(void)
                 rtp[0] != 0x80 || (rtp[1] & 127) != 96) return 7;
             unsigned seq = read16(rtp + 2);
             unsigned source = (read16(rtp + 8) << 16) | read16(rtp + 10);
+            if (suit && source != 1000 + suit) return 8;
             if (crew && (source < 1001 || source > 1003)) return 8;
             unsigned ch = crew ? source - 1001 : 0;
             if (seen[ch] && (seq != next[ch] || memcmp(ssrc[ch], rtp + 8, 4))) return 8;

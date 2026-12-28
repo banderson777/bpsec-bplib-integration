@@ -39,7 +39,7 @@ class Media(unittest.TestCase):
                 self.assertTrue((q / "ready").exists())
                 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
                     for p in packets:
-                        s.sendto(p, ("127.0.0.1", 46720))
+                        s.sendto(p, ("127.0.0.1", 46720 + 2 * int(os.getenv("SUIT_INDEX", "0"))))
                 (q / "stop").touch()
                 return q, proc.wait(2)
             finally:
@@ -71,10 +71,22 @@ class Media(unittest.TestCase):
             (q / f"ground-{i:06}.ts").write_bytes(record[40:])
         (q / "complete").write_bytes((q / f"{n:08}.adu").read_bytes())
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.bind(("127.0.0.1", 46721))
+            sock.bind(("127.0.0.1", 46721 + 2 * int(os.getenv("SUIT_INDEX", "0"))))
             sock.settimeout(2)
             sp.run([ROOT / "rtp_output"], cwd=q, timeout=2, check=True)
             self.assertEqual(packets, [sock.recv(1500) for _ in packets])
+
+    def test_pinned_camera(self):
+        """Reject another astronaut even when the supplied SSRC is registered."""
+        for i in (1, 2, 3):
+            with patch.dict(os.environ, LUNAR_CREW="3", SUIT_INDEX=str(i)):
+                self.round_trip([rtp(1, 1000+i)])
+                other = rtp(1, 1001+i%3)
+                q, status = self.source([other])
+                self.assertNotEqual(status, 0)
+                self.assertFalse((q / "eof").exists())
+                (q / "ground-000000.ts").write_bytes(struct.pack("!H", len(other)) + other)
+                self.assertEqual(sp.run([ROOT / "rtp_output"], cwd=q, timeout=2).returncode, 8)
 
     def test_invalid_source(self):
         """Discard short, wrong-type, gapped, duplicate and mixed-source sessions."""

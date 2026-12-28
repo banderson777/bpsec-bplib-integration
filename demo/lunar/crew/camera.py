@@ -46,7 +46,7 @@ def main():
     pipeline = Gst.parse_launch(
         f"appsrc name=cam is-live=true format=time block=true max-bytes=256000 "
         f"! rtpvp9pay pt=96 mtu=1200 seqnum-offset=64000 timestamp-offset=0 ssrc={1000 + i} "
-        "! identity sleep-time=180 ! udpsink host=127.0.0.1 port=46720 sync=false async=false"
+        f"! identity sleep-time=180 ! udpsink host=127.0.0.1 port={46720 + 2 * i} sync=false async=false"
     )
     cam = pipeline.get_by_name("cam")
     cam.set_property(

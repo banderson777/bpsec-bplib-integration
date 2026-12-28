@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Stage a separate runtime. No pass directories, credentials or private keys.
+set -euo pipefail
+umask 077
+LAB=$(cd "$(dirname "$0")/..";pwd)
+M="$HOME/dtn-moc"
+target=${1:?fresh absolute destination}
+cd "${T:?path to completed crew build}"
+test -d "$M/lunar-live"
+test ! -e "$target"
+test -s "$LAB/cameras/1.ivf" && test -s "$LAB/cameras/2.ivf" && test -s "$LAB/cameras/3.ivf"
+nm -D src/build/native/integration/libbplib_bsl_security.so | grep ' T BPLib_BSL_InstallSuit$'
+mkdir -p "$target/crew"
+cp -a "$M/lunar-live" "$target/runtime"
+cp -a src/build/native/install/. "$target/runtime/src/build/native/install/"
+cp src/build/native/integration/libbplib_bsl_security.so "$target/runtime/src/build/native/integration/"
+cp mission/target/rust_bpnode_app.so "$target/runtime/mission/target/"
+cd "$LAB"
+cp crew/{camera,receiver,server,channel}.py crew/pass.sh "$target/crew/"
+cp -r cameras "$target/"
+cp mission.py contact.py rtp.py "$target/"
+rustc --edition=2021 -O -D warnings rtp_input.rs -o "$target/rtp_input"
+cc -Wall -Wextra -Werror -std=c11 -O2 rtp_output.c -o "$target/rtp_output"

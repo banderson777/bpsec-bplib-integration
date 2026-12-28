@@ -29,6 +29,10 @@ cd "$C";ls BSL/deps;cmake -S BSL/deps/QCBOR -B "$T/q" -DCMAKE_INSTALL_PREFIX="$Q
 cd "$T"
 git apply --check lab.patch
 git apply lab.patch
+if [[ ${1:-} == --crew ]]; then
+    git apply --check "$LAB/crew/independent.patch"
+    git apply "$LAB/crew/independent.patch"
+fi
 cd "$C"
 mkdir -p BSL/testroot/usr/include
 ln -s "$MLIB" BSL/testroot/usr/include/m-lib
@@ -47,6 +51,9 @@ mapfile -t options < <(sed -nE 's/^C_(DEFINES|INCLUDES) = //p' "$flags" | tr ' '
 cc -shared -fPIC -O2 -Wall -Werror "${options[@]}" demo/moc/monitor.c -o "$T/moc.so"
 cd "$T"
 python3 test_lunar.py
+if [[ ${1:-} == --crew ]]; then
+    exit 0
+fi
 if [[ ${1:-} == --live ]]; then
     test -s "$T/suit.webm"
     cp "$LAB"/{rtp_input.rs,rtp_output.c,rtp.py,hub.py,watch.py,verify_live.py,test_media.py,start.sh,pass.sh,install.sh} .

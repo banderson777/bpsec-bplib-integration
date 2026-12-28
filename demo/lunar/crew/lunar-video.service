@@ -6,7 +6,7 @@ After=moc-cosmos.service
 [Service]
 Type=simple
 UMask=0077
-ExecStart=/usr/bin/python3 -u %h/dtn-moc/live-video/crew/server.py
+ExecStart=/usr/bin/python3 -u %h/dtn-moc/live-video13/crew/server.py
 Restart=on-failure
 RestartSec=5
 Environment=PYTHONDONTWRITEBYTECODE=1

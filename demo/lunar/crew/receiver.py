@@ -87,13 +87,12 @@ def main():
     t = Path(os.environ["T"])
     work = t / "pass"
     Gst.init(None)
-    views = [
-        View(i, work, float((work / "release.time").read_text())) for i in range(1, 4)
-    ]
+    i = int(os.environ["SUIT_INDEX"])
+    view = View(i, work, float((work / "release.time").read_text()))
     digest = hashlib.sha256()
-    out = work / "runtime/node11/output"
+    out = work / f"runtime/node11/suit{9 + i}/output"
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind(("127.0.0.1", 46721))
+        sock.bind(("127.0.0.1", 46721 + 2 * i))
         sock.settimeout(0.1)
         with subprocess.Popen([t / "rtp_output"], cwd=out) as child:
             try:
@@ -105,17 +104,17 @@ def main():
                             break
                         continue
                     seq, ts, ssrc = struct.unpack_from("!HII", pkt, 2)
-                    if not 1001 <= ssrc <= 1003:
+                    if ssrc != 1000 + i:
                         raise ValueError("unregistered camera")
                     digest.update(struct.pack("!H", len(pkt)) + pkt)
-                    views[ssrc - 1001].push(pkt, seq, ts)
+                    view.push(pkt, seq, ts)
                 if child.returncode:
                     raise RuntimeError(f"publisher failed {child.returncode}")
             finally:
                 if child.poll() is None:
                     child.terminate()
-    (work / "decoded.json").write_text(
-        json.dumps(dict(views=[v.finish() for v in views], sha256=digest.hexdigest()))
+    (work / f"decoded{i}.json").write_text(
+        json.dumps(dict(view=view.finish(), sha256=digest.hexdigest()))
     )
 
 

@@ -1,0 +1,583 @@
+--- a/src/bpnode/fsw/src/bpnode_demo.c
++++ b/src/bpnode/fsw/src/bpnode_demo.c
+@@ -43,7 +43,15 @@
+ static uint64_t protected_destination_node = 50;
+ static const char *report_directory;
+ static char node_eid[32];
+-static uint8_t session[16];
++/* Index zero retains the ordinary single-source path. Each Houston
++ * ingress thread selects its own slot before package or media processing. */
++static struct {
++    uint8_t token[16];
++    char directory[16], receipts[32], output[32], complete[48], package[48];
++} streams[4] = {{.directory = ".", .receipts = "receipts", .output = "output",
++                 .complete = "output/complete", .package = "pq.package"}};
++static unsigned stream_index;
++#define stream_ctx streams[stream_index]
+ static uint32_t next_record;
+ static uint32_t acknowledged_files;
+ static bool feed_done;
+@@ -204,8 +212,18 @@
+ #include "bpnode_pq.h"
+ #include <openssl/crypto.h>
+ 
+-static bool pq_mode, pq_ready, pq_sent;
+-static uint8_t pq_packet[PQ_SIZE];
++static bool pq_mode, pq_sent, houston;
++static bool installed[4];
++static uint8_t packages[4][PQ_SIZE];
++#define pq_ready installed[stream_index]
++#define pq_packet packages[stream_index]
++static pthread_mutex_t reception = PTHREAD_MUTEX_INITIALIZER;
++
++static void select_suit(unsigned id)
++{
++    BPNode_Receiver = id;
++    stream_index = id - 9;
++}
+ 
+ /* The sender must reuse its encapsulation after a restart. The receiver
+  * persists only the public package and re-verifies it on every reopen. */
+@@ -221,19 +239,20 @@
+         if (access("pq.source", F_OK) == 0)
+         {
+             if (read_file("pq.source", state, sizeof(state), &len) || len != sizeof(state) ||
+-                BPNode_CheckSavedPackage(session, state)) goto done;
++                BPNode_CheckSavedPackage(stream_ctx.token, state)) goto done;
+         }
+-        else if (errno != ENOENT || BPNode_Package(1, session, state, keys) ||
++        else if (errno != ENOENT || BPNode_Package(1, stream_ctx.token, state, keys) ||
+                  write_file("pq.source", state, sizeof(state), ".")) goto done;
+     }
+     else
+     {
+         if (incoming) memcpy(state, incoming, PQ_SIZE);
+-        else if (read_file("pq.package", state, PQ_SIZE, &len) || len != PQ_SIZE) goto done;
+-        if (BPNode_Package(0, session, state, keys) ||
+-            (incoming && write_file("pq.package", state, PQ_SIZE, "."))) goto done;
++        else if (read_file(stream_ctx.package, state, PQ_SIZE, &len) || len != PQ_SIZE) goto done;
++        if (BPNode_Package(0, stream_ctx.token, state, keys) ||
++            (incoming && write_file(stream_ctx.package, state, PQ_SIZE, stream_ctx.directory))) goto done;
+     }
+-    if (BPLib_BSL_SecurityInitExperimental(keys, keys+32)) goto done;
++    if (houston ? BPLib_BSL_InstallSuit(keys, BPNode_Receiver) :
++                  BPLib_BSL_SecurityInitLunar(keys, keys+32, BPNode_Suit)) goto done;
+     memcpy(pq_packet, state, PQ_SIZE);
+     pq_ready = true;
+     printf("BPK1 node=%u installed ML-KEM-768 ML-DSA-65\n", node);
+@@ -396,6 +415,17 @@
+         node = (unsigned)(*value - '0');
+     else return CFE_ES_BAD_ARGUMENT;
+     identity = lunar ? lunar_identity[node] : node * 10;
++#ifdef BPNODE_PQ
++    const char *suit = getenv("LAB_SUIT");
++    houston = getenv("LAB_HOUSTON") != NULL;
++    if ((suit || houston) && (lunar || !getenv("BPNODE_DEMO_PQ"))) return CFE_ES_BAD_ARGUMENT;
++    if (houston && node != 5) return CFE_ES_BAD_ARGUMENT;
++    if (suit) {
++        if (node != 1 || strlen(suit) != 2 || suit[0] != '1' || suit[1] < '0' || suit[1] > '2')
++            return CFE_ES_BAD_ARGUMENT;
++        BPNode_Suit = identity = 10 + (unsigned)(suit[1] - '0');
++    }
++#endif
+     unsigned previous_lab = node > 1 ? (node-1)*10 : 0;
+     if (node == 4 && getenv("LAB_EID")) {
+         identity = (unsigned)strtoul(getenv("LAB_EID"), NULL, 10);
+@@ -454,7 +484,7 @@
+          ((integrity_path != NULL) != (bib_only || combined) || (lunar && !combined))))
+         return CFE_ES_BAD_ARGUMENT;
+     size_t length;
+-    if (read_file("session", session, sizeof(session), &length) || length != sizeof(session)) return CFE_ES_BAD_ARGUMENT;
++    if (read_file("session", stream_ctx.token, sizeof(stream_ctx.token), &length) || length != sizeof(stream_ctx.token)) return CFE_ES_BAD_ARGUMENT;
+     /* Configure authenticated return traffic separately from payload
+      * BPSec. Supplying even one hop key requests this profile. */
+     const char *spp = getenv("BPNODE_DEMO_SPP");
+@@ -545,7 +575,23 @@
+         if (lunar || protected_destination_node != 50 || getenv("BPNODE_DEMO_PLAIN_SINK") ||
+             getenv("BPNODE_DEMO_OMIT_BCB")) return CFE_ES_BAD_ARGUMENT;
+         pq_mode = source_node || sink_node;
+-        if (pq_mode && access(source_node ? "pq.source" : "pq.package", F_OK) == 0 &&
++        if (houston) {
++            for (unsigned id = 10; id <= 12; ++id) {
++                select_suit(id);
++                char name[32];
++                snprintf(name, sizeof(name), "suit%u/session", id);
++                snprintf(stream_ctx.directory, sizeof(stream_ctx.directory), "suit%u", id);
++                snprintf(stream_ctx.receipts, sizeof(stream_ctx.receipts), "suit%u/receipts", id);
++                snprintf(stream_ctx.output, sizeof(stream_ctx.output), "suit%u/output", id);
++                snprintf(stream_ctx.complete, sizeof(stream_ctx.complete), "suit%u/output/complete", id);
++                snprintf(stream_ctx.package, sizeof(stream_ctx.package), "suit%u/pq.package", id);
++                if (read_file(name, stream_ctx.token, sizeof(stream_ctx.token), &length) || length != sizeof(stream_ctx.token) ||
++                    (access(stream_ctx.package, F_OK) == 0 ? install_package(NULL) : errno != ENOENT))
++                    return CFE_ES_BAD_ARGUMENT;
++            }
++            stream_index = BPNode_Receiver = 0;
++        }
++        else if (pq_mode && access(source_node ? "pq.source" : "pq.package", F_OK) == 0 &&
+             install_package(NULL)) return CFE_ES_BAD_ARGUMENT;
+ #endif
+     }
+@@ -977,7 +1023,7 @@
+             /* Acknowledge acceptance by node 1, not custody or delivery.
+              * Publish the acknowledgement before advancing the queue index. */
+             uint32_t file_number = get32(data + 20);
+-            if (memcmp(data + 4, session, 16) || file_number != acknowledged_files + 1)
++            if (memcmp(data + 4, stream_ctx.token, 16) || file_number != acknowledged_files + 1)
+             {
+                 fprintf(stderr, "DEMO source file marker invalid at record=%u\n", next_record);
+                 return;
+@@ -1034,12 +1080,12 @@
+     size_t previous_length = first_length;
+     for (uint32_t i = 0; !require_all && count > 1 && i < count; ++i)
+     {
+-        snprintf(path, sizeof(path), "receipts/%06u-%05u.adu", seg, i);
++        snprintf(path, sizeof(path), "%s/%06u-%05u.adu", stream_ctx.receipts, seg, i);
+         if (access(path, R_OK)) return errno == ENOENT && !require_all ? 0 : -1;
+     }
+     char output[128];
+     char temporary[sizeof(output) + sizeof(".tmp") - 1];
+-    snprintf(output, sizeof(output), "output/ground-%06u.ts", seg);
++    snprintf(output, sizeof(output), "%s/ground-%06u.ts", stream_ctx.output, seg);
+     snprintf(temporary, sizeof(temporary), "%s.tmp", output);
+     /* A replay must validate the published bytes without replacing the file.
+      * Missing output is rebuilt from the durable authenticated receipts. */
+@@ -1054,10 +1100,10 @@
+     int result = 0;
+     for (uint32_t i = 0; i < count && !result; ++i)
+     {
+-        snprintf(path, sizeof(path), "receipts/%06u-%05u.adu", seg, i);
++        snprintf(path, sizeof(path), "%s/%06u-%05u.adu", stream_ctx.receipts, seg, i);
+         if (((i != 0 || !require_all) && read_file(path, previous, capacity, &previous_length)) ||
+             previous_length < 40 || previous_length > capacity ||
+-            memcmp(previous, "BPD1", 4) || memcmp(previous + 4, session, 16) ||
++            memcmp(previous, "BPD1", 4) || memcmp(previous + 4, stream_ctx.token, 16) ||
+             get32(previous + 20) != seg || get32(previous + 24) != i ||
+             get32(previous + 28) != count ||
+             (get32(previous + 32) != segments && get32(previous + 32) != 0) ||
+@@ -1078,12 +1124,12 @@
+      * filesystem can commit receipt metadata with the output file sync.
+      * Never publish output until the receipt rename is durable. Retry on
+      * replay even if the output was already present. EOF syncs up front. */
+-    if (!require_all && count == 1 && sync_dir("receipts")) result = -1;
++    if (!require_all && count == 1 && sync_dir(stream_ctx.receipts)) result = -1;
+     if (!published && !result && rename(temporary, output)) result = -1;
+     /* Each data ADU needs a directory barrier before acceptance, even on
+      * replay. EOF validates the whole set while holding file_lock and does
+      * one shared directory sync after the last validation or reconstruction. */
+-    if (!result && !require_all) result = sync_dir("output");
++    if (!result && !require_all) result = sync_dir(stream_ctx.output);
+     if (!published && !result) printf("DEMO segment=%u persisted\n", seg);
+     return result;
+ }
+@@ -1100,7 +1146,7 @@
+     if (!file_number || !count || first_segment >= 100000 || count > 100000 - first_segment) return -1;
+     if (mkdir("output", 0700) && errno != EEXIST) return -1;
+     if (mkdir("output/videos", 0700) && errno != EEXIST) return -1;
+-    if (sync_dir("output")) return -1;
++    if (sync_dir(stream_ctx.output)) return -1;
+     snprintf(output, sizeof(output), "output/videos/video-%06u.ts", file_number);
+     snprintf(temporary, sizeof(temporary), "%s.tmp", output);
+ 
+@@ -1119,7 +1165,7 @@
+     for (uint32_t index = 0; index < count && !result; ++index)
+     {
+         char segment_path[128];
+-        snprintf(segment_path, sizeof(segment_path), "output/ground-%06u.ts", first_segment + index);
++        snprintf(segment_path, sizeof(segment_path), "%s/ground-%06u.ts", stream_ctx.output, first_segment + index);
+         FILE *segment = fopen(segment_path, "rb");
+         if (!segment)
+         {
+@@ -1278,11 +1324,11 @@
+     size_t actual;
+     if (!result && (read_file(receipt, previous, capacity, &actual) ||
+                     actual != length || memcmp(previous, data, length))) result = -1;
+-    if (!result && sync_dir("receipts")) result = -1;
++    if (!result && sync_dir(stream_ctx.receipts)) result = -1;
+     if (started ? finish_output_sync() : fdatasync(file)) result = -1;
+     if (close(file)) result = -1;
+     if (result || publish_single(temporary, output)) return -1;
+-    return sync_dir("output");
++    return sync_dir(stream_ctx.output);
+ }
+ 
+ #endif
+@@ -1293,10 +1339,10 @@
+  * every declared segment before publishing completion, including an empty run. */
+ static int deliver(const uint8_t *data, size_t length)
+ {
+-    if (length < 20 || memcmp(data + 4, session, 16)) return -1;
++    if (length < 20 || memcmp(data + 4, stream_ctx.token, 16)) return -1;
+     if (!memcmp(data, "BPE2", 4))
+     {
+-        if (length != 32 || archive_video(get32(data + 20), get32(data + 24), get32(data + 28))) return -1;
++        if (stream_index || length != 32 || archive_video(get32(data + 20), get32(data + 24), get32(data + 28))) return -1;
+         return 0;
+     }
+     if (length < 40) return -1;
+@@ -1308,12 +1354,12 @@
+     if (!memcmp(data, "BPE1", 4))
+     {
+         if (seg != segments || part || count || bytes) return -1;
+-        if (sync_dir("receipts")) return -1;
++        if (sync_dir(stream_ctx.receipts)) return -1;
+         /* Readability alone cannot establish completion. Validate every output
+          * byte against consistent retained receipts, rebuilding missing output. */
+         for (uint32_t i = 0; i < segments; ++i)
+         {
+-            snprintf(path, sizeof(path), "receipts/%06u-%05u.adu", i, 0u);
++            snprintf(path, sizeof(path), "%s/%06u-%05u.adu", stream_ctx.receipts, i, 0u);
+             if (read_file(path, previous, sizeof(previous), &previous_length) || previous_length < 40)
+                 return -1;
+             uint32_t parts = get32(previous + 28);
+@@ -1323,21 +1369,31 @@
+         /* Rebuilt files were individually flushed and synced above. Order
+          * every rename before publishing or reaccepting the completion marker.
+          * A failed barrier must also be retried for existing output. */
+-        if (segments && sync_dir("output")) return -1;
+-        if (!access("output/complete", F_OK))
++        if (segments && sync_dir(stream_ctx.output)) return -1;
++        if (!access(stream_ctx.complete, F_OK))
+         {
+-            if (read_file("output/complete", previous, sizeof(previous), &previous_length) ||
++            if (read_file(stream_ctx.complete, previous, sizeof(previous), &previous_length) ||
+                 previous_length != length || memcmp(previous, data, length)) return -1;
+             /* A previous rename may have succeeded before directory sync failed. */
+-            return sync_dir("output");
++            return sync_dir(stream_ctx.output);
+         }
+-        if (write_file("output/complete", data, length, "output")) return -1;
++        if (write_file(stream_ctx.complete, data, length, stream_ctx.output)) return -1;
+         printf("DEMO complete: %u authenticated segments persisted\n", segments);
+         return 0;
+     }
++    if (stream_index) {
++        if (count != 1 || !bytes) return -1;
++        for (size_t pos = 40; pos < length;) {
++            if (length - pos < 2) return -1;
++            unsigned n = ((unsigned)data[pos] << 8) | data[pos + 1];
++            pos += 2;
++            if (n < 13 || n > length - pos || get32(data + pos + 8) != 1000 + stream_index) return -1;
++            pos += n;
++        }
++    }
+     if (memcmp(data, "BPD1", 4) || seg >= 100000 || (segments && seg >= segments) ||
+         !count || count > 65536 || part >= count) return -1;
+-    snprintf(path, sizeof(path), "receipts/%06u-%05u.adu", seg, part);
++    snprintf(path, sizeof(path), "%s/%06u-%05u.adu", stream_ctx.receipts, seg, part);
+     if (!access(path, F_OK))
+     {
+         if (read_file(path, previous, sizeof(previous), &previous_length) || previous_length != length ||
+@@ -1350,7 +1406,7 @@
+         if (count == 1 && length <= sizeof(previous) && getenv("BPNODE_DEMO_LTP"))
+         {
+             char output[128];
+-            snprintf(output, sizeof(output), "output/ground-%06u.ts", seg);
++            snprintf(output, sizeof(output), "%s/ground-%06u.ts", stream_ctx.output, seg);
+             struct stat info;
+             if (lstat(output, &info) && errno == ENOENT)
+                 return deliver_single(path, output, data, length, previous, sizeof(previous));
+@@ -1363,7 +1419,7 @@
+     /* Multipart assembly may return early while parts are missing. Only
+      * a single-part segment always reaches the barrier in persist_segment
+      * before success, including when retrying an existing receipt. */
+-    if (count != 1 && sync_dir("receipts")) return -1;
++    if (count != 1 && sync_dir(stream_ctx.receipts)) return -1;
+     return persist_segment(seg, count, segments, previous, sizeof(previous), 0);
+ }
+ 
+@@ -1506,7 +1562,7 @@
+ /** Protect source data or authenticate and persist application data at the mission receiver.
+  * Locally addressed reports can be archived before normal ingress. Administrative bundles
+  * otherwise pass through without video security processing. */
+-BPLib_Status_t BPNode_DemoWire(bool outgoing, void *data, size_t capacity, size_t *size)
++static BPLib_Status_t process_wire(bool outgoing, void *data, size_t capacity, size_t *size)
+ {
+     bool trace_ingress = lunar && !source_node && !outgoing;
+     if ((outgoing && !source_node) || (!outgoing && !sink_node && !report_directory && !trace_ingress)) return BPLIB_SUCCESS;
+@@ -1532,6 +1588,14 @@
+                (unsigned long long)bundle->blocks.PrimaryBlock.Timestamp.SequenceNumber, destination);
+     }
+ #ifdef BPNODE_PQ
++    if (houston && !admin) {
++        uint64_t id = status == BPLIB_SUCCESS ? bundle->blocks.PrimaryBlock.SrcEID.Node : 0;
++        if (id < 10 || id > 12) {
++            BPLib_MEM_BundleFree(&instance->pool, bundle);
++            return BPLIB_CLA_IO_ERROR;
++        }
++        select_suit((unsigned)id);
++    }
+     if (pq_mode && !admin && status == BPLIB_SUCCESS &&
+         bundle->blocks.PayloadHeader.DataSize == PQ_SIZE)
+     {
+@@ -1540,10 +1604,10 @@
+                                              PQ_SIZE, packet, sizeof(packet));
+         if (status == BPLIB_SUCCESS && !memcmp(packet, "BPK1", 4))
+         {
+-            BPLib_EID_t src = eid(10, 1), dst = eid(50, 1);
++            BPLib_EID_t src = eid(BPNode_PackageSource(), 1), dst = eid(50, 1);
+             if (!BPLib_EID_IsMatch(&bundle->blocks.PrimaryBlock.SrcEID, &src) ||
+                 !BPLib_EID_IsMatch(&bundle->blocks.PrimaryBlock.DestEID, &dst) ||
+-                memcmp(packet+8, session, 16) ||
++                memcmp(packet+8, stream_ctx.token, 16) ||
+                 (outgoing ? memcmp(packet, pq_packet, PQ_SIZE) : install_package(packet)))
+                 status = BPLIB_CLA_IO_ERROR;
+             BPLib_MEM_BundleFree(&instance->pool, bundle);
+@@ -1626,6 +1690,19 @@
+     return BPLIB_SUCCESS;
+ }
+ 
++BPLib_Status_t BPNode_DemoWire(bool outgoing, void *data, size_t capacity, size_t *size)
++{
++#ifdef BPNODE_PQ
++    if (houston && !outgoing) {
++        pthread_mutex_lock(&reception);
++        BPLib_Status_t status = process_wire(outgoing, data, capacity, size);
++        pthread_mutex_unlock(&reception);
++        return status;
++    }
++#endif
++    return process_wire(outgoing, data, capacity, size);
++}
++
+ /** Report whether the configured fault injection should suppress this custody signal after
+  * decoding it. */
+ bool BPNode_DemoDropCcs(const void *data, size_t size)
+--- a/src/bpnode/fsw/src/bpnode_pq.c
++++ b/src/bpnode/fsw/src/bpnode_pq.c
+@@ -4,12 +4,25 @@
+ #include <openssl/pem.h>
+ #include <string.h>
+ 
++unsigned BPNode_Suit = 10;
++unsigned BPNode_Receiver;
++unsigned BPNode_PackageSource(void)
++{
++    return BPNode_Receiver ? BPNode_Receiver : BPNode_Suit;
++}
++
+ #define SIGNED_BYTES (88 + 1088)
+ #define PROPS "provider=fips,fips=yes"
+ 
+ /** Read a provisioned, unencrypted PEM of the required type. The caller frees a non-null result. */
+ static EVP_PKEY *load_key(const char *path, int private_key, const char *type)
+ {
++    char name[64];
++    if (BPNode_Receiver) {
++        if (BPNode_Receiver < 10 || BPNode_Receiver > 12) return NULL;
++        snprintf(name, sizeof(name), "suit%u/%s", BPNode_Receiver, path);
++        path = name;
++    }
+     FILE *f = fopen(path, "rb");
+     if (!f) return NULL;
+     EVP_PKEY *key = private_key ? PEM_read_PrivateKey_ex(f, NULL, NULL, NULL, NULL, NULL)
+@@ -52,6 +65,7 @@
+                         const unsigned char *packet)
+ {
+     unsigned char header[88] = {'B','P','K','1',10,1,50,1};
++    header[4] = (unsigned char)BPNode_PackageSource();
+     memcpy(header + 8, session, 16);
+     EVP_MD_CTX *md = EVP_MD_CTX_new();
+     int ok = md && sign && kem && fingerprint(sign, header+24) && fingerprint(kem, header+56) &&
+@@ -86,6 +100,7 @@
+     EVP_MD_CTX *md = EVP_MD_CTX_new();
+     EVP_PKEY_CTX *ctx = kem ? EVP_PKEY_CTX_new_from_pkey(NULL, kem, PROPS) : NULL;
+     int rc = -1;
++    header[4] = (unsigned char)BPNode_PackageSource();
+     memcpy(header + 8, session, 16);
+     if (!sign || !ctx || !md)
+         goto done;
+--- a/src/bpnode/fsw/src/bpnode_pq.h
++++ b/src/bpnode/fsw/src/bpnode_pq.h
+@@ -1,9 +1,13 @@
+ #ifndef BPNODE_PQ_H
+ #define BPNODE_PQ_H
++/* Lab profile: fixed local source or mutex-protected pinned Houston peer. */
++extern unsigned BPNode_Suit;
++extern unsigned BPNode_Receiver;
++unsigned BPNode_PackageSource(void);
+ /** BPK1 wire bytes: fixed header, ML-KEM-768 ciphertext, ML-DSA-65 signature. */
+ #define PQ_SIZE (88 + 1088 + 3309)
+ /** Create (nonzero source) or verify and decapsulate (zero source) one BPK1
+- * package for the fixed IPN 10.1 to 50.1 lab path. Provision the pinned PEM
++ * package for the configured IPN source to 50.1 lab path. Provision the pinned PEM
+  * files in a trusted working directory and enable the OpenSSL FIPS provider.
+  * All buffers must be non-null, disjoint and at least the declared lengths.
+  * The caller assigns a fresh 16-byte session per transfer and reuses it on retry.
+--- a/src/integration/bplib_bsl_security.c
++++ b/src/integration/bplib_bsl_security.c
+@@ -29,6 +29,9 @@
+ static unsigned first_source = 10, last_source = 10, wire_source = 10;
+ static bool creating_bib_bcb;
+ static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
++static unsigned crew_mask;
++static const char *const crew_aes[] = {"aes10", "aes11", "aes12"};
++static const char *const crew_mac[] = {"mac10", "mac11", "mac12"};
+ static const char key_name[] = "five-node-video";
+ static const char integrity_name[] = "five-node-integrity";
+ #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
+@@ -229,6 +232,26 @@
+     return 0;
+ }
+ 
++/* Only verified BPK1 packages reach here. Never fall back to default keys.
++ * Serialize adding a new slot against all BSL transforms. */
++int BPLib_BSL_InstallSuit(const uint8_t keys[96], unsigned source)
++{
++    if (!keys || source < 10 || source > 12) return -1;
++    unsigned slot = source - 10;
++    int result = -1;
++    pthread_mutex_lock(&mutex);
++    if (crew_mask & (1u << slot)) goto done;
++    if (!crew_mask && init_profile(keys, keys + 32, 0, true, NULL, NULL)) goto done;
++    if (load_key(keys, 32, crew_aes[slot]) || load_key(keys + 32, 64, crew_mac[slot])) goto done;
++    first_source = 10;
++    last_source = 12;
++    crew_mask |= 1u << slot;
++    result = 0;
++done:
++    pthread_mutex_unlock(&mutex);
++    return result;
++}
++
+ /** Pin a dedicated native MOC and its sole lunar source before workers start.
+  * The pair index is one-based; both endpoints load the same pair-specific keys. */
+ int BPLib_BSL_SecurityInitLunarPair(const uint8_t key[32], const uint8_t integrity_key[64], unsigned pair)
+@@ -253,6 +276,7 @@
+     BSL_HostDescriptors_Clear();
+     integrity_enabled = false;
+     integrity_only = false;
++    crew_mask = 0;
+     initialized = false;
+ #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
+     epp_node = 0;
+@@ -338,7 +362,7 @@
+         protect ? BSL_SECROLE_SOURCE : BSL_SECROLE_ACCEPTOR, BSL_POLICYACTION_DROP_BUNDLE, 0);
+     if (integrity)
+     {
+-        const char *label = integrity_name;
++        const char *label = crew_mask ? crew_mac[wire_source - 10] : integrity_name;
+ #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
+         if (epp_node) label = protect ? upstream_name : downstream_name;
+ #endif
+@@ -349,7 +373,8 @@
+     }
+     else
+     {
+-        BSL_Variant_SetTextstr(BSL_SecOper_AddOption(&operation, BSLX_BCB_OPT_KEY_ID), key_name);
++        BSL_Variant_SetTextstr(BSL_SecOper_AddOption(&operation, BSLX_BCB_OPT_KEY_ID),
++                               crew_mask ? crew_aes[wire_source - 10] : key_name);
+         BSL_Variant_SetInt64(BSL_SecOper_AddOption(&operation, BSLX_BCB_OPT_SCOPE), 7);
+         BSL_Variant_SetInt64(BSL_SecOper_AddOption(&operation, BSLX_BCB_OPT_AES_VARIANT), RFC9173_BCB_AES_VARIANT_A256GCM);
+         BSL_Variant_SetInt64(BSL_SecOper_AddOption(&operation, BSLX_BCB_OPT_USE_KEY_WRAP), 0);
+@@ -472,6 +497,7 @@
+     for (wire_source = first_source; wire_source <= last_source; ++wire_source)
+         if (ipn(&bundle->primary_block.src_node_id, 0, wire_source, 1)) break;
+     if (wire_source > last_source ||
++        (crew_mask && !(crew_mask & (1u << (wire_source - 10)))) ||
+         !ipn(&bundle->primary_block.dest_eid, destination_allocator, destination_node, 1) || bundle->primary_block.flags & 3) goto done;
+     uint64_t next_number = 2, bib_number = 0;
+     uint64_t bcb_numbers[2], bcb_targets[2];
+--- a/src/integration/bplib_bsl_security.h
++++ b/src/integration/bplib_bsl_security.h
+@@ -65,6 +65,7 @@
+ 
+ /** Experimental combined profile only. Configure the four-source native lab with required BIB and BCB group keys.
+  * Pass a source node (10–13), or zero for the shared receiver. */
++int BPLib_BSL_InstallSuit(const uint8_t keys[96], unsigned source);
+ int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_key[64], unsigned source);
+ 
+ /** Experimental combined profile only. Bind the protected payload to LUN(pair) and MOC(pair), for pair 1 through 4. */
+--- a/rust/src/bpsec.rs
++++ b/rust/src/bpsec.rs
+@@ -1002,9 +1002,22 @@
+ 
+ /// Parse protected relay traffic, including the narrowly scoped combined C profile.
+ fn parse_relay(wire: &[u8]) -> Result<Layout<'_>, &'static str> {
++    let crew = std::env::var("RUST_BPNODE_INDEPENDENT").as_deref() == Ok("1");
+     if let Ok((_, mut rest, _)) = crate::bib::split_primary(wire) {
+         crate::experimental_combined::take_previous_node(&mut rest)?;
+         if rest.starts_with(&[0x85, 11]) {
++            if crew {
++                for source in 10..=12 {
++                    if let Ok(offset) = crate::experimental_combined::relay_extension_offset(wire, Ipn(source, 0)) {
++                        let layout = parse_blocks(wire, Mode::Protected, Some(offset))?;
++                        if layout.subject.source != Ipn(source, 1) || layout.destination != Ipn(50, 1) {
++                            return Err("wrong suit endpoints");
++                        }
++                        return Ok(layout);
++                    }
++                }
++                return Err("unregistered security source");
++            }
+             let offset = crate::experimental_combined::relay_extension_offset(wire, Ipn(10, 0))?;
+             return parse_blocks(wire, Mode::Protected, Some(offset));
+         }
+@@ -1014,6 +1027,14 @@
+     if layout.security.is_none() && layout.custody.is_some()
+         && std::env::var_os("RUST_BPNODE_SIGNED_SETUP").as_deref() == Some(std::ffi::OsStr::new("1"))
+         && layout.payload.starts_with(b"BPK1") {
++        if crew {
++            if layout.subject.source.1 != 1 || layout.destination != Ipn(50, 1) {
++                return Err("wrong suit setup endpoints");
++            }
++            bpsec_crypto::bpk1::verify_suit(layout.payload, layout.subject.source.0)
++                .map_err(|_| "invalid signed suit setup")?;
++            return Ok(Layout { signed_setup: true, ..layout });
++        }
+         if layout.subject.source != Ipn(10,1) || layout.destination != Ipn(50,1) {
+             return Err("wrong setup endpoints");
+         }
+--- a/rust/crypto/src/bpk1.rs
++++ b/rust/crypto/src/bpk1.rs
+@@ -231,18 +231,27 @@
+ 
+ /// Verify the signed transfer setup at a relay with only public pins.
+ pub fn verify_relay(packet: &[u8]) -> Result<()> {
+-    let session = &<[u8;16]>::try_from(fs::read("session")?.as_slice())?;
+-    let sign = PKey::public_key_from_pem(&fs::read("sign.pub")?)?;
+-    let kem = PKey::public_key_from_pem(&fs::read("kem.pub")?)?;
++    verify_pinned(packet, 10, std::path::Path::new("."))
++}
++
++/// Check both the signed BPK1 identity and the pins for this primary source.
++pub fn verify_suit(packet: &[u8], source: u64) -> Result<()> {
++    if !(10..=12).contains(&source) {
++        return Err("unknown suit".into());
++    }
++    verify_pinned(packet, source as u8, &std::path::PathBuf::from(format!("suit{source}")))
++}
++
++fn verify_pinned(packet: &[u8], source: u8, dir: &std::path::Path) -> Result<()> {
++    let session = <[u8; 16]>::try_from(fs::read(dir.join("session"))?.as_slice())?;
++    let sign = PKey::public_key_from_pem(&fs::read(dir.join("sign.pub"))?)?;
++    let kem = PKey::public_key_from_pem(&fs::read(dir.join("kem.pub"))?)?;
++    let mut expected = header(&session, &sign.public_key_to_der()?, &kem.public_key_to_der()?);
++    expected[4] = source;
+     if !sign.is_a(KeyType::ML_DSA_65)
+         || !kem.is_a(KeyType::ML_KEM_768)
+         || packet.len() != SIZE
+-        || packet[..88]
+-            != header(
+-                session,
+-                &sign.public_key_to_der()?,
+-                &kem.public_key_to_der()?,
+-            )
++        || packet[..88] != expected
+         || !Verifier::new_without_digest(&sign)?
+             .verify_oneshot(&packet[SIGNED..], &packet[..SIGNED])?
+     {
+--- a/rust/examples/cfs_bpnode_app.rs
++++ b/rust/examples/cfs_bpnode_app.rs
+@@ -3637,6 +3637,12 @@
+         .filter(|transfer| transfer.admin == upstream)
+         .ok_or_else(|| io::Error::other("custody block does not name the upstream contact"))?;
+     let mut hash = Sha256::new();
++    if local == Ipn(20, 0)
++        && std::env::var("RUST_BPNODE_INDEPENDENT").as_deref() == Ok("1")
++        && transit_metadata(wire).map_err(io::Error::other)?.source != Ipn(upstream.0, 1)
++    {
++        return Err(io::Error::other("suit source does not match the upstream contact"));
++    }
+     hash.update(b"native-transit-custody");
+     for value in [
+         local.0,

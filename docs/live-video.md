@@ -11,9 +11,9 @@ The channel marks a stale picture **Signal paused** after one second. The separa
 Three independent simulated camera processes send distinct, repeating scenes from the supplied 30 s and 8 s clips at 20 fps, 512 × 384, VP9 video only.
 They show the habitat approach, surface sampling and rover operations. These are looped work scenes, not physical cameras.
 The Rust ingest and C Houston publisher run in three-source mode, with separate RTP SSRCs 1001–1003 and wrap-aware sequence checks.
-One C BPNode bundles the camera traffic on the [shared eleven-node network](lunar11.md).
-The three feeds share a security association, route and durable custody path. The SSRCs identify media streams, not independently credentialed astronaut BP nodes.
-Loss of a common ordered record can stall all three feeds.
+The [13-node channel](lunar13.md) gives each camera its own C BPNode, encryption keys, persistent custody,
+transport connection and output queue. The three routes share the rover and downstream network.
+Houston checks the source, session and camera identity before releasing each view.
 
 The Rust adapter groups complete RTP datagrams for up to 15 ms nominally or 7,580 bytes.
 The Houston endpoint authenticates and persists each segment before the C adapter forwards its packets.
@@ -23,6 +23,10 @@ The browser retains the newest waiting frame and can skip intermediate frames wh
 A first picture requires enough packets to decode the first keyframe. Cold start includes node startup and a new post-quantum setup.
 
 ## Verification on AlmaLinux 10.3
+
+The [current measurements](lunar13.md) cover the independent sources, 180 seconds of video and a separate COSMOS browser run.
+
+### Historical eleven-node test with one shared C source
 
 [Recorded metrics](live-video.json) cover the first signed-in browser test on 28 December 2026, including all eleven processes, directed links, route changes and queue occupancy.
 First draw is a Firefox canvas update measured relative to the start of transmission. It excludes browser login and node initialization.
@@ -49,7 +53,7 @@ Shared VM load can change these figures.
 The user service `lunar-video.service` listens on guest loopback port 46881 and checks the COSMOS origin.
 It shares one running campaign between up to four viewers. It starts an overlapping replacement before the 180 s campaign ends,
 switches when all replacement feeds have pictures and allows the previous custody queues to drain.
-Up to two isolated eleven-node networks can run during this interval. Budget extra disk space and CPU accordingly.
+Up to two isolated thirteen-node networks can run during this interval. Budget extra disk space and CPU accordingly.
 When viewers leave, the current source winds down after at least 17 s of capture for route coverage.
 Private temporary folders are retired after each run. The latest completed metrics are in
 `$XDG_RUNTIME_DIR/lunar-crew/last.json`. An interrupted service or a crash can leave private working data under `/var/tmp/crew-live-*`.
@@ -58,7 +62,7 @@ The dedicated live channel was verified separately in the signed-in interface.
 Use synthetic, non-sensitive imagery on this trusted VM. The local HTTP origin check is not viewer authentication.
 
 To install on a fresh matching guest, provision the [single-camera runtime](lunar-live.md) first.
-The new kit reuses its pinned executables and dependencies. It also needs GStreamer RTP packetization and VP9 decoding,
+Build the [independent crew profile](lunar13.md) with --crew and keep T exported for the installer. It reuses the single-camera dependencies and copies the rebuilt C and Rust applications. It also needs GStreamer RTP packetization and VP9 decoding,
 JPEG encoding, Python GObject bindings, rootless Podman and the existing HDTN build.
 Generate the simulated sources on a host with FFmpeg and libvpx, from the repository root.
 
@@ -83,5 +87,5 @@ cc -Wall -Wextra -Werror -std=c11 -O2 rtp_output.c -o rtp_output
 python3 test_media.py
 ```
 
-The four tests include single-stream compatibility, interleaving, sequence rollover, invalid source IDs, gaps and malformed records.
+The five tests include per-suit port and SSRC binding, single-stream compatibility, interleaving, sequence rollover, invalid source IDs, gaps and malformed records.
 New code is under [Apache 2.0](../LICENSE). The original footage and dependencies retain their own terms.
