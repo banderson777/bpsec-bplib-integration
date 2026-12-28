@@ -1,5 +1,7 @@
 # Lunar video through eleven concurrent DTN nodes
 
+For live playback during delivery see [Lunar Live](lunar-live.md).
+
 AlmaLinux 10.3, 28 December 2026 (guest clock) · [Raw measurements](lunar11.json) · [Mission kit](../demo/lunar/)
 
 Houston reconstructed **73,764,301 bytes in 105.831 seconds** from one release of the 30-second lunar sample. The original and received MP4s compared byte for byte. Eight handovers took place with packets in flight. The first stable empty custody poll came at 106.248 s, about 417 ms after publication. This was a single run on a shared VM.

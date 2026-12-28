@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Receive one ordered loopback RTP/UDP session into the C/Rust BPD1 input queue.
+//! Lab source: run in the source node directory. No media keys enter this adapter.
+use std::{
+    fs, io,
+    net::UdpSocket,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+fn publish(n: u32, session: &[u8], payload: &[u8]) -> io::Result<()> {
+    let eof = payload.is_empty();
+    let mut data = Vec::with_capacity(40 + payload.len());
+    data.extend_from_slice(if eof { b"BPE1" } else { b"BPD1" });
+    data.extend_from_slice(session);
+    for v in [
+        n,
+        0,
+        if eof { 0 } else { 1 },
+        if eof { n } else { 0 },
+        payload.len() as u32,
+    ] {
+        data.extend_from_slice(&v.to_be_bytes());
+    }
+    data.extend_from_slice(payload);
+    fs::write("input/live.tmp", data)?;
+    fs::rename("input/live.tmp", format!("input/{n:08}.adu"))
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let session = fs::read("session")?;
+    let budget: u64 = std::env::args().nth(1).unwrap_or("60".into()).parse()?;
+    if session.len() != 16
+        || !(1..=500).contains(&budget)
+        || Path::new("input/00000000.adu").exists()
+    {
+        return Err("invalid run".into());
+    }
+    let socket = UdpSocket::bind("127.0.0.1:46720")?;
+    socket.set_read_timeout(Some(Duration::from_millis(5)))?;
+    let mut pkt = [0; 1501];
+    let mut batch = Vec::with_capacity(7580);
+    let mut seq = None;
+    let mut peer = None;
+    let mut n = 0;
+    let mut last = Instant::now();
+    let mut started = last;
+    fs::write("input/ready", [])?;
+    loop {
+        let mut end = false;
+        let len = match socket.recv_from(&mut pkt) {
+            Ok((size, addr)) => {
+                if !(13..=1500).contains(&size) || pkt[0] != 0x80 || pkt[1] & 127 != 96 {
+                    return Err("unexpected RTP profile".into());
+                }
+                let id = (addr, pkt[8..12].to_vec());
+                let cur = u16::from_be_bytes([pkt[2], pkt[3]]);
+                if peer.as_ref().is_some_and(|p| p != &id) || seq.is_some_and(|s| s != cur) {
+                    return Err("RTP source or sequence changed".into());
+                }
+                seq = Some(cur.wrapping_add(1));
+                peer = Some(id);
+                last = Instant::now();
+                size
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                if last.elapsed() > Duration::from_secs(10) {
+                    return Err("RTP stalled".into());
+                }
+                end = Path::new("input/stop").exists();
+                0
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if !batch.is_empty()
+            && (end
+                || batch.len() + len + 2 > 7580
+                || started.elapsed() >= Duration::from_millis(budget))
+        {
+            if n >= 100000 {
+                return Err("segment limit".into());
+            }
+            publish(n, &session, &batch)?;
+            batch.clear();
+            n += 1;
+        }
+        if end {
+            if n == 0 {
+                return Err("empty stream".into());
+            }
+            publish(n, &session, &[])?;
+            fs::write("input/eof", n.to_string())?;
+            return Ok(());
+        }
+        if len > 0 {
+            if batch.is_empty() {
+                started = Instant::now()
+            }
+            batch.extend_from_slice(&(len as u16).to_be_bytes());
+            batch.extend_from_slice(&pkt[..len]);
+        }
+    }
+}

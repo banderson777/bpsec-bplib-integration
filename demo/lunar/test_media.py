@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Loopback checks for the standalone Rust and C media adapters."""
+
+import os
+import socket
+import struct
+import subprocess as sp
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def rtp(n):
+    """One small dynamic payload with a fixed loopback source."""
+    return struct.pack("!BBHII", 128, 224, n, 123, 1001) + b"frame"
+
+
+class Media(unittest.TestCase):
+    """Test rollover, framing and refusal of ambiguous or incomplete inputs."""
+
+    def source(self, packets):
+        """Start a fresh receiver, then signal local end of source."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "session").write_bytes(os.urandom(16))
+        q = root / "input"
+        q.mkdir()
+        with sp.Popen([ROOT / "rtp_input"], cwd=root, stderr=sp.DEVNULL) as proc:
+            try:
+                for _ in range(100):
+                    if (q / "ready").exists():
+                        break
+                    time.sleep(0.01)
+                self.assertTrue((q / "ready").exists())
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    for p in packets:
+                        s.sendto(p, ("127.0.0.1", 46720))
+                (q / "stop").touch()
+                return q, proc.wait(2)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+    def test_loop(self):
+        """Verify byte identity across RTP sequence rollover and an EOF."""
+        packets = [rtp(65535), rtp(0)]
+        q, status = self.source(packets)
+        self.assertEqual(status, 0)
+        n = int((q / "eof").read_text())
+        for i in range(n):
+            record = (q / f"{i:08}.adu").read_bytes()
+            self.assertEqual(record[:4], b"BPD1")
+            (q / f"ground-{i:06}.ts").write_bytes(record[40:])
+        (q / "complete").write_bytes((q / f"{n:08}.adu").read_bytes())
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(("127.0.0.1", 46721))
+            sock.settimeout(2)
+            sp.run([ROOT / "rtp_output"], cwd=q, timeout=2, check=True)
+            self.assertEqual(packets, [sock.recv(1500) for _ in packets])
+
+    def test_invalid_source(self):
+        """Discard short, wrong-type, gapped, duplicate and mixed-source sessions."""
+        for stream in (
+            [b"bad"],
+            [bytes(13)],
+            [rtp(1), rtp(3)],
+            [rtp(1), rtp(1)],
+            [rtp(1), rtp(2)[:8] + bytes(4) + b"z"],
+        ):
+            q, status = self.source(stream)
+            self.assertNotEqual(status, 0)
+            self.assertFalse((q / "eof").exists())
+
+    def test_invalid_output(self):
+        """Reject an incomplete prefix, length overflow, zero length or wrong RTP version."""
+        with tempfile.TemporaryDirectory() as d:
+            for record in (b"\0", b"\xff\xff", b"\0\0", b"\0\r" + bytes(13)):
+                (Path(d) / "ground-000000.ts").write_bytes(record)
+                self.assertNotEqual(
+                    sp.run([ROOT / "rtp_output"], cwd=d, timeout=2).returncode, 0
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

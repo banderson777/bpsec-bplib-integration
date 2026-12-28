@@ -113,6 +113,10 @@ def provision(work, data):
             ["openssl", "pkey", "-in", nodes[n] / a, "-pubout", "-out", nodes[12 - n] / b], check=True
         )
     (runtime / "manifest.json").write_text(json.dumps({"build": str(path("B"))}))
+    if os.getenv("LUNAR_RTP"):
+        (inputs / "stream").touch()
+        (inputs / "release").unlink()
+        return nodes, 0
     size = 7680
     count = (len(data) + size - 1) // size
     for j in range(count + 1):
@@ -153,7 +157,7 @@ def boot(stack, work, nodes, i):
             RUST_BPNODE_TCPCL_SESSION_BUNDLES="32",
             RUST_BPNODE_TCPCL_TIMEOUT_MS="5000",
             RUST_BPNODE_TCPCL_INGRESS_TIMEOUT_MS="120000",
-            RUST_BPNODE_TCPCL_CUSTODY_WINDOW="32",
+            RUST_BPNODE_TCPCL_CUSTODY_WINDOW=os.getenv("LUNAR_CUSTODY_WINDOW", "32"),
             RUST_BPNODE_TCPCL_INGRESS_BUNDLES="4096",
             RUST_BPNODE_CUSTODY_RETRY_MS="1000",
         )
@@ -248,6 +252,12 @@ async def transfer(work, data, slot):
             peak = held(work, nodes)
             print("release", len(procs), clock(), flush=True)
             t = sw.t0 = clock()
+            capture = None
+            if os.getenv("LUNAR_RTP"):
+                from rtp import Capture
+
+                (work / "release.time").write_text(str(t))
+                capture = Capture(stack, work, nodes, t)
             (nodes[1] / "input/release").touch()
             out = nodes[11] / "output"
             done = clear = None
@@ -257,6 +267,8 @@ async def transfer(work, data, slot):
                 samples.append(snapshot(procs))
                 if sw.errors:
                     raise sw.errors[0]
+                if capture:
+                    capture.poll()
                 if not done and (out / "complete").is_file():
                     done = clock()
                 if clock() - last_poll > 0.45:
@@ -281,7 +293,10 @@ async def transfer(work, data, slot):
                 require(clock() - t < max(80, len(data) / 120000), "transfer expired")
             require(not sum(held(work, nodes, True).values()), "late custody")
             await probe(work, "after")
-            require((out / "ground-000000.ts").read_bytes() == data, "Houston file mismatch")
+            if capture:
+                count, data = capture.verify(out)
+            else:
+                require((out / "ground-000000.ts").read_bytes() == data, "Houston file mismatch")
             pkg = (nodes[11] / "pq.package").read_bytes()
             require(
                 (nodes[1] / "pq.source").read_bytes()[:4485] == pkg

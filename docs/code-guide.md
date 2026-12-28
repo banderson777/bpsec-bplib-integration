@@ -605,3 +605,18 @@ switch in `demo/lunar/contact.py`. The checks are in
 `demo/lunar/replay.sh` packages `demo/lunar/index.html` using
 `demo/lunar/plugin.txt` and `demo/lunar/openc3-cosmos-lunarvideo.gemspec`.
 Only the loopback MOC should host the static replay.
+
+## Live RTP playback
+
+The [live lunar report](lunar-live.md) covers the standalone
+`demo/lunar/rtp_input.rs` and `demo/lunar/rtp_output.c` adapters.
+`demo/lunar/rtp.py` manages the paced source and checks the stream.
+`demo/lunar/install.sh` prepares the private runtime.
+`demo/lunar/pass.sh` and `demo/lunar/start.sh` launch each pass.
+`demo/lunar/hub.py` serves local playback. `demo/lunar/liveplayer/install.sh`
+deploys `demo/lunar/liveplayer/index.html` using
+`demo/lunar/liveplayer/plugin.txt` and
+`demo/lunar/liveplayer/openc3-cosmos-lunarlive.gemspec`.
+`demo/lunar/watch.py` samples guest Firefox.
+`demo/lunar/verify_live.py` checks the completed trial.
+`demo/lunar/test_media.py` exercises UDP input, output and invalid records.

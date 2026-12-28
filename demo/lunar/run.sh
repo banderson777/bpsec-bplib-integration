@@ -47,6 +47,15 @@ mapfile -t options < <(sed -nE 's/^C_(DEFINES|INCLUDES) = //p' "$flags" | tr ' '
 cc -shared -fPIC -O2 -Wall -Werror "${options[@]}" demo/moc/monitor.c -o "$T/moc.so"
 cd "$T"
 python3 test_lunar.py
+if [[ ${1:-} == --live ]]; then
+    test -s "$T/suit.webm"
+    cp "$LAB"/{rtp_input.rs,rtp_output.c,rtp.py,hub.py,watch.py,verify_live.py,test_media.py,start.sh,pass.sh,install.sh} .
+    rustc --edition=2021 -O -D warnings rtp_input.rs
+    cc -Wall -Wextra -Werror -std=c11 -O2 rtp_output.c -o rtp_output
+    python3 test_media.py
+    bash install.sh
+    exit
+fi
 sed -e "s/previous = telemetry('CCSDS_SEQUENCE')/previous = telemetry('TIME_MONOTONIC_CNT')/" \
     -e "s/current != previous/(stamp := telemetry('TIME_MONOTONIC_CNT')) is not None and stamp != previous/" \
     "$M/probe.py" > "$T/fresh.py"

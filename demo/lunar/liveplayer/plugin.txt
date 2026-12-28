@@ -1,0 +1,5 @@
+TOOL staticlunarlive "Lunar Live"
+  WINDOW IFRAME
+  URL /tools/staticlunarlive/index.html
+  ICON astro:video
+  DISABLE_ERB true
