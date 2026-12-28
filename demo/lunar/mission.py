@@ -254,7 +254,10 @@ async def transfer(work, data, slot):
             t = sw.t0 = clock()
             capture = None
             if os.getenv("LUNAR_RTP"):
-                from rtp import Capture
+                if os.getenv("LUNAR_CREW") == "3":
+                    from crew.channel import Capture
+                else:
+                    from rtp import Capture
 
                 (work / "release.time").write_text(str(t))
                 capture = Capture(stack, work, nodes, t)
@@ -290,7 +293,7 @@ async def transfer(work, data, slot):
                             break
                     else:
                         clear = None
-                require(clock() - t < max(80, len(data) / 120000), "transfer expired")
+                require(clock() - t < max(80, len(data) / 120000, int(os.getenv("CREW_SECONDS", "0")) + 45), "transfer expired")
             require(not sum(held(work, nodes, True).values()), "late custody")
             await probe(work, "after")
             if capture:

@@ -620,3 +620,14 @@ deploys `demo/lunar/liveplayer/index.html` using
 `demo/lunar/watch.py` samples guest Firefox.
 `demo/lunar/verify_live.py` checks the completed trial.
 `demo/lunar/test_media.py` exercises UDP input, output and invalid records.
+
+## Three-camera channel
+
+See [Live Video](live-video.md) for the COSMOS channel and measurements.
+`demo/lunar/crew/encode.sh` prepares distinct fixtures, `demo/lunar/crew/camera.py`
+paces each source, `demo/lunar/crew/channel.py` supervises capture and
+`demo/lunar/crew/receiver.py` decodes completed frames.
+`demo/lunar/crew/server.py` shares the live pictures and schedules
+`demo/lunar/crew/pass.sh`. `demo/lunar/crew/install.sh` installs
+`demo/lunar/crew/lunar-video.service`, `demo/lunar/crew/index.html`,
+`demo/lunar/crew/plugin.txt` and `demo/lunar/crew/openc3-cosmos-livevideo.gemspec`.

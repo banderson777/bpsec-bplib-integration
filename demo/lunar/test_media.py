@@ -8,14 +8,15 @@ import subprocess as sp
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 
 
-def rtp(n):
+def rtp(n, source=1001):
     """One small dynamic payload with a fixed loopback source."""
-    return struct.pack("!BBHII", 128, 224, n, 123, 1001) + b"frame"
+    return struct.pack("!BBHII", 128, 224, n, 123, source) + b"frame"
 
 
 class Media(unittest.TestCase):
@@ -47,7 +48,20 @@ class Media(unittest.TestCase):
 
     def test_loop(self):
         """Verify byte identity across RTP sequence rollover and an EOF."""
-        packets = [rtp(65535), rtp(0)]
+        self.round_trip([rtp(65535), rtp(0)])
+
+    def test_three_cameras(self):
+        """Allow independent rollover while rejecting unknown or skipped SSRC sequences."""
+        with patch.dict(os.environ, LUNAR_CREW="3"):
+            streams = [(65535, 1001), (1, 1002), (0, 1003), (0, 1001), (2, 1002)]
+            self.round_trip([rtp(n, source) for n, source in streams])
+            for invalid in ([rtp(0, 1004)], [rtp(1), rtp(2, 1002), rtp(3)]):
+                q, status = self.source(invalid)
+                self.assertNotEqual(status, 0)
+                self.assertFalse((q / "eof").exists())
+
+    def round_trip(self, packets):
+        """Pass all datagrams through the Rust queue and C publisher in arrival order."""
         q, status = self.source(packets)
         self.assertEqual(status, 0)
         n = int((q / "eof").read_text())

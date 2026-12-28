@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Clock one simulated camera independently. Reuse short, keyframe-led work scenes."""
+
+import os
+import struct
+import sys
+import time
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gst", "1.0")
+from gi.repository import Gst
+
+
+def read_ivf(path):
+    """Read the trusted, bounded 20 fps VP9 lab fixture."""
+    with path.open("rb") as source:
+        header = source.read(32)
+        if (
+            header[:4] != b"DKIF"
+            or header[8:12] != b"VP90"
+            or struct.unpack_from("<HHII", header, 12) != (512, 384, 20, 1)
+        ):
+            raise ValueError("camera format")
+        frames = []
+        while prefix := source.read(12):
+            length, _ = struct.unpack("<IQ", prefix)
+            if not 0 < length < 200000 or len(frames) >= 600:
+                raise ValueError("camera fixture size")
+            frame = source.read(length)
+            if len(frame) != length:
+                raise ValueError("incomplete frame")
+            frames.append(frame)
+        if not frames:
+            raise ValueError("missing work scene")
+        return frames
+
+
+def main():
+    """Pace previously encoded frames and preserve a continuous RTP clock across loops."""
+    i = int(sys.argv[1])
+    root = Path(os.environ["T"])
+    frames = read_ivf(root / "cameras" / f"{i}.ivf")
+    Gst.init(None)
+    pipeline = Gst.parse_launch(
+        f"appsrc name=cam is-live=true format=time block=true max-bytes=256000 "
+        f"! rtpvp9pay pt=96 mtu=1200 seqnum-offset=64000 timestamp-offset=0 ssrc={1000 + i} "
+        "! identity sleep-time=180 ! udpsink host=127.0.0.1 port=46720 sync=false async=false"
+    )
+    cam = pipeline.get_by_name("cam")
+    cam.set_property(
+        "caps", Gst.Caps.from_string("video/x-vp9,width=512,height=384,framerate=20/1")
+    )
+    pipeline.set_state(Gst.State.PLAYING)
+    start = time.monotonic()
+    n = 0
+    while n < int(os.environ["CREW_SECONDS"]) * 20:
+        if n >= 340 and (root / "close").exists():
+            break
+        time.sleep(max(0, start + n / 20 - time.monotonic()))
+        buf = Gst.Buffer.new_wrapped(frames[n % len(frames)])
+        buf.pts = buf.dts = n * 50000000
+        buf.duration = 50000000
+        if cam.emit("push-buffer", buf) != Gst.FlowReturn.OK:
+            raise RuntimeError("RTP input")
+        n += 1
+    cam.emit("end-of-stream")
+    msg = pipeline.get_bus().timed_pop_filtered(
+        3 * Gst.SECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS
+    )
+    pipeline.set_state(Gst.State.NULL)
+    if not msg or msg.type != Gst.MessageType.EOS:
+        raise RuntimeError("camera EOS")
+    (root / f"sent{i}").write_text(str(n))
+
+
+if __name__ == "__main__":
+    main()

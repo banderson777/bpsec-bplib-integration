@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -21,8 +22,10 @@ int main(void)
     struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(46721),
                               .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     if (fd < 0 || connect(fd, (struct sockaddr *)&dst, sizeof(dst))) return 1;
-    unsigned count = 0, next = 0, packets = 0, idle = 0;
-    unsigned char buf[7581], ssrc[4] = {0};
+    const char *mode = getenv("LUNAR_CREW");
+    int crew = mode && !strcmp(mode, "3");
+    unsigned count = 0, next[3] = {0}, seen[3] = {0}, packets = 0, idle = 0;
+    unsigned char buf[7581], ssrc[3][4] = {{0}};
     for (;;) {
         char path[64];
         snprintf(path, sizeof(path), "ground-%06u.ts", count);
@@ -51,9 +54,13 @@ int main(void)
             if (len < 13 || len > 1500 || len > n - pos ||
                 rtp[0] != 0x80 || (rtp[1] & 127) != 96) return 7;
             unsigned seq = read16(rtp + 2);
-            if (packets && (seq != next || memcmp(ssrc, rtp + 8, 4))) return 8;
-            memcpy(ssrc, rtp + 8, 4);
-            next = (seq + 1) & 65535;
+            unsigned source = (read16(rtp + 8) << 16) | read16(rtp + 10);
+            if (crew && (source < 1001 || source > 1003)) return 8;
+            unsigned ch = crew ? source - 1001 : 0;
+            if (seen[ch] && (seq != next[ch] || memcmp(ssrc[ch], rtp + 8, 4))) return 8;
+            memcpy(ssrc[ch], rtp + 8, 4);
+            seen[ch] = 1;
+            next[ch] = (seq + 1) & 65535;
             if (send(fd, rtp, len, 0) != (ssize_t)len) return 9;
             packets++;
             pos += len;

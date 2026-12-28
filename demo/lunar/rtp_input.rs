@@ -40,8 +40,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     socket.set_read_timeout(Some(Duration::from_millis(5)))?;
     let mut pkt = [0; 1501];
     let mut batch = Vec::with_capacity(7580);
-    let mut seq = None;
-    let mut peer = None;
+    let crew = std::env::var("LUNAR_CREW").as_deref() == Ok("3");
+    let mut seq = [None; 3];
+    let mut peer = [None; 3];
     let mut n = 0;
     let mut last = Instant::now();
     let mut started = last;
@@ -53,13 +54,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if !(13..=1500).contains(&size) || pkt[0] != 0x80 || pkt[1] & 127 != 96 {
                     return Err("unexpected RTP profile".into());
                 }
-                let id = (addr, pkt[8..12].to_vec());
+                let source = u32::from_be_bytes(pkt[8..12].try_into()?);
+                let channel = match (crew, source) {
+                    (false, _) => 0,
+                    (true, 1001..=1003) => (source - 1001) as usize,
+                    _ => return Err("unregistered camera".into()),
+                };
+                let id = (addr, source);
                 let cur = u16::from_be_bytes([pkt[2], pkt[3]]);
-                if peer.as_ref().is_some_and(|p| p != &id) || seq.is_some_and(|s| s != cur) {
+                if peer[channel].as_ref().is_some_and(|p| p != &id)
+                    || seq[channel].is_some_and(|s| s != cur)
+                {
                     return Err("RTP source or sequence changed".into());
                 }
-                seq = Some(cur.wrapping_add(1));
-                peer = Some(id);
+                seq[channel] = Some(cur.wrapping_add(1));
+                peer[channel] = Some(id);
                 last = Instant::now();
                 size
             }

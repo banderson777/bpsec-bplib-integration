@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Share one live lunar transport among local COSMOS viewers. No media archive."""
+
+import json
+import os
+import socket
+import struct
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parent
+RUN = Path(os.environ["XDG_RUNTIME_DIR"]) / "lunar-crew"
+PORT = 46881
+
+
+class Pass:
+    """Run a private DTN network and retire it after verified drain."""
+
+    def __init__(self):
+        """Give this campaign a new session, working directory and isolated sockets."""
+        self.temp = TemporaryDirectory(dir="/var/tmp", prefix="crew-live-")
+        self.path = Path(self.temp.name)
+        self.work = self.path / "pass"
+        self.started = time.monotonic()
+        self.seconds = int(os.getenv("CREW_SECONDS", "180"))
+        self.log = (self.path / "mission.log").open("wb")
+        self.proc = subprocess.Popen(
+            ["bash", ROOT / "pass.sh", self.path],
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
+        )
+        self.close_sent = False
+
+    def ready(self):
+        """Require a first authenticated picture on every input before changing passes."""
+        return all((self.work / f"view{i}").exists() for i in (1, 2, 3))
+
+    def close(self):
+        """End the source feeds but allow the remaining traffic to drain."""
+        if not self.close_sent:
+            (self.path / "close").touch()
+            self.close_sent = True
+
+    def retire(self):
+        """Keep aggregate evidence only, with no session keys, logs or cleartext."""
+        self.log.close()
+        try:
+            if self.proc.returncode:
+                print(
+                    "Pass failed",
+                    (self.path / "mission.log").read_text(errors="replace")[-800:],
+                    flush=True,
+                )
+            else:
+                result = json.loads((self.work / "metrics.json").read_text())
+                result["crew"] = json.loads((self.work / "crew.json").read_text())
+                result["release"] = float((self.work / "release.time").read_text())
+                tmp = RUN / "last.tmp"
+                tmp.write_text(json.dumps(result, indent=2) + "\n")
+                tmp.replace(RUN / "last.json")
+                print("Pass verified", result["crew"], flush=True)
+        finally:
+            self.temp.cleanup()
+
+
+class Channel:
+    """Share a live edge and overlap two isolated campaigns only during renewal."""
+
+    def __init__(self):
+        """Bound concurrent campaigns to two and cap viewers in the request handler."""
+        self.lock = threading.Lock()
+        self.directory = None
+        self.viewers = 0
+        self.idle_since = time.monotonic()
+        self.manager = threading.Thread(target=self.manage, daemon=True)
+        self.manager.start()
+
+    def manage(self):
+        """Keep serving the previous campaign until its replacement has live pictures."""
+        active = []
+        retry = 0
+        while True:
+            time.sleep(0.1)
+            now = time.monotonic()
+            for run in active.copy():
+                if run.proc.poll() is not None:
+                    if self.directory == run.work:
+                        self.directory = None
+                    active.remove(run)
+                    run.retire()
+                    if run.proc.returncode:
+                        retry = now + 4
+                elif now - run.started > run.seconds + 120:
+                    run.proc.terminate()
+            if not self.viewers:
+                if now - self.idle_since > 2:
+                    for run in active:
+                        run.close()
+                continue
+            if active:
+                current = active[-1]
+                if self.directory != current.work and current.ready():
+                    self.directory = current.work
+                    for old in active[:-1]:
+                        old.close()
+                if not current.close_sent and now - current.started < max(
+                    20, current.seconds - 8
+                ):
+                    continue
+            if len(active) < 2 and now >= retry:
+                active.append(Pass())
+                if self.directory is None:
+                    self.directory = active[-1].work
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Allow camera subscriptions only from the local COSMOS tool."""
+
+    def do_GET(self):
+        """Send lengths and latest camera frames without waiting for the other cameras."""
+        origin = self.headers.get("Origin")
+        if (
+            origin not in ("http://127.0.0.1:2900", "http://localhost:2900")
+            or self.headers.get("Host") != f"127.0.0.1:{PORT}"
+            or self.path != "/channel"
+        ):
+            self.send_error(403)
+            return
+        channel = self.server.channel
+        with channel.lock:
+            if channel.viewers >= 4:
+                self.send_error(503)
+                return
+            channel.viewers += 1
+        try:
+            self.connection.settimeout(2)
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            seen = {}
+            heartbeat = 0
+            while True:
+                folder = channel.directory
+                if folder:
+                    for i in range(1, 4):
+                        path = folder / f"view{i}"
+                        try:
+                            tag = path.stat().st_mtime_ns
+                            if tag == seen.get(i):
+                                continue
+                            body = path.read_bytes()
+                        except FileNotFoundError:
+                            continue
+                        if 9 < len(body) < 524288:
+                            self.wfile.write(struct.pack("!I", len(body)) + body)
+                            seen[i] = tag
+                if time.monotonic() >= heartbeat:
+                    self.wfile.write(bytes(4))
+                    heartbeat = time.monotonic() + 0.5
+                time.sleep(0.008)
+        except (TimeoutError, ConnectionError):
+            pass
+        finally:
+            with channel.lock:
+                channel.viewers -= 1
+                if not channel.viewers:
+                    channel.idle_since = time.monotonic()
+
+
+if __name__ == "__main__":
+    RUN.mkdir(mode=0o700, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as http:
+        http.channel = Channel()
+        while http.channel.manager.is_alive():
+            http.timeout = 1
+            http.handle_request()
+        raise RuntimeError("camera supervisor stopped")

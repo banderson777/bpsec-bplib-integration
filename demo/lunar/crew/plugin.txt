@@ -1,0 +1,5 @@
+TOOL staticlivevideo "Live Video"
+  WINDOW IFRAME
+  URL /tools/staticlivevideo/index.html
+  ICON astro:video
+  DISABLE_ERB true

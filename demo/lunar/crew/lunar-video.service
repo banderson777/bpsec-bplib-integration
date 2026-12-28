@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=On-demand lunar helmet feeds for local COSMOS
+After=moc-cosmos.service
+
+[Service]
+Type=simple
+UMask=0077
+ExecStart=/usr/bin/python3 -u %h/dtn-moc/live-video/crew/server.py
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=CREW_SECONDS=180
+
+[Install]
+WantedBy=default.target
