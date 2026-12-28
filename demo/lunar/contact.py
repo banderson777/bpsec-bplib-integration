@@ -1,0 +1,361 @@
+# SPDX-License-Identifier: Apache-2.0
+"""TCPCLv4 loopback contact switch for the concurrent lunar mission."""
+
+import asyncio as aio
+import math
+import struct
+import time
+from collections import Counter, defaultdict
+from statistics import mean
+
+import cbor2
+from test_ion import require
+
+clock = time.monotonic
+EID = {1: 10, 2: 20, 3: 30, 4: 40, 5: 41, 6: 42, 9: 43, 10: 44, 11: 50}
+SITES = {7: (32.54, -106.61), 8: (47.88, 11.08), 9: (40.43, -4.25), 10: (-35.4, 148.98)}
+LIGHT = 299792.458
+RADIUS = 2037.4
+OMEGA = math.sqrt(4902.8 / RADIUS**3) - 2 * math.pi / (27.32 * 86400)
+SPACING = 2 * math.pi / 3 / OMEGA
+DAY = 24.84 * 3600
+
+
+def geometry(epoch, orb, site):
+    """Return lunar elevation, terrestrial elevation and three slant lengths in km."""
+    phi = epoch * OMEGA - (orb - 4) * 2 * math.pi / 3
+    x, y = RADIUS * math.cos(phi), RADIUS * math.sin(phi)
+    moon = math.degrees(math.atan2(x - 1737.4, abs(y)))
+    lat, lon = map(math.radians, SITES[site])
+    cosz = math.cos(lat) * math.cos(math.radians(-106 - 360 * epoch / DAY) - lon)
+    earth = math.degrees(math.atan2(cosz - 6371 / 384400, math.sqrt(1 - cosz * cosz)))
+    offset = math.sin(lat) * math.sin(math.radians(29.56)) + math.cos(lat) * math.cos(
+        math.radians(29.56)
+    ) * math.cos(lon - math.radians(-95.09))
+    fiber = 6371 * math.acos(offset) * 1.35
+    return moon, earth, math.hypot(x - 1737.4, y), math.hypot(384400 - x - 6371 * cosz, y), fiber
+
+
+def passes(day=0):
+    """Schedule four distinct contacts, requiring all three spacecraft each campaign."""
+    import itertools
+
+    options = []
+    for site in SITES:
+        candidates = []
+        for i in range(math.ceil(day * DAY / SPACING), math.ceil((day + 1) * DAY / SPACING)):
+            orb = 4 + i % 3
+            if site == 10 and orb != 6:
+                continue
+            t = i * SPACING
+            el = geometry(t, orb, site)[1]
+            if el >= 20:
+                candidates.append((t, orb, site, el))
+        options.append(candidates)
+    return max(
+        (
+            r
+            for x in itertools.product(*options)
+            for r in [sorted(x)]
+            if len({s[1] for s in x}) == 3
+            and len({s[0] for s in x}) == 4
+            and all(a[1] != b[1] for a, b in zip(r, r[1:]))
+        ),
+        key=lambda x: sum(v[-1] for v in x),
+    )
+
+
+def header(data):
+    """Decode IPN destination and reject missing payloads or unprotected media."""
+    blocks = cbor2.loads(data)
+    primary = blocks[0]
+    require(primary[3][0] == 2 and blocks[-1][0] == 1, "IPN payload expected")
+    dest = primary[3][1][-2]
+    if dest == 50 and primary[3][1][-1] == 1:
+        kinds = {b[0] for b in blocks[1:]}
+        payload = blocks[-1][4]
+        setup = len(payload) == 4485 and payload.startswith(b"BPK1")
+        require(setup or {11, 12} <= kinds, "missing protected media blocks")
+        return dest, "setup" if setup else "media", max(0, len(payload) - 40)
+    require(primary[3][1][-1] == 0 and primary[1] & 2, "expected administrative traffic")
+    return dest, "control", 0
+
+
+def span(v):
+    """Compact min, arithmetic mean, max."""
+    return [round(x, 6) for x in (min(v), mean(v), max(v))] if v else []
+
+
+class Switch:
+    """Bridge native links without ever generating custody signals."""
+
+    def __init__(self, base, slot, external):
+        """Set up private queues, sockets and counters for this campaign."""
+        self.base, self.slot, self.external = base, slot, external
+        self.calendar = passes()
+        self.handled = defaultdict(list)
+        self.readings = defaultdict(list)
+        self.ack_times = defaultdict(list)
+        self.t0 = None
+        self.log = []
+        self.links = defaultdict(list)
+        self.tasks = set()
+        self.out = defaultdict(lambda: aio.Queue(4096))
+        self.live = set()
+        self.errors = []
+        self.events = Counter()
+        self.pending = 0
+        self.peak = 0
+        self.last = clock()
+        self.paths = {}
+        self.services = []
+        self.ground = {k: aio.Queue(2048) for k in [7, 8]}
+
+    def task(self, coro):
+        """Propagate asynchronous exceptions to the experiment supervisor."""
+        t = aio.create_task(coro)
+        self.tasks.add(t)
+
+        def finished(done):
+            """Keep completed tasks from hiding their exceptions."""
+            self.tasks.discard(done)
+            if not done.cancelled() and done.exception():
+                self.errors.append(done.exception())
+
+        t.add_done_callback(finished)
+        return t
+
+    def contact(self, when):
+        """Select the currently visible reserved pair using the mission clock."""
+        elapsed = max(0, when - self.t0)
+        k = int(elapsed / self.slot)
+        while k >= len(self.calendar):
+            self.calendar += passes(len(self.calendar) // 4)
+        t, orb, site, _ = self.calendar[k]
+        epoch = t + elapsed % self.slot
+        m, e, u, d, f = geometry(epoch, orb, site)
+        require(m > 10 and e > 15, "outside visibility")
+        if not self.log or self.log[-1]["slot"] != k:
+            self.log.append(
+                dict(
+                    slot=k,
+                    wall_s=round(elapsed, 4),
+                    epoch_s=round(epoch, 4),
+                    orbiter=orb,
+                    station=site,
+                    moon_deg=round(m, 2),
+                    earth_deg=round(e, 2),
+                    in_flight=self.pending,
+                )
+            )
+            print("contact", self.log[-1], flush=True)
+        return orb, site, u / LIGHT, d / LIGHT, f / 200000
+
+    def link(self, i, j, data, kind, sz, delay):
+        """Schedule one-way propagation independently of subsequent packets."""
+        require(self.pending < 8192, "flight queue exceeded")
+        self.pending += 1
+        self.peak = max(self.pending, self.peak)
+        ts = clock()
+
+        def arrive():
+            """Account for flight time and enqueue at the selected receiver."""
+            self.pending -= 1
+            emitted = clock()
+            self.last = emitted
+            if kind == "media":
+                primary = cbor2.loads(data)[0]
+                self.readings[i, j].append((tuple(primary[6]), sz))
+            self.links[i, j].append([kind, sz, len(data), delay, emitted - ts, ts - self.t0])
+            try:
+                if j in self.ground and i != 11:
+                    self.ground[j].put_nowait((i, data, kind, sz))
+                elif j in self.ground:
+                    dst, _, _ = header(data)
+                    orb = dst - 36
+                    self.link(j, orb, data, kind, sz, self.paths[orb][1])
+                else:
+                    self.out[j, i < j].put_nowait((data, i, ts))
+            except Exception as e:  # noqa: BLE001 - report callbacks to supervisor
+                self.errors.append(e)
+
+        aio.get_running_loop().call_later(delay, arrive)
+
+    async def station(self, j):
+        """Require the external relay's actual output and preserve immutable BP blocks."""
+        while True:
+            i, data, kind, sz = await self.ground[j].get()
+            start = clock()
+            result = await aio.to_thread(self.external[j], data)
+            a, b = map(cbor2.loads, (data, result))
+            require(
+                a[0] == b[0]
+                and [x for x in a[1:] if x[0] not in (6, 7, 10)]
+                == [x for x in b[1:] if x[0] not in (6, 7, 10)],
+                "ground changed immutable blocks",
+            )
+            self.handled[j].append(1000 * (clock() - start))
+            self.link(j, 11, result, kind, sz, self.paths[i][2])
+
+    def route(self, i, wire):
+        """Route by validated destination, retaining reverse paths across handovers."""
+        dest, kind, sz = header(wire)
+        require(self.t0 is not None, "unexpected traffic before release")
+        now = clock()
+        if kind == "control":
+            j = next(n for n in EID if EID[n] == dest)
+            if i == 11 and j <= 6:
+                site, _d, f, _ = self.paths[j]
+                require(site in (7, 8), "wrong return route")
+                self.link(i, site, wire, kind, sz, f)
+                return
+            if i == 11:
+                delay = self.earth[j]
+            elif i in (9, 10):
+                delay = self.paths[j][1]
+            elif i in (4, 5, 6):
+                delay = self.paths[i][3]
+            else:
+                delay = (1 if i == 2 else 18) / LIGHT
+        elif i < 3:
+            j, delay = i + 1, (1 if i == 1 else 18) / LIGHT
+        elif i == 3:
+            j, site, delay, space, fiber = self.contact(now)
+            self.paths[j] = site, space, fiber, delay
+            self.earth[site] = fiber
+        elif i in (4, 5, 6):
+            j, delay, _, _ = self.paths[i]
+        elif i in (9, 10):
+            j, delay = 11, self.earth[i]
+        else:
+            raise ValueError("unrouted node")
+        self.link(i, j, wire, kind, sz, delay)
+
+    async def session(self, i, forward, peer, r, w):
+        """Terminate local TCPCL framing only. The BP custodian remains the remote node."""
+        read = r.readexactly
+        eid = f"ipn:{peer}.0".encode()
+        hello = b"dtn!\x04\x00"
+        init = struct.pack("!BHQQH", 7, 0, 16384, 17000, len(eid)) + eid + bytes(4)
+        if forward:
+            w.write(hello)
+        require(await read(6) == hello, "contact header")
+        if not forward:
+            w.write(hello)
+        if forward:
+            w.write(init)
+        typ, _, segment, transfer, n = struct.unpack("!BHQQH", await read(21))
+        require(typ == 7 and min(segment, transfer) >= 8192 and n <= 64, "session parameters")
+        identity = await read(n)
+        require(
+            identity == f"ipn:{EID[i]}.0".encode() and await read(4) == bytes(4),
+            f"contact identity {i} {identity!r}",
+        )
+        if not forward:
+            w.write(init)
+        key = i, forward
+        require(key not in self.live, "overlapping TCPCL sessions")
+        self.live.add(key)
+        q = self.out[key]
+        ack = None
+
+        async def send():
+            """Wait for local TCPCL transfer confirmation before reusing the slot."""
+            tag = 0
+            nonlocal ack
+            while True:
+                packet, origin, sent = await q.get()
+                ack = (tag, len(packet), aio.Event())
+                w.write(struct.pack("!BBQIQ", 1, 3, tag, 0, len(packet)) + packet)
+                await w.drain()
+                await aio.wait_for(ack[2].wait(), 10)
+                self.ack_times[origin, i].append(1000 * (clock() - sent))
+                tag += 1
+
+        sender = aio.create_task(send())
+        try:
+            while True:
+                frame = (await read(1))[0]
+                if frame == 4:
+                    continue
+                if frame == 5:
+                    await read(2)
+                    return
+                if frame == 2:
+                    flags, tag, n = struct.unpack("!BQQ", await read(17))
+                    require(
+                        ack and flags == 3 and (tag, n) == ack[:2], "transfer acknowledgment mismatch"
+                    )
+                    ack[2].set()
+                elif frame == 1:
+                    flags, tag, ext = struct.unpack("!BQI", await read(13))
+                    require(flags == 3 and ext in (0, 13), "unexpected segment")
+                    extra = await read(ext)
+                    n = int.from_bytes(await read(8), "big")
+                    require(
+                        0 < n <= 16384
+                        and (
+                            not extra
+                            or (extra[1:5] == b"\0\1\0\10" and int.from_bytes(extra[5:], "big") == n)
+                        ),
+                        "invalid transfer",
+                    )
+                    self.route(i, await read(n))
+                    w.write(struct.pack("!BBQQ", 2, 3, tag, n))
+                    await w.drain()
+                else:
+                    raise ValueError((i, "TCPCL message", frame))
+                if sender.done():
+                    sender.result()
+        finally:
+            self.live.discard(key)
+            if ack and not ack[2].is_set():
+                self.events["unconfirmed_local"] += 1
+            sender.cancel()
+            await aio.gather(sender, return_exceptions=True)
+
+    async def serve(self, i, forward, peer, r, w):
+        """Record orderly closes and permit the flight stacks to reconnect."""
+        try:
+            await self.session(i, forward, peer, r, w)
+        except (aio.IncompleteReadError, ConnectionError, TimeoutError):
+            self.events[f"closed_{i}"] += 1
+        finally:
+            w.close()
+            await aio.gather(w.wait_closed(), return_exceptions=True)
+
+    async def dial(self, i, peer, port):
+        """Wait for a native induct and reconnect on session limits."""
+        while True:
+            try:
+                r, w = await aio.open_connection("127.0.0.1", port)
+            except OSError:
+                await aio.sleep(0.08)
+                continue
+            await self.serve(i, True, peer, r, w)
+            await aio.sleep(0.04)
+
+    async def start(self):
+        """Connect each node on dedicated loopback ports."""
+        self.earth = {}
+        for i, peer in [(1, 20), (2, 30), (3, 40), (4, 50), (5, 50), (6, 50), (9, 50), (10, 50)]:
+            self.services.append(
+                await aio.start_server(
+                    lambda r, w, i=i, p=peer: self.task(self.serve(i, False, p, r, w)) and None,
+                    "127.0.0.1",
+                    self.base + 10 * i + 1,
+                )
+            )
+        for i, peer in [(2, 10), (3, 20), (4, 30), (5, 30), (6, 30), (9, 40), (10, 42), (11, 40)]:
+            self.task(self.dial(i, peer, self.base + 10 * i))
+        for j in self.ground:
+            self.task(self.station(j))
+
+    async def close(self):
+        """Close the lab sockets before reaping native children."""
+        for server in self.services:
+            server.close()
+        tasks = list(self.tasks)
+        for task in tasks:
+            task.cancel()
+        await aio.gather(*tasks, return_exceptions=True)

@@ -594,3 +594,14 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/moc/units.sh`, `demo/moc/start-stack.sh` and `demo/moc/monitor.sh` launch the services. `demo/moc/first_login.py` initializes access. `demo/moc/probe.py` and `demo/moc/check_delivery.py` verify fresh telemetry and five-node delivery.
 - [Five-node flight SPP](spp-flight.md) uses `demo/moc/run_spp.sh` to attach the test mission to the active operator. `demo/spp_flight.py` coordinates ION, file verification, custody drain and resource observations. `scripts/spp_meter.c` records packet timestamps without payloads.
 - [C SPP buffering and qualification](spp-receive.md) covers configurable receive limits. Use `demo/report_spp_receive.py` to check for loss and regenerate the tables.
+
+## Concurrent lunar video mission
+
+See [Houston replay and the 11-node measurements](lunar11.md).
+`demo/lunar/run.sh` builds disposable sources with `demo/lunar/lab.patch`,
+then `demo/lunar/mission.py` launches the mission with the delayed TCPCL
+switch in `demo/lunar/contact.py`. The checks are in
+`demo/lunar/test_lunar.py` and `demo/lunar/verify_suit.rs`.
+`demo/lunar/replay.sh` packages `demo/lunar/index.html` using
+`demo/lunar/plugin.txt` and `demo/lunar/openc3-cosmos-lunarvideo.gemspec`.
+Only the loopback MOC should host the static replay.

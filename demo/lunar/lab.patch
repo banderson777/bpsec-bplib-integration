@@ -1,0 +1,167 @@
+--- a/rust/crypto/src/bpk1.rs
++++ b/rust/crypto/src/bpk1.rs
+@@ -228,3 +228,25 @@
+     check_source(session, &state)?;
+     Ok((packet, sha256(&keys)))
+ }
++
++/// Verify the signed transfer setup at a relay with only public pins.
++pub fn verify_relay(packet: &[u8]) -> Result<()> {
++    let session = &<[u8;16]>::try_from(fs::read("session")?.as_slice())?;
++    let sign = PKey::public_key_from_pem(&fs::read("sign.pub")?)?;
++    let kem = PKey::public_key_from_pem(&fs::read("kem.pub")?)?;
++    if !sign.is_a(KeyType::ML_DSA_65)
++        || !kem.is_a(KeyType::ML_KEM_768)
++        || packet.len() != SIZE
++        || packet[..88]
++            != header(
++                session,
++                &sign.public_key_to_der()?,
++                &kem.public_key_to_der()?,
++            )
++        || !Verifier::new_without_digest(&sign)?
++            .verify_oneshot(&packet[SIGNED..], &packet[..SIGNED])?
++    {
++        return Err("invalid BPK1 signature, identity or session".into());
++    }
++    Ok(())
++}
+--- a/rust/examples/Makefile.cfs
++++ b/rust/examples/Makefile.cfs
+@@ -11,7 +11,7 @@
+ BPNODE_PAUSE ?= 1
+ BPNODE_STCP ?= 1
+ BPNODE_TCPCL ?= 1
+-BPNODE_FEATURES := --no-default-features --features software
++BPNODE_FEATURES := --no-default-features --features software,pq
+ ifeq ($(BPNODE_PAUSE),1)
+ BPNODE_FEATURES += --features pause
+ else ifneq ($(BPNODE_PAUSE),0)
+--- a/rust/src/bpsec.rs
++++ b/rust/src/bpsec.rs
+@@ -73,6 +73,7 @@
+     payload_flags: u64,
+     security: Option<(u64, &'a [u8])>,
+     combined: bool,
++    signed_setup: bool,
+     highest: u64,
+     custody: Option<CustodyLocation>,
+ }
+@@ -227,7 +228,7 @@
+ /// Read primary metadata from a checked protected custody bundle without opening its payload.
+ pub fn protected_custody_metadata(wire: &[u8]) -> Result<Bundle<'_>, &'static str> {
+     let layout = parse_relay(wire)?;
+-    if layout.custody.is_none() || (layout.security.is_none() && !layout.combined) {
++    if layout.custody.is_none() || (layout.security.is_none() && !layout.combined && !layout.signed_setup) {
+         return Err("expected a protected custody bundle");
+     }
+     Ok(Bundle {
+@@ -441,7 +442,7 @@
+ pub fn validate_reception(wire: &[u8]) -> Result<(), &'static str> {
+     let layout = parse_relay(wire)?;
+     layout.custody.ok_or("missing custody block")?;
+-    if !layout.combined {
++    if !layout.combined && !layout.signed_setup {
+         decode_lab_asb(
+             layout.security.ok_or("missing BCB")?.1,
+             layout.subject.source,
+@@ -461,7 +462,7 @@
+     let layout = parse_relay(wire)?;
+     let (start, end, number, flags, crc, previous) =
+         layout.custody.ok_or("missing custody block")?;
+-    if layout.security.is_none() && !layout.combined {
++    if layout.security.is_none() && !layout.combined && !layout.signed_setup {
+         return Err("missing BCB");
+     }
+     let block = replacement.encode(number, flags, crc);
+@@ -657,7 +658,7 @@
+ /// security targets. Rebuild just its data and CRC for exact replay comparison.
+ pub(crate) fn transit_age(wire: &[u8]) -> Result<Option<TransitAge>, &'static str> {
+     let layout = parse_relay(wire)?;
+-    if !layout.combined {
++    if !layout.combined && !layout.signed_setup {
+         decode_lab_asb(
+             layout.security.ok_or("missing BCB")?.1,
+             layout.subject.source,
+@@ -1008,7 +1009,18 @@
+             return parse_blocks(wire, Mode::Protected, Some(offset));
+         }
+     }
+-    parse(wire)
++    let layout = parse(wire)?;
++    #[cfg(feature="pq")]
++    if layout.security.is_none() && layout.custody.is_some()
++        && std::env::var_os("RUST_BPNODE_SIGNED_SETUP").as_deref() == Some(std::ffi::OsStr::new("1"))
++        && layout.payload.starts_with(b"BPK1") {
++        if layout.subject.source != Ipn(10,1) || layout.destination != Ipn(50,1) {
++            return Err("wrong setup endpoints");
++        }
++        bpsec_crypto::bpk1::verify_relay(layout.payload).map_err(|_| "invalid signed setup")?;
++        return Ok(Layout { signed_setup: true, ..layout });
++    }
++    Ok(layout)
+ }
+ 
+ /// Parse the lab block layout and allow CRC-free mutable extensions in plain mode.
+@@ -1127,6 +1139,7 @@
+                     payload_flags: flags,
+                     security,
+                     combined: combined_offset.is_some(),
++                    signed_setup: false,
+                     highest,
+                     custody,
+                 });
+--- a/src/BSL/src/bsl/dynamic/HostInterface.c
++++ b/src/BSL/src/bsl/dynamic/HostInterface.c
+@@ -259,7 +259,7 @@
+ 
+ bool BSL_LogIsEnabledFor(int severity)
+ {
+-    if ((severity < LOG_CRIT) || (severity > LOG_DEBUG))
++    if ((severity < LOG_CRIT) || (severity > LOG_ERR))
+     {
+         // not valid
+         return false;
+--- a/src/bpnode/fsw/src/bpnode_demo.c
++++ b/src/bpnode/fsw/src/bpnode_demo.c
+@@ -396,6 +396,15 @@
+         node = (unsigned)(*value - '0');
+     else return CFE_ES_BAD_ARGUMENT;
+     identity = lunar ? lunar_identity[node] : node * 10;
++    unsigned previous_lab = node > 1 ? (node-1)*10 : 0;
++    if (node == 4 && getenv("LAB_EID")) {
++        identity = (unsigned)strtoul(getenv("LAB_EID"), NULL, 10);
++        if (identity < 40 || identity > 43) return CFE_ES_BAD_ARGUMENT;
++    }
++    if (node >= 4 && getenv("LAB_PREVIOUS")) {
++        previous_lab = (unsigned)strtoul(getenv("LAB_PREVIOUS"), NULL, 10);
++        if (previous_lab < 40 || previous_lab > 44) return CFE_ES_BAD_ARGUMENT;
++    }
+     source_node = lunar ? node <= 4 : node == 1;
+     sink_node = lunar ? node >= 7 : node == 5;
+     /* Earth stations, the simulated cloud and MOCs are ground roles. */
+@@ -688,7 +697,7 @@
+         entry->CLAType = BPLib_TCP_CLA;
+         /* A 64-bundle window can take several wakeups to cross a contact.
+          * Allow downstream custody processing before sending it again. */
+-        entry->RetransmitTimeout = 30000;
++        entry->RetransmitTimeout = (node == 4 && identity != 43) ? 6000 : 1000;
+         entry->CSTimeTrigger = 1000;
+         entry->CSSizeTrigger = BPLIB_MINIMUM_ENCODED_CCS_LEN + 10;
+         entry->IngressBitsPerCycle = entry->EgressBitsPerCycle = 20000000;
+@@ -738,7 +747,7 @@
+         {
+             strcpy(entry->ClaInAddr, "127.0.0.1"); entry->ClaInPort = base + node;
+             /* Each hop sends its custody report back to its immediate peer. */
+-            entry->DestEIDs[0] = pattern((node - 1) * 10, (node - 1) * 10, 0, 0);
++            entry->DestEIDs[0] = pattern(previous_lab, node == 5 ? 44 : (identity == 43 ? 42 : previous_lab), 0, 0);
+         }
+         else
+         {
+--- a/src/cfs-buildconfig/global_build_options.cmake
++++ b/src/cfs-buildconfig/global_build_options.cmake
+@@ -46,3 +46,4 @@
+   -Wno-stringop-overflow   # Inhibit string operation overflow warnings
+   -Wno-stringop-truncation # Inhibit string operation truncation warnings
+ )
++set(BPNODE_PQ ON CACHE BOOL "Lab endpoint key delivery" FORCE)

@@ -69,6 +69,8 @@ follow the separate-terminal instructions below.
 [Mixed C and Rust protected LTP tests](docs/ltp-interop.md) · [Lunar LTP timers, segmentation and outage tests](docs/ltp-lunar.md)
 
 [EPP for BP or LTP](docs/epp.md) and [LTP/UDP](docs/ltp.md) are disabled by default.
+[11-node lunar video, orbital handovers and the COSMOS player](docs/lunar11.md)
+
 [Five-node SPP flight mission, ION and live COSMOS results](docs/spp-flight.md)
 [SPP receive buffering, burst results and resource limits](docs/spp-receive.md)
 See the [standalone SPP and ION tests](docs/spp.md) and [live COSMOS mission operations setup](docs/cosmos-moc.md).

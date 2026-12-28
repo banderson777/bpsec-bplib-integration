@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Houston | Lunar Video</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101c27;color:#f3f8fc;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:clamp(16px,3vw,42px)}
+header,section{display:flex;justify-content:space-between;align-items:center;gap:18px}
+header{border-bottom:1px solid #395263;padding-bottom:18px;margin-bottom:24px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,34px);font-weight:520}h2{font-size:19px;margin:18px 0 8px}
+small{font:600 13px monospace;letter-spacing:.11em;color:#8bc8ed}
+output{color:#70e0bb;font-weight:600}
+.player{width:min(62%,64vh)}
+button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-width:160px;padding:12px 18px;font:700 17px system-ui;color:#072337;background:#83e7cd;border:0;border-radius:7px;cursor:pointer}
+button:hover{background:#b3f4e4}button:focus-visible{outline:3px solid white;outline-offset:3px}
+.playbar{display:flex;align-items:center;gap:16px;margin-bottom:14px;flex-wrap:wrap}
+#state{font-size:15px;color:#c5d9e9}
+video{display:block;aspect-ratio:1;width:100%;background:black;object-fit:contain}
+aside{flex:1;min-width:265px;padding:0 1.5vw}p,dt{color:#b4cbd9}
+dl{display:grid;grid-template-columns:1fr auto;gap:9px}
+dd{font-variant-numeric:tabular-nums;margin:0}
+ol{padding:0;list-style:none;margin:8px 0}
+li{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #2d4353}
+code{overflow-wrap:anywhere;font-size:13px;color:#adc3d1}
+@media(max-width:760px){section{flex-direction:column} .player,aside{width:100%}}
+</style>
+<main>
+<header><div><small>HOUSTON &nbsp; / &nbsp; DTN MISSION OPERATIONS</small>
+<h1>Helmet camera replay</h1></div><output>SHA-256 verified</output></header>
+<section><div class="player">
+<div class="playbar"><button type="button" id="play" aria-controls="clip">▶ Play video</button>
+<span id="state" role="status">30 seconds · Ready</span></div>
+<video id="clip" controls playsinline preload="metadata" src="./helmet.webm">A WebM-capable browser is required.</video></div>
+<aside><small>LUNAR SURFACE &nbsp; → &nbsp; EARTH</small>
+<h2>Received at Node 11</h2><p>Simulation using the 30-second lunar test clip. This replay comes from the file delivered to Houston.</p>
+<dl><dt>Source file</dt><dd>73,764,301 bytes</dd>
+<dt>Delivery</dt><dd>@SECONDS@ s</dd><dt>File goodput</dt><dd>@RATE@ Mbps</dd>
+<dt>Route changes</dt><dd>@SWITCHES@</dd></dl>
+<h2>Ground stations</h2>
+<ol><li>White Sands <b>HDTN</b></li><li>Weilheim <b>µD3TN</b></li><li>Madrid <b>C BPLib</b></li><li>Canberra <b>Rust BPLib</b></li></ol>
+<h2>Original MP4 digest</h2><code>@DIGEST@</code>
+<p>WebM playback copy · Original MP4 in the guest Videos folder</p></aside>
+</section></main>
+<script>
+const video = document.getElementById('clip');
+const button = document.getElementById('play');
+const state = document.getElementById('state');
+function show(label, message) {
+  button.textContent = label;
+  state.textContent = message;
+}
+button.addEventListener('click', async () => {
+  if (!video.paused) {
+    video.pause();
+    return;
+  }
+  try {
+    await video.play();
+  } catch {
+    show('▶ Retry video', 'Cannot play the file. Open the MP4 in Videos.');
+  }
+});
+video.addEventListener('playing', () => show('Ⅱ Pause video', 'Playing'));
+video.addEventListener('pause', () => show('▶ Play video', 'Paused'));
+video.addEventListener('ended', () => show('▶ Replay video', 'Finished'));
+video.addEventListener('error', () => show('▶ Retry video', 'Playback unavailable. Open the MP4 in Videos.'));
+</script></html>
