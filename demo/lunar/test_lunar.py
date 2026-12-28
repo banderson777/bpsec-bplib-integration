@@ -8,7 +8,54 @@ from pathlib import Path
 import cbor2
 from test_ion import require
 
-from contact import LIGHT, Switch, geometry, header, passes, span
+from contact import LIGHT, OrbitalCustody, Switch, geometry, header, passes, span
+
+
+def offer(number, source=10):
+    """Build just the primary and custody fields used by the trace."""
+    primary = [7, 0, 0, None, [2, [source, 1]], None, [0, number]]
+    block = [13, 2, 0, 0, cbor2.dumps([number, 1, [2, [30, 0]]])]
+    return cbor2.dumps([primary, block, [1]])
+
+
+def signal(start, runs, code=1):
+    """Construct one consolidated custody disposition."""
+    payload = cbor2.dumps([13, {code: [[1, start, runs]]}])
+    return cbor2.dumps([[], [1, 1, 0, 0, payload]])
+
+
+class CustodyTrace(unittest.TestCase):
+    """Check identity across handovers, sparse CCS reports and invalid sequences."""
+
+    def test_handover(self):
+        """A late report must not erase or double-count a cross-orbiter retry."""
+        trace = OrbitalCustody()
+        for number in range(4):
+            trace.offer(4, offer(number), 0)
+        trace.signal(signal(0, [1, 2, 1]), 0.25)
+        trace.offer(4, offer(0), 1)
+        trace.offer(5, offer(1), 1.125)
+        trace.signal(signal(0, [4]), 1.25)
+        summary = trace.summary()
+        self.assertEqual(summary["unique"], 4)
+        self.assertEqual(summary["accepted"], 4)
+        self.assertEqual(summary["same_orbiter"], 1)
+        self.assertEqual(summary["different_orbiter"], 1)
+        self.assertEqual(summary["after_report"], 1)
+        self.assertEqual(summary["retry_ms"], [1000, 1062.5, 1125])
+        self.assertEqual(summary["first_accept_ms"], [250, 750, 1250])
+        self.assertEqual(summary["accept_at_least_1s"], 2)
+
+    def test_invalid(self):
+        """Never treat an unknown, ambiguous or refused record as accepted."""
+        trace = OrbitalCustody()
+        trace.offer(4, offer(0), 0)
+        with self.assertRaises(AssertionError):
+            trace.offer(4, offer(0, source=11), 0.1)
+        for wire in [signal(1, [1]), signal(0, [0]), signal(0, [1, 1]), signal(0, [1], -1)]:
+            with self.assertRaises(AssertionError):
+                trace.signal(wire, 0.2)
+        self.assertEqual(trace.summary()["accepted"], 0)
 
 
 class Lunar(unittest.TestCase):

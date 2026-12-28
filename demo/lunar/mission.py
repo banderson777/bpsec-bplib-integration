@@ -203,6 +203,8 @@ def boot(stack, work, nodes, i):
             env["LAB_SUIT"] = str(EID[i])
         if INDEPENDENT and i == 11:
             env["LAB_HOUSTON"] = "1"
+        if INDEPENDENT and i == 4 and os.getenv("LUNAR_DROP_FIRST_ORBITAL_CCS") == "1":
+            env["BPNODE_DEMO_DROP_CCS"] = "1"
         if role == 4:
             env["LAB_EID"] = str(EID[i])
         if i in (9, 11):
@@ -463,6 +465,17 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         contacts=sw.log,
         cosmos=bool(os.getenv("LIVE_COSMOS")),
     )
+    if sw.orbital:
+        result["orbital_custody"] = audit = sw.orbital.summary()
+        result["drop_first_orbital_ccs"] = os.getenv("LUNAR_DROP_FIRST_ORBITAL_CCS") == "1"
+        require(audit["unique"] == audit["accepted"] == result["records"], "orbital coverage")
+        require(
+            sum(links[f"3-{n}"]["packets"] for n in (4, 5, 6))
+            == audit["unique"] + audit["repeats"],
+            "orbital transmission accounting",
+        )
+        if result["drop_first_orbital_ccs"]:
+            require(audit["repeats"] > 0, "missing retry after dropped custody signal")
     (work / "metrics.json").write_text(json.dumps(result, indent=2) + "\n")
     print("PASS", delivery, drain, flush=True)
 

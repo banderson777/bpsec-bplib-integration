@@ -1,0 +1,7213 @@
+{
+  "bridge_ms": {
+    "7": [
+      0.231509,
+      0.689051,
+      74.740413
+    ],
+    "8": [
+      0.261123,
+      0.712023,
+      13.944184
+    ]
+  },
+  "load": [
+    2.97216796875,
+    2.873046875,
+    1.91455078125
+  ],
+  "intervals": 1789,
+  "octets": 51729561,
+  "records": 12545,
+  "independent_sources": 3,
+  "selinux_types": {
+    "7": "container_runtime_t",
+    "8": "container_runtime_t",
+    "13": "container_runtime_t",
+    "12": "container_runtime_t",
+    "11": "container_runtime_t",
+    "10": "container_runtime_t",
+    "9": "container_runtime_t",
+    "6": "container_runtime_t",
+    "5": "container_runtime_t",
+    "4": "container_runtime_t",
+    "3": "container_runtime_t",
+    "2": "container_runtime_t",
+    "1": "container_runtime_t"
+  },
+  "nodes_rss_mib": [
+    270.699219,
+    324.150714,
+    332.449219
+  ],
+  "cpu_pct": [
+    0.0,
+    48.896251,
+    137.339333
+  ],
+  "final_pending": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "9": 0,
+    "10": 0,
+    "11": 0,
+    "12": 0,
+    "13": 0
+  },
+  "storage_check": "ok",
+  "distinct_sessions_and_keys": true,
+  "sqlite_bytes": 78395536,
+  "delivery_s": 181.72353135200683,
+  "drain_s": 183.0935361669981,
+  "mbps": 2.2772861880962445,
+  "sha256": "e48d9d5d8b12cfe3b28d486806261bf74b7be5e5d54ce11e6e55b51165e0fe23",
+  "usage": {
+    "7": {
+      "cpu_pct": [
+        0.0,
+        0.451619,
+        19.883556
+      ],
+      "weighted_cpu_pct": 0.45366028151045584,
+      "rss_mib": [
+        22.230469,
+        36.461313,
+        43.429688
+      ],
+      "initial_rss": 23310336,
+      "threads": [
+        22,
+        22,
+        22
+      ],
+      "peak_pending": null
+    },
+    "8": {
+      "cpu_pct": [
+        0.0,
+        0.238609,
+        9.947533
+      ],
+      "weighted_cpu_pct": 0.24303229366631565,
+      "rss_mib": [
+        2.582031,
+        2.732869,
+        2.832031
+      ],
+      "initial_rss": 2707456,
+      "threads": [
+        11,
+        11,
+        11
+      ],
+      "peak_pending": null
+    },
+    "13": {
+      "cpu_pct": [
+        0.0,
+        4.721469,
+        19.890876
+      ],
+      "weighted_cpu_pct": 4.74183008531167,
+      "rss_mib": [
+        24.585938,
+        30.296126,
+        30.339844
+      ],
+      "initial_rss": 25780224,
+      "threads": [
+        25,
+        25,
+        25
+      ],
+      "peak_pending": 4
+    },
+    "12": {
+      "cpu_pct": [
+        0.0,
+        4.731836,
+        19.904365
+      ],
+      "weighted_cpu_pct": 4.74183008531167,
+      "rss_mib": [
+        24.765625,
+        30.416749,
+        30.511719
+      ],
+      "initial_rss": 25968640,
+      "threads": [
+        25,
+        25,
+        25
+      ],
+      "peak_pending": 4
+    },
+    "11": {
+      "cpu_pct": [
+        0.0,
+        6.467756,
+        49.32985
+      ],
+      "weighted_cpu_pct": 6.491662599709143,
+      "rss_mib": [
+        24.445312,
+        30.056809,
+        30.117188
+      ],
+      "initial_rss": 25632768,
+      "threads": [
+        25,
+        25,
+        25
+      ],
+      "peak_pending": 0
+    },
+    "10": {
+      "cpu_pct": [
+        0.0,
+        2.146664,
+        19.908026
+      ],
+      "weighted_cpu_pct": 2.1386841842635778,
+      "rss_mib": [
+        11.847656,
+        13.38137,
+        13.964844
+      ],
+      "initial_rss": 12423168,
+      "threads": [
+        18,
+        18,
+        18
+      ],
+      "peak_pending": 51
+    },
+    "9": {
+      "cpu_pct": [
+        0.0,
+        2.641848,
+        19.882211
+      ],
+      "weighted_cpu_pct": 2.6463516421443263,
+      "rss_mib": [
+        24.503906,
+        25.698909,
+        25.863281
+      ],
+      "initial_rss": 25694208,
+      "threads": [
+        26,
+        26,
+        26
+      ],
+      "peak_pending": 37
+    },
+    "6": {
+      "cpu_pct": [
+        0.0,
+        3.491594,
+        19.88612
+      ],
+      "weighted_cpu_pct": 3.4942643111579166,
+      "rss_mib": [
+        24.714844,
+        26.775061,
+        27.03125
+      ],
+      "initial_rss": 25915392,
+      "threads": [
+        26,
+        26,
+        26
+      ],
+      "peak_pending": 202
+    },
+    "5": {
+      "cpu_pct": [
+        0.0,
+        2.980912,
+        19.910576
+      ],
+      "weighted_cpu_pct": 2.9865968532771676,
+      "rss_mib": [
+        24.730469,
+        26.730399,
+        26.980469
+      ],
+      "initial_rss": 25931776,
+      "threads": [
+        26,
+        26,
+        26
+      ],
+      "peak_pending": 208
+    },
+    "4": {
+      "cpu_pct": [
+        0.0,
+        3.188762,
+        19.899211
+      ],
+      "weighted_cpu_pct": 3.191824123484279,
+      "rss_mib": [
+        24.5,
+        26.750297,
+        26.945312
+      ],
+      "initial_rss": 25690112,
+      "threads": [
+        26,
+        26,
+        26
+      ],
+      "peak_pending": 209
+    },
+    "3": {
+      "cpu_pct": [
+        0.0,
+        5.441509,
+        19.90295
+      ],
+      "weighted_cpu_pct": 5.4493240957625,
+      "rss_mib": [
+        24.832031,
+        25.587129,
+        25.707031
+      ],
+      "initial_rss": 26038272,
+      "threads": [
+        26,
+        26,
+        26
+      ],
+      "peak_pending": 25
+    },
+    "2": {
+      "cpu_pct": [
+        0.0,
+        7.719275,
+        34.839741
+      ],
+      "weighted_cpu_pct": 7.733827656225866,
+      "rss_mib": [
+        12.304688,
+        18.773374,
+        19.167969
+      ],
+      "initial_rss": 12902400,
+      "threads": [
+        20,
+        20,
+        20
+      ],
+      "peak_pending": 31
+    },
+    "1": {
+      "cpu_pct": [
+        0.0,
+        4.674399,
+        19.903378
+      ],
+      "weighted_cpu_pct": 4.687822908941377,
+      "rss_mib": [
+        24.65625,
+        30.490309,
+        30.527344
+      ],
+      "initial_rss": 25853952,
+      "threads": [
+        25,
+        25,
+        25
+      ],
+      "peak_pending": 3
+    }
+  },
+  "links": {
+    "1-2": {
+      "packets": 4118,
+      "setup": 1,
+      "media": 4117,
+      "repeated_media": 0,
+      "payload": 17556177,
+      "bp": 18889985,
+      "delay_ms": [
+        0.003336,
+        0.003336,
+        0.003336
+      ],
+      "observed_ms": [
+        0.016203,
+        0.111539,
+        73.95677
+      ],
+      "active_s": 180.11003719299333,
+      "ack_ms": [
+        1.357677,
+        3.860116,
+        126.292901
+      ],
+      "useful_bytes": 17556177,
+      "efficiency_pct": 91.60249052326064,
+      "rate_mbps": [
+        0.118296,
+        0.834916,
+        1.0864
+      ]
+    },
+    "2-1": {
+      "packets": 4118,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 275626,
+      "delay_ms": [
+        0.003336,
+        0.003336,
+        0.003336
+      ],
+      "observed_ms": [
+        0.014836,
+        0.129183,
+        23.233364
+      ],
+      "active_s": 180.0457492209971,
+      "ack_ms": [
+        0.142784,
+        17.993203,
+        50.192724
+      ],
+      "useful_bytes": 0
+    },
+    "2-3": {
+      "packets": 12545,
+      "setup": 3,
+      "media": 12542,
+      "repeated_media": 0,
+      "payload": 51729561,
+      "bp": 55798422,
+      "delay_ms": [
+        0.060042,
+        0.060042,
+        0.060042
+      ],
+      "observed_ms": [
+        0.065043,
+        0.66202,
+        19.043544
+      ],
+      "active_s": 180.08565506202285,
+      "ack_ms": [
+        0.151559,
+        10.756706,
+        111.237238
+      ],
+      "useful_bytes": 51729561,
+      "efficiency_pct": 92.63406620639579,
+      "rate_mbps": [
+        0.339104,
+        2.466229,
+        2.841808
+      ]
+    },
+    "2-12": {
+      "packets": 4234,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 283398,
+      "delay_ms": [
+        0.003336,
+        0.003336,
+        0.003336
+      ],
+      "observed_ms": [
+        0.018004,
+        0.107605,
+        12.399819
+      ],
+      "active_s": 180.07609435298946,
+      "ack_ms": [
+        0.162708,
+        17.573037,
+        48.513921
+      ],
+      "useful_bytes": 0
+    },
+    "2-13": {
+      "packets": 4193,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 280651,
+      "delay_ms": [
+        0.003336,
+        0.003336,
+        0.003336
+      ],
+      "observed_ms": [
+        0.018325,
+        0.107611,
+        19.516524
+      ],
+      "active_s": 180.08765053001116,
+      "ack_ms": [
+        0.118036,
+        17.809737,
+        46.585469
+      ],
+      "useful_bytes": 0
+    },
+    "3-2": {
+      "packets": 678,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 44491,
+      "delay_ms": [
+        0.060042,
+        0.060042,
+        0.060042
+      ],
+      "observed_ms": [
+        0.065847,
+        0.42346,
+        1.896815
+      ],
+      "active_s": 179.94318578398088,
+      "ack_ms": [
+        1.472656,
+        3.948017,
+        23.513218
+      ],
+      "useful_bytes": 0
+    },
+    "3-4": {
+      "packets": 4450,
+      "setup": 3,
+      "media": 4447,
+      "repeated_media": 0,
+      "payload": 18349387,
+      "bp": 19805445,
+      "delay_ms": [
+        1.000692,
+        1.000754,
+        1.000873
+      ],
+      "observed_ms": [
+        1.008628,
+        1.334721,
+        14.637226
+      ],
+      "active_s": 179.7951170230226,
+      "ack_ms": [
+        1.119501,
+        11.378204,
+        50.631857
+      ],
+      "useful_bytes": 18349387,
+      "efficiency_pct": 92.57334185137431,
+      "rate_mbps": [
+        0,
+        0.875379,
+        2.82476
+      ]
+    },
+    "3-5": {
+      "packets": 3632,
+      "setup": 0,
+      "media": 3632,
+      "repeated_media": 0,
+      "payload": 14936183,
+      "bp": 16114686,
+      "delay_ms": [
+        1.000692,
+        1.000754,
+        1.000873
+      ],
+      "observed_ms": [
+        1.008745,
+        1.362363,
+        24.451852
+      ],
+      "active_s": 163.96231850000913,
+      "ack_ms": [
+        1.1435,
+        10.142893,
+        70.813631
+      ],
+      "useful_bytes": 14936183,
+      "efficiency_pct": 92.61062341699376,
+      "rate_mbps": [
+        0,
+        0.712251,
+        2.807584
+      ]
+    },
+    "3-6": {
+      "packets": 4463,
+      "setup": 0,
+      "media": 4463,
+      "repeated_media": 0,
+      "payload": 18443991,
+      "bp": 19891814,
+      "delay_ms": [
+        1.000692,
+        1.000753,
+        1.000873
+      ],
+      "observed_ms": [
+        1.007235,
+        1.345145,
+        22.897998
+      ],
+      "active_s": 176.17525557099725,
+      "ack_ms": [
+        1.246246,
+        8.341656,
+        49.48985
+      ],
+      "useful_bytes": 18443991,
+      "efficiency_pct": 92.6456432013817,
+      "rate_mbps": [
+        0,
+        0.879196,
+        2.871968
+      ]
+    },
+    "4-3": {
+      "packets": 243,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 16014,
+      "delay_ms": [
+        1.000693,
+        1.000761,
+        1.000873
+      ],
+      "observed_ms": [
+        1.010738,
+        1.379437,
+        12.97942
+      ],
+      "active_s": 179.74539047697908,
+      "ack_ms": [
+        1.453136,
+        10.364651,
+        28.742733
+      ],
+      "useful_bytes": 0
+    },
+    "4-7": {
+      "packets": 2218,
+      "setup": 3,
+      "media": 2215,
+      "repeated_media": 0,
+      "payload": 9166465,
+      "bp": 9898458,
+      "delay_ms": [
+        1257.509122,
+        1257.583787,
+        1257.645284
+      ],
+      "observed_ms": [
+        1257.516849,
+        1258.213087,
+        1283.054706
+      ],
+      "active_s": 179.82222240799456,
+      "ack_ms": [],
+      "useful_bytes": 9166465,
+      "efficiency_pct": 92.5341190897915,
+      "rate_mbps": [
+        0,
+        0.437501,
+        2.798952
+      ]
+    },
+    "4-8": {
+      "packets": 1673,
+      "setup": 0,
+      "media": 1673,
+      "repeated_media": 0,
+      "payload": 6891456,
+      "bp": 7434427,
+      "delay_ms": [
+        1261.185577,
+        1261.27127,
+        1261.427736
+      ],
+      "observed_ms": [
+        1261.192731,
+        1261.865983,
+        1275.277085
+      ],
+      "active_s": 111.97681277498486,
+      "ack_ms": [],
+      "useful_bytes": 6891456,
+      "efficiency_pct": 92.62593894995668,
+      "rate_mbps": [
+        0,
+        0.328593,
+        2.673088
+      ]
+    },
+    "4-9": {
+      "packets": 559,
+      "setup": 0,
+      "media": 559,
+      "repeated_media": 0,
+      "payload": 2291466,
+      "bp": 2472906,
+      "delay_ms": [
+        1259.257646,
+        1259.259119,
+        1259.260587
+      ],
+      "observed_ms": [
+        1259.267664,
+        1259.965939,
+        1280.171355
+      ],
+      "active_s": 84.00064796998049,
+      "ack_ms": [
+        1259.410474,
+        1267.217388,
+        1307.039553
+      ],
+      "useful_bytes": 2291466,
+      "efficiency_pct": 92.5886747198257,
+      "rate_mbps": [
+        0,
+        0.1093,
+        2.673928
+      ]
+    },
+    "5-3": {
+      "packets": 201,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 13251,
+      "delay_ms": [
+        1.000693,
+        1.000762,
+        1.000873
+      ],
+      "observed_ms": [
+        1.014462,
+        1.455475,
+        16.767926
+      ],
+      "active_s": 163.8361806900066,
+      "ack_ms": [
+        1.301536,
+        14.890985,
+        35.991119
+      ],
+      "useful_bytes": 0
+    },
+    "5-7": {
+      "packets": 1117,
+      "setup": 0,
+      "media": 1117,
+      "repeated_media": 0,
+      "payload": 4595984,
+      "bp": 4958533,
+      "delay_ms": [
+        1257.52484,
+        1257.541769,
+        1257.560033
+      ],
+      "observed_ms": [
+        1257.537626,
+        1258.338392,
+        1307.441208
+      ],
+      "active_s": 103.92128539900295,
+      "ack_ms": [],
+      "useful_bytes": 4595984,
+      "efficiency_pct": 92.61871045529026,
+      "rate_mbps": [
+        0,
+        0.219162,
+        2.718304
+      ]
+    },
+    "5-8": {
+      "packets": 1399,
+      "setup": 0,
+      "media": 1399,
+      "repeated_media": 0,
+      "payload": 5755384,
+      "bp": 6209112,
+      "delay_ms": [
+        1261.176643,
+        1261.195416,
+        1261.223435
+      ],
+      "observed_ms": [
+        1261.187951,
+        1261.958958,
+        1286.783939
+      ],
+      "active_s": 163.96113779599546,
+      "ack_ms": [],
+      "useful_bytes": 5755384,
+      "efficiency_pct": 92.62088512300456,
+      "rate_mbps": [
+        0,
+        0.274436,
+        2.761768
+      ]
+    },
+    "5-9": {
+      "packets": 1116,
+      "setup": 0,
+      "media": 1116,
+      "repeated_media": 0,
+      "payload": 4584815,
+      "bp": 4947063,
+      "delay_ms": [
+        1259.348301,
+        1259.359021,
+        1259.370142
+      ],
+      "observed_ms": [
+        1259.358907,
+        1259.960489,
+        1273.511268
+      ],
+      "active_s": 111.92666626200662,
+      "ack_ms": [
+        1259.596725,
+        1269.568431,
+        1294.533888
+      ],
+      "useful_bytes": 4584815,
+      "efficiency_pct": 92.60226499939508,
+      "rate_mbps": [
+        0,
+        0.218655,
+        2.788264
+      ]
+    },
+    "6-3": {
+      "packets": 247,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 16290,
+      "delay_ms": [
+        1.000693,
+        1.000761,
+        1.000873
+      ],
+      "observed_ms": [
+        1.008016,
+        1.357934,
+        2.186434
+      ],
+      "active_s": 175.95639350899728,
+      "ack_ms": [
+        1.145598,
+        13.028595,
+        30.676582
+      ],
+      "useful_bytes": 0
+    },
+    "6-9": {
+      "packets": 1398,
+      "setup": 0,
+      "media": 1398,
+      "repeated_media": 0,
+      "payload": 5785002,
+      "bp": 6238723,
+      "delay_ms": [
+        1259.258935,
+        1259.373116,
+        1259.548241
+      ],
+      "observed_ms": [
+        1259.274133,
+        1259.972137,
+        1279.89884
+      ],
+      "active_s": 163.95439825899666,
+      "ack_ms": [
+        1259.47257,
+        1265.015103,
+        1295.57984
+      ],
+      "useful_bytes": 5785002,
+      "efficiency_pct": 92.65295179229345,
+      "rate_mbps": [
+        0,
+        0.275745,
+        2.768776
+      ]
+    },
+    "6-10": {
+      "packets": 3065,
+      "setup": 0,
+      "media": 3065,
+      "repeated_media": 0,
+      "payload": 12658989,
+      "bp": 13653192,
+      "delay_ms": [
+        1258.117019,
+        1258.390177,
+        1258.782687
+      ],
+      "observed_ms": [
+        1258.127918,
+        1258.980616,
+        1278.570533
+      ],
+      "active_s": 176.16163937799865,
+      "ack_ms": [
+        1259.541829,
+        1263.131398,
+        1300.100454
+      ],
+      "useful_bytes": 12658989,
+      "efficiency_pct": 91.30573078656072,
+      "rate_mbps": [
+        0,
+        0.603456,
+        2.711504
+      ]
+    },
+    "7-4": {
+      "packets": 114,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 7580,
+      "delay_ms": [
+        1257.509124,
+        1257.584453,
+        1257.645048
+      ],
+      "observed_ms": [
+        1257.540396,
+        1258.142487,
+        1261.946503
+      ],
+      "active_s": 179.74172444900614,
+      "ack_ms": [
+        1258.429442,
+        1275.516073,
+        1300.692027
+      ],
+      "useful_bytes": 0
+    },
+    "7-5": {
+      "packets": 56,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 3730,
+      "delay_ms": [
+        1257.52484,
+        1257.541824,
+        1257.560033
+      ],
+      "observed_ms": [
+        1257.539116,
+        1258.307615,
+        1271.005427
+      ],
+      "active_s": 103.69260576899978,
+      "ack_ms": [
+        1260.116218,
+        1268.0247,
+        1277.463166
+      ],
+      "useful_bytes": 0
+    },
+    "7-11": {
+      "packets": 3335,
+      "setup": 3,
+      "media": 3332,
+      "repeated_media": 0,
+      "payload": 13762449,
+      "bp": 14910351,
+      "delay_ms": [
+        7.733078,
+        7.733078,
+        7.733078
+      ],
+      "observed_ms": [
+        7.740281,
+        8.339321,
+        33.31013
+      ],
+      "active_s": 179.8141918949841,
+      "ack_ms": [
+        8.043325,
+        23.60274,
+        132.139002
+      ],
+      "useful_bytes": 13762449,
+      "efficiency_pct": 92.23134743511463,
+      "rate_mbps": [
+        0,
+        0.656132,
+        2.684272
+      ]
+    },
+    "8-4": {
+      "packets": 85,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 5666,
+      "delay_ms": [
+        1261.185577,
+        1261.27076,
+        1261.427736
+      ],
+      "observed_ms": [
+        1261.214661,
+        1261.806662,
+        1262.469167
+      ],
+      "active_s": 111.7793913790083,
+      "ack_ms": [
+        1261.827777,
+        1277.045722,
+        1290.122758
+      ],
+      "useful_bytes": 0
+    },
+    "8-5": {
+      "packets": 72,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 4804,
+      "delay_ms": [
+        1261.176694,
+        1261.195514,
+        1261.223297
+      ],
+      "observed_ms": [
+        1261.230097,
+        1261.728701,
+        1263.821336
+      ],
+      "active_s": 163.7842952570063,
+      "ack_ms": [
+        1262.338177,
+        1269.855543,
+        1287.053149
+      ],
+      "useful_bytes": 0
+    },
+    "8-11": {
+      "packets": 3072,
+      "setup": 0,
+      "media": 3072,
+      "repeated_media": 0,
+      "payload": 12646840,
+      "bp": 13643544,
+      "delay_ms": [
+        58.739752,
+        58.739752,
+        58.739752
+      ],
+      "observed_ms": [
+        58.746477,
+        59.351436,
+        76.458575
+      ],
+      "active_s": 163.96131647200673,
+      "ack_ms": [
+        59.002751,
+        77.265898,
+        169.225941
+      ],
+      "useful_bytes": 12646840,
+      "efficiency_pct": 92.6236050439087,
+      "rate_mbps": [
+        0,
+        0.60303,
+        2.837016
+      ]
+    },
+    "9-4": {
+      "packets": 30,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 1982,
+      "delay_ms": [
+        1257.509122,
+        1258.675854,
+        1259.260587
+      ],
+      "observed_ms": [
+        1257.595388,
+        1259.665096,
+        1273.335058
+      ],
+      "active_s": 83.81357353497879,
+      "ack_ms": [
+        1258.532541,
+        1275.555556,
+        1292.933427
+      ],
+      "useful_bytes": 0
+    },
+    "9-5": {
+      "packets": 61,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 4020,
+      "delay_ms": [
+        1259.348498,
+        1259.359278,
+        1259.369936
+      ],
+      "observed_ms": [
+        1259.38801,
+        1259.94758,
+        1266.197488
+      ],
+      "active_s": 111.78527331000078,
+      "ack_ms": [
+        1261.039445,
+        1268.194481,
+        1291.361724
+      ],
+      "useful_bytes": 0
+    },
+    "9-6": {
+      "packets": 76,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 5009,
+      "delay_ms": [
+        1259.258935,
+        1259.375907,
+        1259.548241
+      ],
+      "observed_ms": [
+        1259.273336,
+        1259.995138,
+        1272.77958
+      ],
+      "active_s": 163.77938053599792,
+      "ack_ms": [
+        1265.491451,
+        1273.88262,
+        1280.980268
+      ],
+      "useful_bytes": 0
+    },
+    "9-11": {
+      "packets": 3073,
+      "setup": 0,
+      "media": 3073,
+      "repeated_media": 0,
+      "payload": 12661283,
+      "bp": 13658699,
+      "delay_ms": [
+        53.98588,
+        53.98588,
+        53.98588
+      ],
+      "observed_ms": [
+        53.994127,
+        54.651983,
+        74.549715
+      ],
+      "active_s": 163.95622193900635,
+      "ack_ms": [
+        54.140002,
+        72.189225,
+        146.6331
+      ],
+      "useful_bytes": 12661283,
+      "efficiency_pct": 92.62659477542375,
+      "rate_mbps": [
+        0,
+        0.603699,
+        3.001088
+      ]
+    },
+    "10-6": {
+      "packets": 3065,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 211205,
+      "delay_ms": [
+        1258.117019,
+        1258.390105,
+        1258.782261
+      ],
+      "observed_ms": [
+        1258.130901,
+        1259.05297,
+        1290.827377
+      ],
+      "active_s": 176.16200207499787,
+      "ack_ms": [
+        1258.380985,
+        1270.823296,
+        1313.928403
+      ],
+      "useful_bytes": 0
+    },
+    "10-11": {
+      "packets": 3065,
+      "setup": 0,
+      "media": 3065,
+      "repeated_media": 0,
+      "payload": 12658989,
+      "bp": 13654466,
+      "delay_ms": [
+        94.999897,
+        94.999897,
+        94.999897
+      ],
+      "observed_ms": [
+        95.006862,
+        95.624409,
+        111.506496
+      ],
+      "active_s": 176.1638765289972,
+      "ack_ms": [
+        95.21987,
+        112.234724,
+        330.820364
+      ],
+      "useful_bytes": 12658989,
+      "efficiency_pct": 92.63685297576848,
+      "rate_mbps": [
+        0,
+        0.601242,
+        2.826992
+      ]
+    },
+    "11-7": {
+      "packets": 170,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 11310,
+      "delay_ms": [
+        7.733078,
+        7.733078,
+        7.733078
+      ],
+      "observed_ms": [
+        7.751582,
+        8.232284,
+        11.563676
+      ],
+      "active_s": 179.74175107700285,
+      "ack_ms": [],
+      "useful_bytes": 0
+    },
+    "11-8": {
+      "packets": 157,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 10470,
+      "delay_ms": [
+        58.739752,
+        58.739752,
+        58.739752
+      ],
+      "observed_ms": [
+        58.7711,
+        59.277659,
+        61.358878
+      ],
+      "active_s": 163.78399289399385,
+      "ack_ms": [],
+      "useful_bytes": 0
+    },
+    "11-9": {
+      "packets": 157,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 10467,
+      "delay_ms": [
+        53.98588,
+        53.98588,
+        53.98588
+      ],
+      "observed_ms": [
+        53.998965,
+        54.487544,
+        57.619324
+      ],
+      "active_s": 163.74392954900395,
+      "ack_ms": [
+        54.161458,
+        61.511326,
+        80.59634
+      ],
+      "useful_bytes": 0
+    },
+    "11-10": {
+      "packets": 161,
+      "setup": 0,
+      "media": 0,
+      "repeated_media": 0,
+      "payload": 0,
+      "bp": 10710,
+      "delay_ms": [
+        94.999897,
+        94.999897,
+        94.999897
+      ],
+      "observed_ms": [
+        95.014013,
+        95.423941,
+        97.169129
+      ],
+      "active_s": 176.24608236100175,
+      "ack_ms": [
+        96.613088,
+        99.207186,
+        132.061011
+      ],
+      "useful_bytes": 0
+    },
+    "12-2": {
+      "packets": 4234,
+      "setup": 1,
+      "media": 4233,
+      "repeated_media": 0,
+      "payload": 17421306,
+      "bp": 18792589,
+      "delay_ms": [
+        0.003336,
+        0.003336,
+        0.003336
+      ],
+      "observed_ms": [
+        0.016426,
+        0.092403,
+        14.183509
+      ],
+      "active_s": 180.0885936600098,
+      "ack_ms": [
+        1.396419,
+        3.686588,
+        85.793063
+      ],
+      "useful_bytes": 17421306,
+      "efficiency_pct": 91.3258433233363,
+      "rate_mbps": [
+        0.117928,
+        0.830612,
+        1.062056
+      ]
+    },
+    "13-2": {
+      "packets": 4194,
+      "setup": 1,
+      "media": 4193,
+      "repeated_media": 1,
+      "payload": 16756705,
+      "bp": 18114834,
+      "delay_ms": [
+        0.003336,
+        0.003336,
+        0.003336
+      ],
+      "observed_ms": [
+        0.015783,
+        0.10854,
+        25.382401
+      ],
+      "active_s": 180.09508860800997,
+      "ack_ms": [
+        1.343536,
+        3.940434,
+        90.33962
+      ],
+      "useful_bytes": 16752078,
+      "efficiency_pct": 91.06624804945343,
+      "rate_mbps": [
+        0.102864,
+        0.800656,
+        1.141144
+      ]
+    }
+  },
+  "events": {
+    "closed_10": 35,
+    "closed_2": 4,
+    "unconfirmed_local": 1
+  },
+  "peak_flight": 201,
+  "contacts": [
+    {
+      "slot": 0,
+      "wall_s": 0.1399,
+      "epoch_s": 0.1399,
+      "orbiter": 4,
+      "station": 7,
+      "moon_deg": 89.96,
+      "earth_deg": 56.94,
+      "in_flight": 0
+    },
+    {
+      "slot": 1,
+      "wall_s": 4.0355,
+      "epoch_s": 22083.2322,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 50.95,
+      "in_flight": 89
+    },
+    {
+      "slot": 2,
+      "wall_s": 8.0169,
+      "epoch_s": 60728.8078,
+      "orbiter": 5,
+      "station": 8,
+      "moon_deg": 90.0,
+      "earth_deg": 41.39,
+      "in_flight": 171
+    },
+    {
+      "slot": 3,
+      "wall_s": 12.0178,
+      "epoch_s": 63489.2083,
+      "orbiter": 6,
+      "station": 9,
+      "moon_deg": 89.99,
+      "earth_deg": 48.87,
+      "in_flight": 98
+    },
+    {
+      "slot": 4,
+      "wall_s": 16.0003,
+      "epoch_s": 91093.1867,
+      "orbiter": 4,
+      "station": 7,
+      "moon_deg": 90.0,
+      "earth_deg": 56.43,
+      "in_flight": 100
+    },
+    {
+      "slot": 5,
+      "wall_s": 20.0419,
+      "epoch_s": 113176.425,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 52.96,
+      "in_flight": 98
+    },
+    {
+      "slot": 6,
+      "wall_s": 24.015,
+      "epoch_s": 149061.5927,
+      "orbiter": 4,
+      "station": 8,
+      "moon_deg": 90.0,
+      "earth_deg": 41.34,
+      "in_flight": 185
+    },
+    {
+      "slot": 7,
+      "wall_s": 28.0387,
+      "epoch_s": 151822.0159,
+      "orbiter": 5,
+      "station": 9,
+      "moon_deg": 89.99,
+      "earth_deg": 48.43,
+      "in_flight": 104
+    },
+    {
+      "slot": 8,
+      "wall_s": 32.0067,
+      "epoch_s": 204269.5761,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 90.0,
+      "earth_deg": 53.95,
+      "in_flight": 102
+    },
+    {
+      "slot": 9,
+      "wall_s": 36.0075,
+      "epoch_s": 240154.7716,
+      "orbiter": 4,
+      "station": 8,
+      "moon_deg": 90.0,
+      "earth_deg": 41.29,
+      "in_flight": 181
+    },
+    {
+      "slot": 10,
+      "wall_s": 40.0078,
+      "epoch_s": 245675.571,
+      "orbiter": 6,
+      "station": 9,
+      "moon_deg": 90.0,
+      "earth_deg": 47.76,
+      "in_flight": 100
+    },
+    {
+      "slot": 11,
+      "wall_s": 44.0306,
+      "epoch_s": 267758.7905,
+      "orbiter": 5,
+      "station": 7,
+      "moon_deg": 89.99,
+      "earth_deg": 56.84,
+      "in_flight": 95
+    },
+    {
+      "slot": 12,
+      "wall_s": 48.03,
+      "epoch_s": 295362.7858,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 53.84,
+      "in_flight": 89
+    },
+    {
+      "slot": 13,
+      "wall_s": 52.0057,
+      "epoch_s": 331247.9561,
+      "orbiter": 4,
+      "station": 8,
+      "moon_deg": 90.0,
+      "earth_deg": 40.52,
+      "in_flight": 184
+    },
+    {
+      "slot": 14,
+      "wall_s": 56.0084,
+      "epoch_s": 334008.3583,
+      "orbiter": 5,
+      "station": 9,
+      "moon_deg": 90.0,
+      "earth_deg": 48.53,
+      "in_flight": 100
+    },
+    {
+      "slot": 15,
+      "wall_s": 60.0115,
+      "epoch_s": 356091.5582,
+      "orbiter": 4,
+      "station": 7,
+      "moon_deg": 90.0,
+      "earth_deg": 56.26,
+      "in_flight": 106
+    },
+    {
+      "slot": 16,
+      "wall_s": 64.0203,
+      "epoch_s": 358851.9666,
+      "orbiter": 5,
+      "station": 7,
+      "moon_deg": 89.99,
+      "earth_deg": 56.72,
+      "in_flight": 99
+    },
+    {
+      "slot": 17,
+      "wall_s": 68.0432,
+      "epoch_s": 386455.9853,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 52.63,
+      "in_flight": 95
+    },
+    {
+      "slot": 18,
+      "wall_s": 72.017,
+      "epoch_s": 416820.3546,
+      "orbiter": 5,
+      "station": 8,
+      "moon_deg": 89.99,
+      "earth_deg": 41.22,
+      "in_flight": 177
+    },
+    {
+      "slot": 19,
+      "wall_s": 76.0002,
+      "epoch_s": 422341.1369,
+      "orbiter": 4,
+      "station": 9,
+      "moon_deg": 90.0,
+      "earth_deg": 48.91,
+      "in_flight": 95
+    },
+    {
+      "slot": 20,
+      "wall_s": 80.0001,
+      "epoch_s": 447184.7331,
+      "orbiter": 4,
+      "station": 7,
+      "moon_deg": 90.0,
+      "earth_deg": 56.94,
+      "in_flight": 92
+    },
+    {
+      "slot": 21,
+      "wall_s": 84.0186,
+      "epoch_s": 469267.9484,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 51.04,
+      "in_flight": 93
+    },
+    {
+      "slot": 22,
+      "wall_s": 88.0198,
+      "epoch_s": 507913.5437,
+      "orbiter": 5,
+      "station": 8,
+      "moon_deg": 89.99,
+      "earth_deg": 41.38,
+      "in_flight": 189
+    },
+    {
+      "slot": 23,
+      "wall_s": 92.0481,
+      "epoch_s": 510673.9716,
+      "orbiter": 6,
+      "station": 9,
+      "moon_deg": 89.99,
+      "earth_deg": 48.89,
+      "in_flight": 97
+    },
+    {
+      "slot": 24,
+      "wall_s": 96.0007,
+      "epoch_s": 538277.9201,
+      "orbiter": 4,
+      "station": 7,
+      "moon_deg": 90.0,
+      "earth_deg": 56.38,
+      "in_flight": 102
+    },
+    {
+      "slot": 25,
+      "wall_s": 100.0285,
+      "epoch_s": 560361.1446,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 53.02,
+      "in_flight": 97
+    },
+    {
+      "slot": 26,
+      "wall_s": 104.0067,
+      "epoch_s": 596246.3174,
+      "orbiter": 4,
+      "station": 8,
+      "moon_deg": 90.0,
+      "earth_deg": 41.35,
+      "in_flight": 184
+    },
+    {
+      "slot": 27,
+      "wall_s": 108.0311,
+      "epoch_s": 599006.7414,
+      "orbiter": 5,
+      "station": 9,
+      "moon_deg": 89.99,
+      "earth_deg": 48.47,
+      "in_flight": 104
+    },
+    {
+      "slot": 28,
+      "wall_s": 112.0386,
+      "epoch_s": 651454.341,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 53.97,
+      "in_flight": 94
+    },
+    {
+      "slot": 29,
+      "wall_s": 116.0394,
+      "epoch_s": 687339.5365,
+      "orbiter": 4,
+      "station": 8,
+      "moon_deg": 89.99,
+      "earth_deg": 41.27,
+      "in_flight": 188
+    },
+    {
+      "slot": 30,
+      "wall_s": 120.0358,
+      "epoch_s": 692860.332,
+      "orbiter": 6,
+      "station": 9,
+      "moon_deg": 89.99,
+      "earth_deg": 47.7,
+      "in_flight": 93
+    },
+    {
+      "slot": 31,
+      "wall_s": 124.0367,
+      "epoch_s": 714943.5296,
+      "orbiter": 5,
+      "station": 7,
+      "moon_deg": 89.99,
+      "earth_deg": 56.86,
+      "in_flight": 98
+    },
+    {
+      "slot": 32,
+      "wall_s": 128.0399,
+      "epoch_s": 742547.5287,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 53.81,
+      "in_flight": 95
+    },
+    {
+      "slot": 33,
+      "wall_s": 132.0132,
+      "epoch_s": 778432.6966,
+      "orbiter": 4,
+      "station": 8,
+      "moon_deg": 90.0,
+      "earth_deg": 40.48,
+      "in_flight": 191
+    },
+    {
+      "slot": 34,
+      "wall_s": 136.032,
+      "epoch_s": 781193.115,
+      "orbiter": 5,
+      "station": 9,
+      "moon_deg": 89.99,
+      "earth_deg": 48.49,
+      "in_flight": 91
+    },
+    {
+      "slot": 35,
+      "wall_s": 140.0276,
+      "epoch_s": 803276.3073,
+      "orbiter": 4,
+      "station": 7,
+      "moon_deg": 89.99,
+      "earth_deg": 56.31,
+      "in_flight": 92
+    },
+    {
+      "slot": 36,
+      "wall_s": 144.0001,
+      "epoch_s": 806036.6794,
+      "orbiter": 5,
+      "station": 7,
+      "moon_deg": 90.0,
+      "earth_deg": 56.69,
+      "in_flight": 87
+    },
+    {
+      "slot": 37,
+      "wall_s": 148.0059,
+      "epoch_s": 833640.681,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 90.0,
+      "earth_deg": 52.56,
+      "in_flight": 92
+    },
+    {
+      "slot": 38,
+      "wall_s": 152.0269,
+      "epoch_s": 864005.0975,
+      "orbiter": 5,
+      "station": 8,
+      "moon_deg": 89.99,
+      "earth_deg": 41.24,
+      "in_flight": 182
+    },
+    {
+      "slot": 39,
+      "wall_s": 156.0101,
+      "epoch_s": 869525.8799,
+      "orbiter": 4,
+      "station": 9,
+      "moon_deg": 90.0,
+      "earth_deg": 48.89,
+      "in_flight": 94
+    },
+    {
+      "slot": 40,
+      "wall_s": 160.0081,
+      "epoch_s": 894369.4742,
+      "orbiter": 4,
+      "station": 7,
+      "moon_deg": 90.0,
+      "earth_deg": 56.94,
+      "in_flight": 100
+    },
+    {
+      "slot": 41,
+      "wall_s": 164.0283,
+      "epoch_s": 916452.6911,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 89.99,
+      "earth_deg": 51.14,
+      "in_flight": 98
+    },
+    {
+      "slot": 42,
+      "wall_s": 168.0274,
+      "epoch_s": 955098.2843,
+      "orbiter": 5,
+      "station": 8,
+      "moon_deg": 89.99,
+      "earth_deg": 41.37,
+      "in_flight": 177
+    },
+    {
+      "slot": 43,
+      "wall_s": 172.0034,
+      "epoch_s": 957858.6599,
+      "orbiter": 6,
+      "station": 9,
+      "moon_deg": 90.0,
+      "earth_deg": 48.9,
+      "in_flight": 96
+    },
+    {
+      "slot": 44,
+      "wall_s": 176.0314,
+      "epoch_s": 985462.6839,
+      "orbiter": 4,
+      "station": 7,
+      "moon_deg": 89.99,
+      "earth_deg": 56.34,
+      "in_flight": 87
+    },
+    {
+      "slot": 45,
+      "wall_s": 180.0071,
+      "epoch_s": 1007545.8562,
+      "orbiter": 6,
+      "station": 10,
+      "moon_deg": 90.0,
+      "earth_deg": 53.07,
+      "in_flight": 87
+    }
+  ],
+  "cosmos": false,
+  "orbital_custody": {
+    "unique": 12545,
+    "accepted": 12545,
+    "reports": 691,
+    "first_accept_ms": [
+      2.723898,
+      155.523008,
+      324.78615
+    ],
+    "accept_at_least_1s": 0,
+    "repeats": 0,
+    "same_orbiter": 0,
+    "different_orbiter": 0,
+    "after_report": 0,
+    "retry_ms": []
+  },
+  "drop_first_orbital_ccs": false,
+  "crew": {
+    "views": [
+      {
+        "frames": 3600,
+        "packets": 16461,
+        "first_packet_s": 1.460526925016893,
+        "first_picture_s": 1.5223395130014978,
+        "node": 1,
+        "source": "ipn:10.1",
+        "records": 4116,
+        "source_end_s": 180.16301364800893,
+        "octets": 17556177,
+        "sha256": "480793f414c4d19d5103c0cf5a522216bb20f4ca91c2b0cdbf67fed1c337c840"
+      },
+      {
+        "frames": 3600,
+        "packets": 16373,
+        "first_packet_s": 1.4693083279998973,
+        "first_picture_s": 1.5335421820054762,
+        "node": 12,
+        "source": "ipn:11.1",
+        "records": 4232,
+        "source_end_s": 180.16311483000754,
+        "octets": 17421306,
+        "sha256": "e15e0b8338c0cffdb2b6749f33e96bdaa58e14a64d88306294b50ebbb131077b"
+      },
+      {
+        "frames": 3600,
+        "packets": 15799,
+        "first_packet_s": 1.5334470579982735,
+        "first_picture_s": 1.5486848060099874,
+        "node": 13,
+        "source": "ipn:12.1",
+        "records": 4191,
+        "source_end_s": 180.1631573550112,
+        "octets": 16752078,
+        "sha256": "ecfcf945ff06f7931fcbc8da8135c96d0c2738761a4126bd46032fc20249424f"
+      }
+    ],
+    "sha256": "e48d9d5d8b12cfe3b28d486806261bf74b7be5e5d54ce11e6e55b51165e0fe23",
+    "source_end_s": 180.1631573550112
+  },
+  "allocated_bytes": 364826624,
+  "tests": {
+    "control": {
+      "bridge_ms": {
+        "7": [
+          0.262058,
+          0.534349,
+          8.105684
+        ],
+        "8": [
+          0.292559,
+          0.80462,
+          8.104525
+        ]
+      },
+      "load": [
+        2.1357421875,
+        1.74462890625,
+        1.31005859375
+      ],
+      "intervals": 245,
+      "octets": 5740835,
+      "records": 1404,
+      "independent_sources": 3,
+      "selinux_types": {
+        "7": "container_runtime_t",
+        "8": "container_runtime_t",
+        "13": "container_runtime_t",
+        "12": "container_runtime_t",
+        "11": "container_runtime_t",
+        "10": "container_runtime_t",
+        "9": "container_runtime_t",
+        "6": "container_runtime_t",
+        "5": "container_runtime_t",
+        "4": "container_runtime_t",
+        "3": "container_runtime_t",
+        "2": "container_runtime_t",
+        "1": "container_runtime_t"
+      },
+      "nodes_rss_mib": [
+        270.484375,
+        311.913808,
+        317.789062
+      ],
+      "cpu_pct": [
+        0.0,
+        42.777267,
+        109.907515
+      ],
+      "final_pending": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0,
+        "6": 0,
+        "9": 0,
+        "10": 0,
+        "11": 0,
+        "12": 0,
+        "13": 0
+      },
+      "storage_check": "ok",
+      "distinct_sessions_and_keys": true,
+      "sqlite_bytes": 35030504,
+      "delivery_s": 21.64687055599643,
+      "drain_s": 22.975008016015636,
+      "mbps": 2.1216313869109262,
+      "sha256": "5e49779d4ccbed5d90b02d5b3768d566ecf454506343c632852628e79604dd4f",
+      "usage": {
+        "7": {
+          "cpu_pct": [
+            0.0,
+            0.524169,
+            9.938472
+          ],
+          "weighted_cpu_pct": 0.519679610597565,
+          "rss_mib": [
+            22.128906,
+            28.46902,
+            30.828125
+          ],
+          "initial_rss": 23203840,
+          "threads": [
+            22,
+            22,
+            22
+          ],
+          "peak_pending": null
+        },
+        "8": {
+          "cpu_pct": [
+            0.0,
+            0.160544,
+            9.903514
+          ],
+          "weighted_cpu_pct": 0.1599014186454046,
+          "rss_mib": [
+            2.324219,
+            2.324219,
+            2.324219
+          ],
+          "initial_rss": 2437120,
+          "threads": [
+            11,
+            11,
+            11
+          ],
+          "peak_pending": null
+        },
+        "13": {
+          "cpu_pct": [
+            0.0,
+            4.191014,
+            25.216114
+          ],
+          "weighted_cpu_pct": 4.197412239441871,
+          "rss_mib": [
+            24.644531,
+            30.422463,
+            30.515625
+          ],
+          "initial_rss": 25841664,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 4
+        },
+        "12": {
+          "cpu_pct": [
+            0.0,
+            4.168733,
+            19.861302
+          ],
+          "weighted_cpu_pct": 4.197412239441871,
+          "rss_mib": [
+            24.449219,
+            29.971068,
+            30.199219
+          ],
+          "initial_rss": 25636864,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 4
+        },
+        "11": {
+          "cpu_pct": [
+            0.0,
+            5.606286,
+            29.521597
+          ],
+          "weighted_cpu_pct": 5.596549652589161,
+          "rss_mib": [
+            24.542969,
+            29.919842,
+            30.269531
+          ],
+          "initial_rss": 25735168,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 0
+        },
+        "10": {
+          "cpu_pct": [
+            0.0,
+            1.83815,
+            19.874007
+          ],
+          "weighted_cpu_pct": 1.8388663144221529,
+          "rss_mib": [
+            11.808594,
+            12.531663,
+            12.933594
+          ],
+          "initial_rss": 12382208,
+          "threads": [
+            18,
+            18,
+            18
+          ],
+          "peak_pending": 42
+        },
+        "9": {
+          "cpu_pct": [
+            0.0,
+            2.392539,
+            19.687662
+          ],
+          "weighted_cpu_pct": 2.398521279681069,
+          "rss_mib": [
+            24.726562,
+            25.060912,
+            25.476562
+          ],
+          "initial_rss": 25927680,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 36
+        },
+        "6": {
+          "cpu_pct": [
+            0.0,
+            3.478187,
+            19.876378
+          ],
+          "weighted_cpu_pct": 3.47785585553755,
+          "rss_mib": [
+            24.65625,
+            26.114456,
+            26.84375
+          ],
+          "initial_rss": 25853952,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 196
+        },
+        "5": {
+          "cpu_pct": [
+            0.0,
+            2.403444,
+            19.867302
+          ],
+          "weighted_cpu_pct": 2.398521279681069,
+          "rss_mib": [
+            24.792969,
+            25.913396,
+            26.667969
+          ],
+          "initial_rss": 25997312,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 200
+        },
+        "4": {
+          "cpu_pct": [
+            0.0,
+            2.925662,
+            19.864128
+          ],
+          "weighted_cpu_pct": 2.918200890278634,
+          "rss_mib": [
+            24.652344,
+            26.658505,
+            26.925781
+          ],
+          "initial_rss": 25849856,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 200
+        },
+        "3": {
+          "cpu_pct": [
+            0.0,
+            4.703118,
+            19.881342
+          ],
+          "weighted_cpu_pct": 4.717091850039436,
+          "rss_mib": [
+            24.953125,
+            25.884019,
+            25.953125
+          ],
+          "initial_rss": 26165248,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 82
+        },
+        "2": {
+          "cpu_pct": [
+            0.0,
+            6.246517,
+            25.216114
+          ],
+          "weighted_cpu_pct": 6.2761306818321305,
+          "rss_mib": [
+            12.308594,
+            18.494855,
+            18.847656
+          ],
+          "initial_rss": 12906496,
+          "threads": [
+            20,
+            20,
+            20
+          ],
+          "peak_pending": 27
+        },
+        "1": {
+          "cpu_pct": [
+            0.0,
+            4.138905,
+            19.859364
+          ],
+          "weighted_cpu_pct": 4.15743688478052,
+          "rss_mib": [
+            24.496094,
+            30.14939,
+            30.238281
+          ],
+          "initial_rss": 25686016,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 2
+        }
+      },
+      "links": {
+        "1-2": {
+          "packets": 462,
+          "setup": 1,
+          "media": 461,
+          "repeated_media": 0,
+          "payload": 1945586,
+          "bp": 2098491,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.016471,
+            0.076293,
+            0.544966
+          ],
+          "active_s": 20.031405409012223,
+          "ack_ms": [
+            1.327266,
+            3.387228,
+            39.950175
+          ],
+          "useful_bytes": 1945586,
+          "efficiency_pct": 91.37788757564586,
+          "rate_mbps": [
+            0.020184,
+            0.799425,
+            1.039592
+          ]
+        },
+        "2-1": {
+          "packets": 462,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 30674,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.021394,
+            0.083753,
+            0.790072
+          ],
+          "active_s": 19.995215136994375,
+          "ack_ms": [
+            0.217357,
+            17.897622,
+            26.419032
+          ],
+          "useful_bytes": 0
+        },
+        "2-3": {
+          "packets": 1404,
+          "setup": 3,
+          "media": 1401,
+          "repeated_media": 0,
+          "payload": 5740835,
+          "bp": 6206428,
+          "delay_ms": [
+            0.060042,
+            0.060042,
+            0.060042
+          ],
+          "observed_ms": [
+            0.066788,
+            0.688244,
+            6.472537
+          ],
+          "active_s": 20.000085601990577,
+          "ack_ms": [
+            0.279833,
+            10.564873,
+            32.038906
+          ],
+          "useful_bytes": 5740835,
+          "efficiency_pct": 92.42513887916205,
+          "rate_mbps": [
+            0.145224,
+            2.364354,
+            2.703864
+          ]
+        },
+        "2-12": {
+          "packets": 472,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 31344,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.020202,
+            0.087313,
+            1.382359
+          ],
+          "active_s": 20.00958164499025,
+          "ack_ms": [
+            0.213685,
+            18.56628,
+            27.599461
+          ],
+          "useful_bytes": 0
+        },
+        "2-13": {
+          "packets": 470,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 31210,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.023415,
+            0.090563,
+            0.88908
+          ],
+          "active_s": 19.953786646015942,
+          "ack_ms": [
+            0.179257,
+            17.6556,
+            28.004669
+          ],
+          "useful_bytes": 0
+        },
+        "3-2": {
+          "packets": 76,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 4907,
+          "delay_ms": [
+            0.060042,
+            0.060042,
+            0.060042
+          ],
+          "observed_ms": [
+            0.067743,
+            0.513582,
+            1.163472
+          ],
+          "active_s": 19.74683546499,
+          "ack_ms": [
+            1.618237,
+            3.202091,
+            8.324965
+          ],
+          "useful_bytes": 0
+        },
+        "3-4": {
+          "packets": 556,
+          "setup": 4,
+          "media": 552,
+          "repeated_media": 8,
+          "payload": 2271971,
+          "bp": 2468677,
+          "delay_ms": [
+            1.000692,
+            1.000754,
+            1.000872
+          ],
+          "observed_ms": [
+            1.008597,
+            1.25078,
+            2.084927
+          ],
+          "active_s": 19.821526714018546,
+          "ack_ms": [
+            1.400147,
+            11.798593,
+            20.179726
+          ],
+          "useful_bytes": 2236170,
+          "efficiency_pct": 90.56194354807356,
+          "rate_mbps": [
+            0,
+            0.940448,
+            2.745152
+          ]
+        },
+        "3-5": {
+          "packets": 287,
+          "setup": 0,
+          "media": 287,
+          "repeated_media": 10,
+          "payload": 1180654,
+          "bp": 1273549,
+          "delay_ms": [
+            1.000692,
+            1.000751,
+            1.000872
+          ],
+          "observed_ms": [
+            1.007959,
+            1.336748,
+            4.431937
+          ],
+          "active_s": 3.976521618984407,
+          "ack_ms": [
+            1.254465,
+            15.733417,
+            47.369707
+          ],
+          "useful_bytes": 1142122,
+          "efficiency_pct": 89.6608246815693,
+          "rate_mbps": [
+            0,
+            0.485162,
+            2.761328
+          ]
+        },
+        "3-6": {
+          "packets": 620,
+          "setup": 0,
+          "media": 620,
+          "repeated_media": 29,
+          "payload": 2559325,
+          "bp": 2760253,
+          "delay_ms": [
+            1.000692,
+            1.00075,
+            1.000873
+          ],
+          "observed_ms": [
+            1.010437,
+            1.338021,
+            9.102558
+          ],
+          "active_s": 16.988127481978154,
+          "ack_ms": [
+            1.147008,
+            14.398306,
+            28.760985
+          ],
+          "useful_bytes": 2413153,
+          "efficiency_pct": 87.40334357260338,
+          "rate_mbps": [
+            0,
+            1.049413,
+            3.07964
+          ]
+        },
+        "4-3": {
+          "packets": 8,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 539,
+          "delay_ms": [
+            1.000704,
+            1.000781,
+            1.000872
+          ],
+          "observed_ms": [
+            1.117244,
+            1.267137,
+            2.052749
+          ],
+          "active_s": 18.89300652098609,
+          "ack_ms": [
+            3.204457,
+            8.529281,
+            11.755138
+          ],
+          "useful_bytes": 0
+        },
+        "4-7": {
+          "packets": 547,
+          "setup": 3,
+          "media": 544,
+          "repeated_media": 0,
+          "payload": 2236170,
+          "bp": 2425770,
+          "delay_ms": [
+            1257.510094,
+            1257.56164,
+            1257.611428
+          ],
+          "observed_ms": [
+            1257.532999,
+            1258.079601,
+            1263.007575
+          ],
+          "active_s": 19.822839818021748,
+          "ack_ms": [],
+          "useful_bytes": 2236170,
+          "efficiency_pct": 92.11219532891563,
+          "rate_mbps": [
+            0,
+            0.924103,
+            2.73356
+          ]
+        },
+        "5-3": {
+          "packets": 4,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 276,
+          "delay_ms": [
+            1.000704,
+            1.000778,
+            1.000872
+          ],
+          "observed_ms": [
+            1.081581,
+            1.353299,
+            1.637066
+          ],
+          "active_s": 3.0455587019969244,
+          "ack_ms": [
+            1.912913,
+            3.940421,
+            5.789372
+          ],
+          "useful_bytes": 0
+        },
+        "5-8": {
+          "packets": 277,
+          "setup": 0,
+          "media": 277,
+          "repeated_media": 0,
+          "payload": 1142122,
+          "bp": 1231520,
+          "delay_ms": [
+            1261.176642,
+            1261.176707,
+            1261.176783
+          ],
+          "observed_ms": [
+            1261.194019,
+            1261.73049,
+            1265.3783
+          ],
+          "active_s": 3.979377868992742,
+          "ack_ms": [],
+          "useful_bytes": 1142122,
+          "efficiency_pct": 92.67221234112714,
+          "rate_mbps": [
+            0,
+            0.46915,
+            2.680304
+          ]
+        },
+        "6-3": {
+          "packets": 10,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 686,
+          "delay_ms": [
+            1.000704,
+            1.000764,
+            1.000873
+          ],
+          "observed_ms": [
+            1.018683,
+            1.228509,
+            1.758021
+          ],
+          "active_s": 16.97790671599796,
+          "ack_ms": [
+            1.603707,
+            6.100719,
+            9.649692
+          ],
+          "useful_bytes": 0
+        },
+        "6-9": {
+          "packets": 289,
+          "setup": 0,
+          "media": 289,
+          "repeated_media": 0,
+          "payload": 1195083,
+          "bp": 1288911,
+          "delay_ms": [
+            1259.265048,
+            1259.265132,
+            1259.265225
+          ],
+          "observed_ms": [
+            1259.277433,
+            1259.77701,
+            1260.76591
+          ],
+          "active_s": 3.9800677860039286,
+          "ack_ms": [
+            1259.627074,
+            1268.422697,
+            1273.988508
+          ],
+          "useful_bytes": 1195083,
+          "efficiency_pct": 92.65006523817166,
+          "rate_mbps": [
+            0,
+            0.491014,
+            2.75668
+          ]
+        },
+        "6-10": {
+          "packets": 302,
+          "setup": 0,
+          "media": 302,
+          "repeated_media": 0,
+          "payload": 1218070,
+          "bp": 1315526,
+          "delay_ms": [
+            1258.334264,
+            1258.761301,
+            1258.782691
+          ],
+          "observed_ms": [
+            1258.347544,
+            1259.240563,
+            1265.398903
+          ],
+          "active_s": 16.12410289500258,
+          "ack_ms": [
+            1260.069797,
+            1263.568328,
+            1298.050723
+          ],
+          "useful_bytes": 1218070,
+          "efficiency_pct": 91.16717212390837,
+          "rate_mbps": [
+            0,
+            0.501153,
+            2.757136
+          ]
+        },
+        "7-4": {
+          "packets": 29,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1889,
+          "delay_ms": [
+            1257.510094,
+            1257.562448,
+            1257.611428
+          ],
+          "observed_ms": [
+            1257.53409,
+            1258.070751,
+            1259.556665
+          ],
+          "active_s": 19.76883698598249,
+          "ack_ms": [
+            1258.291653,
+            1270.077267,
+            1283.674765
+          ],
+          "useful_bytes": 0
+        },
+        "7-11": {
+          "packets": 547,
+          "setup": 3,
+          "media": 544,
+          "repeated_media": 0,
+          "payload": 2236170,
+          "bp": 2434522,
+          "delay_ms": [
+            7.733078,
+            7.733078,
+            7.733078
+          ],
+          "observed_ms": [
+            7.742054,
+            8.212135,
+            12.431883
+          ],
+          "active_s": 19.815484613005538,
+          "ack_ms": [
+            8.101374,
+            17.440187,
+            59.288218
+          ],
+          "useful_bytes": 2236170,
+          "efficiency_pct": 91.78131275880793,
+          "rate_mbps": [
+            0,
+            0.879813,
+            2.602392
+          ]
+        },
+        "8-5": {
+          "packets": 14,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 912,
+          "delay_ms": [
+            1261.176694,
+            1261.176755,
+            1261.176783
+          ],
+          "observed_ms": [
+            1261.212722,
+            1261.730521,
+            1262.253869
+          ],
+          "active_s": 3.7803162389900535,
+          "ack_ms": [
+            1268.793915,
+            1275.051131,
+            1284.041453
+          ],
+          "useful_bytes": 0
+        },
+        "8-11": {
+          "packets": 277,
+          "setup": 0,
+          "media": 277,
+          "repeated_media": 0,
+          "payload": 1142122,
+          "bp": 1231521,
+          "delay_ms": [
+            58.739752,
+            58.739752,
+            58.739752
+          ],
+          "observed_ms": [
+            58.747792,
+            59.256215,
+            60.347703
+          ],
+          "active_s": 3.9825722180248704,
+          "ack_ms": [
+            59.39688,
+            78.408542,
+            137.788524
+          ],
+          "useful_bytes": 1142122,
+          "efficiency_pct": 92.6721371466035,
+          "rate_mbps": [
+            0,
+            0.469151,
+            2.643584
+          ]
+        },
+        "9-6": {
+          "packets": 15,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 978,
+          "delay_ms": [
+            1259.265048,
+            1259.26508,
+            1259.265149
+          ],
+          "observed_ms": [
+            1259.29879,
+            1259.687187,
+            1260.312248
+          ],
+          "active_s": 3.769506418000674,
+          "ack_ms": [
+            1264.775079,
+            1267.050483,
+            1269.012399
+          ],
+          "useful_bytes": 0
+        },
+        "9-11": {
+          "packets": 289,
+          "setup": 0,
+          "media": 289,
+          "repeated_media": 0,
+          "payload": 1195083,
+          "bp": 1288653,
+          "delay_ms": [
+            53.98588,
+            53.98588,
+            53.98588
+          ],
+          "observed_ms": [
+            54.000509,
+            54.526667,
+            59.261066
+          ],
+          "active_s": 3.9729746539960615,
+          "ack_ms": [
+            54.344444,
+            71.656633,
+            99.466845
+          ],
+          "useful_bytes": 1195083,
+          "efficiency_pct": 92.67334333670657,
+          "rate_mbps": [
+            0,
+            0.490915,
+            2.679888
+          ]
+        },
+        "10-6": {
+          "packets": 302,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 20558,
+          "delay_ms": [
+            1258.334096,
+            1258.760961,
+            1258.782262
+          ],
+          "observed_ms": [
+            1258.58855,
+            1259.217668,
+            1260.130855
+          ],
+          "active_s": 16.122063371003605,
+          "ack_ms": [
+            1259.459902,
+            1272.005126,
+            1287.632184
+          ],
+          "useful_bytes": 0
+        },
+        "10-11": {
+          "packets": 302,
+          "setup": 0,
+          "media": 302,
+          "repeated_media": 0,
+          "payload": 1218070,
+          "bp": 1315646,
+          "delay_ms": [
+            94.999897,
+            94.999897,
+            94.999897
+          ],
+          "observed_ms": [
+            95.008799,
+            95.547075,
+            105.211552
+          ],
+          "active_s": 16.142210174002685,
+          "ack_ms": [
+            95.267892,
+            108.319608,
+            129.774754
+          ],
+          "useful_bytes": 1218070,
+          "efficiency_pct": 92.51063849178351,
+          "rate_mbps": [
+            0,
+            0.490436,
+            2.507072
+          ]
+        },
+        "11-7": {
+          "packets": 29,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1889,
+          "delay_ms": [
+            7.733078,
+            7.733078,
+            7.733078
+          ],
+          "observed_ms": [
+            7.767625,
+            8.14842,
+            9.498126
+          ],
+          "active_s": 19.768897180998465,
+          "ack_ms": [],
+          "useful_bytes": 0
+        },
+        "11-8": {
+          "packets": 14,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 912,
+          "delay_ms": [
+            58.739752,
+            58.739752,
+            58.739752
+          ],
+          "observed_ms": [
+            58.823181,
+            59.254656,
+            59.797038
+          ],
+          "active_s": 3.7796421560051385,
+          "ack_ms": [],
+          "useful_bytes": 0
+        },
+        "11-9": {
+          "packets": 14,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 912,
+          "delay_ms": [
+            53.98588,
+            53.98588,
+            53.98588
+          ],
+          "observed_ms": [
+            54.027978,
+            54.364336,
+            54.811631
+          ],
+          "active_s": 3.796252720989287,
+          "ack_ms": [
+            54.615101,
+            58.815428,
+            77.872596
+          ],
+          "useful_bytes": 0
+        },
+        "11-10": {
+          "packets": 16,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1035,
+          "delay_ms": [
+            94.999897,
+            94.999897,
+            94.999897
+          ],
+          "observed_ms": [
+            95.006904,
+            95.407685,
+            95.806972
+          ],
+          "active_s": 15.951362112013157,
+          "ack_ms": [
+            97.151053,
+            99.473962,
+            104.329675
+          ],
+          "useful_bytes": 0
+        },
+        "12-2": {
+          "packets": 472,
+          "setup": 1,
+          "media": 471,
+          "repeated_media": 0,
+          "payload": 1928926,
+          "bp": 2085058,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.02224,
+            0.086706,
+            7.229624
+          ],
+          "active_s": 20.05194666600437,
+          "ack_ms": [
+            1.428948,
+            2.735335,
+            44.111692
+          ],
+          "useful_bytes": 1928926,
+          "efficiency_pct": 91.14175851279671,
+          "rate_mbps": [
+            0.067016,
+            0.794308,
+            0.957872
+          ]
+        },
+        "13-2": {
+          "packets": 470,
+          "setup": 1,
+          "media": 469,
+          "repeated_media": 0,
+          "payload": 1866323,
+          "bp": 2021780,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.017833,
+            0.094867,
+            3.85362
+          ],
+          "active_s": 20.038384846004192,
+          "ack_ms": [
+            1.396777,
+            4.430754,
+            88.091301
+          ],
+          "useful_bytes": 1866323,
+          "efficiency_pct": 90.90755434756136,
+          "rate_mbps": [
+            0.013696,
+            0.770202,
+            1.141064
+          ]
+        }
+      },
+      "events": {
+        "closed_10": 4
+      },
+      "peak_flight": 205,
+      "contacts": [
+        {
+          "slot": 0,
+          "wall_s": 0.1624,
+          "epoch_s": 0.1624,
+          "orbiter": 4,
+          "station": 7,
+          "moon_deg": 89.95,
+          "earth_deg": 56.94,
+          "in_flight": 0
+        },
+        {
+          "slot": 1,
+          "wall_s": 4.029,
+          "epoch_s": 22083.2257,
+          "orbiter": 6,
+          "station": 10,
+          "moon_deg": 89.99,
+          "earth_deg": 50.95,
+          "in_flight": 91
+        },
+        {
+          "slot": 2,
+          "wall_s": 8.0064,
+          "epoch_s": 60728.7973,
+          "orbiter": 5,
+          "station": 8,
+          "moon_deg": 90.0,
+          "earth_deg": 41.39,
+          "in_flight": 175
+        },
+        {
+          "slot": 3,
+          "wall_s": 12.0068,
+          "epoch_s": 63489.1973,
+          "orbiter": 6,
+          "station": 9,
+          "moon_deg": 90.0,
+          "earth_deg": 48.87,
+          "in_flight": 92
+        },
+        {
+          "slot": 4,
+          "wall_s": 16.0131,
+          "epoch_s": 91093.1995,
+          "orbiter": 4,
+          "station": 7,
+          "moon_deg": 90.0,
+          "earth_deg": 56.43,
+          "in_flight": 106
+        },
+        {
+          "slot": 5,
+          "wall_s": 20.0078,
+          "epoch_s": 113176.3909,
+          "orbiter": 6,
+          "station": 10,
+          "moon_deg": 90.0,
+          "earth_deg": 52.96,
+          "in_flight": 99
+        }
+      ],
+      "cosmos": false,
+      "orbital_custody": {
+        "unique": 1404,
+        "accepted": 1404,
+        "reports": 22,
+        "first_accept_ms": [
+          13.629105,
+          540.857599,
+          1031.260269
+        ],
+        "accept_at_least_1s": 58,
+        "repeats": 59,
+        "same_orbiter": 48,
+        "different_orbiter": 11,
+        "after_report": 25,
+        "retry_ms": [
+          1001.08001,
+          1008.254991,
+          1026.052811
+        ]
+      },
+      "drop_first_orbital_ccs": false,
+      "crew": {
+        "views": [
+          {
+            "frames": 400,
+            "packets": 1825,
+            "first_packet_s": 1.4987943269952666,
+            "first_picture_s": 1.5196925319905858,
+            "node": 1,
+            "source": "ipn:10.1",
+            "records": 460,
+            "source_end_s": 20.114303137001116,
+            "octets": 1945586,
+            "sha256": "cc51ed4659b1d23a1f43e95611ff944694aab221303c91f811e7a01591d548a8"
+          },
+          {
+            "frames": 400,
+            "packets": 1813,
+            "first_packet_s": 1.5194270499923732,
+            "first_picture_s": 1.538567662006244,
+            "node": 12,
+            "source": "ipn:11.1",
+            "records": 470,
+            "source_end_s": 20.114415354008088,
+            "octets": 1928926,
+            "sha256": "5b48a601d75acc0594822a18531090bdabcfd6a04866dfa5b6147c0003782e9b"
+          },
+          {
+            "frames": 400,
+            "packets": 1761,
+            "first_packet_s": 1.5471322130179033,
+            "first_picture_s": 1.5913744440185837,
+            "node": 13,
+            "source": "ipn:12.1",
+            "records": 468,
+            "source_end_s": 20.11446260800585,
+            "octets": 1866323,
+            "sha256": "7a9f3c22a1d1201b13f81bd4820649a290e7c6f02a53424d73faf43acb164943"
+          }
+        ],
+        "sha256": "5e49779d4ccbed5d90b02d5b3768d566ecf454506343c632852628e79604dd4f",
+        "source_end_s": 20.11446260800585
+      },
+      "allocated_bytes": 102240256
+    },
+    "corrected": {
+      "bridge_ms": {
+        "7": [
+          0.275992,
+          0.788768,
+          8.93383
+        ],
+        "8": [
+          0.3158,
+          0.76139,
+          6.40943
+        ]
+      },
+      "load": [
+        3.18603515625,
+        2.0400390625,
+        1.421875
+      ],
+      "intervals": 245,
+      "octets": 5740835,
+      "records": 1404,
+      "independent_sources": 3,
+      "selinux_types": {
+        "7": "container_runtime_t",
+        "8": "container_runtime_t",
+        "13": "container_runtime_t",
+        "12": "container_runtime_t",
+        "11": "container_runtime_t",
+        "10": "container_runtime_t",
+        "9": "container_runtime_t",
+        "6": "container_runtime_t",
+        "5": "container_runtime_t",
+        "4": "container_runtime_t",
+        "3": "container_runtime_t",
+        "2": "container_runtime_t",
+        "1": "container_runtime_t"
+      },
+      "nodes_rss_mib": [
+        270.652344,
+        311.346704,
+        316.316406
+      ],
+      "cpu_pct": [
+        0.0,
+        43.122894,
+        120.49188
+      ],
+      "final_pending": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0,
+        "6": 0,
+        "9": 0,
+        "10": 0,
+        "11": 0,
+        "12": 0,
+        "13": 0
+      },
+      "storage_check": "ok",
+      "distinct_sessions_and_keys": true,
+      "sqlite_bytes": 35589504,
+      "delivery_s": 21.681711457000347,
+      "drain_s": 23.006531392980833,
+      "mbps": 2.1182220827485327,
+      "sha256": "5e49779d4ccbed5d90b02d5b3768d566ecf454506343c632852628e79604dd4f",
+      "usage": {
+        "7": {
+          "cpu_pct": [
+            0.0,
+            0.561308,
+            19.872623
+          ],
+          "weighted_cpu_pct": 0.5592330164142117,
+          "rss_mib": [
+            22.082031,
+            28.53252,
+            30.867188
+          ],
+          "initial_rss": 23154688,
+          "threads": [
+            22,
+            22,
+            22
+          ],
+          "peak_pending": null
+        },
+        "8": {
+          "cpu_pct": [
+            0.0,
+            0.156616,
+            9.956499
+          ],
+          "weighted_cpu_pct": 0.15978086183263196,
+          "rss_mib": [
+            2.410156,
+            2.410156,
+            2.410156
+          ],
+          "initial_rss": 2527232,
+          "threads": [
+            11,
+            11,
+            11
+          ],
+          "peak_pending": null
+        },
+        "13": {
+          "cpu_pct": [
+            0.0,
+            4.379456,
+            19.873702
+          ],
+          "weighted_cpu_pct": 4.393973700397379,
+          "rss_mib": [
+            24.589844,
+            30.396278,
+            30.441406
+          ],
+          "initial_rss": 25784320,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 4
+        },
+        "12": {
+          "cpu_pct": [
+            0.0,
+            4.258816,
+            19.872623
+          ],
+          "weighted_cpu_pct": 4.274138054022905,
+          "rss_mib": [
+            24.414062,
+            30.266276,
+            30.339844
+          ],
+          "initial_rss": 25600000,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 2
+        },
+        "11": {
+          "cpu_pct": [
+            0.0,
+            5.58535,
+            19.890424
+          ],
+          "weighted_cpu_pct": 5.592330164142118,
+          "rss_mib": [
+            24.789062,
+            29.849657,
+            30.273438
+          ],
+          "initial_rss": 25993216,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 0
+        },
+        "10": {
+          "cpu_pct": [
+            0.0,
+            1.635795,
+            19.87291
+          ],
+          "weighted_cpu_pct": 1.6377538337844775,
+          "rss_mib": [
+            11.914062,
+            12.322599,
+            12.539062
+          ],
+          "initial_rss": 12492800,
+          "threads": [
+            18,
+            18,
+            18
+          ],
+          "peak_pending": 40
+        },
+        "9": {
+          "cpu_pct": [
+            0.0,
+            2.3656,
+            19.887372
+          ],
+          "weighted_cpu_pct": 2.3567677120313215,
+          "rss_mib": [
+            24.871094,
+            25.093226,
+            25.496094
+          ],
+          "initial_rss": 26079232,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 30
+        },
+        "6": {
+          "cpu_pct": [
+            0.0,
+            3.314847,
+            19.819615
+          ],
+          "weighted_cpu_pct": 3.3154528830271133,
+          "rss_mib": [
+            24.644531,
+            25.94517,
+            26.707031
+          ],
+          "initial_rss": 25841664,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 190
+        },
+        "5": {
+          "cpu_pct": [
+            0.0,
+            2.351215,
+            19.794071
+          ],
+          "weighted_cpu_pct": 2.3567677120313215,
+          "rss_mib": [
+            24.757812,
+            25.912284,
+            26.632812
+          ],
+          "initial_rss": 25960448,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 198
+        },
+        "4": {
+          "cpu_pct": [
+            0.0,
+            2.999847,
+            19.852009
+          ],
+          "weighted_cpu_pct": 2.9958911593618494,
+          "rss_mib": [
+            24.699219,
+            26.46243,
+            26.699219
+          ],
+          "initial_rss": 25899008,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 202
+        },
+        "3": {
+          "cpu_pct": [
+            0.0,
+            4.770447,
+            19.82727
+          ],
+          "weighted_cpu_pct": 4.793425854978959,
+          "rss_mib": [
+            24.75,
+            25.571646,
+            25.625
+          ],
+          "initial_rss": 25952256,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 27
+        },
+        "2": {
+          "cpu_pct": [
+            0.0,
+            6.499144,
+            29.728983
+          ],
+          "weighted_cpu_pct": 6.5110701196797525,
+          "rss_mib": [
+            12.160156,
+            18.429894,
+            18.6875
+          ],
+          "initial_rss": 12750848,
+          "threads": [
+            20,
+            20,
+            20
+          ],
+          "peak_pending": 21
+        },
+        "1": {
+          "cpu_pct": [
+            0.0,
+            4.244451,
+            25.890426
+          ],
+          "weighted_cpu_pct": 4.274138054022905,
+          "rss_mib": [
+            24.570312,
+            30.154567,
+            30.183594
+          ],
+          "initial_rss": 25763840,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 2
+        }
+      },
+      "links": {
+        "1-2": {
+          "packets": 462,
+          "setup": 1,
+          "media": 461,
+          "repeated_media": 0,
+          "payload": 1945586,
+          "bp": 2098497,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.022245,
+            0.089859,
+            0.745337
+          ],
+          "active_s": 20.036969705019146,
+          "ack_ms": [
+            1.367685,
+            4.028599,
+            130.124714
+          ],
+          "useful_bytes": 1945586,
+          "efficiency_pct": 91.3776300729251,
+          "rate_mbps": [
+            0.020184,
+            0.799427,
+            1.039592
+          ]
+        },
+        "2-1": {
+          "packets": 462,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 30674,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.016776,
+            0.098673,
+            1.503441
+          ],
+          "active_s": 20.023307622992434,
+          "ack_ms": [
+            0.141491,
+            17.825941,
+            32.46646
+          ],
+          "useful_bytes": 0
+        },
+        "2-3": {
+          "packets": 1404,
+          "setup": 3,
+          "media": 1401,
+          "repeated_media": 0,
+          "payload": 5740835,
+          "bp": 6206519,
+          "delay_ms": [
+            0.060042,
+            0.060042,
+            0.060042
+          ],
+          "observed_ms": [
+            0.067059,
+            0.667847,
+            10.002407
+          ],
+          "active_s": 19.982437113008928,
+          "ack_ms": [
+            0.218398,
+            10.471726,
+            34.651941
+          ],
+          "useful_bytes": 5740835,
+          "efficiency_pct": 92.42376993241649,
+          "rate_mbps": [
+            0.383712,
+            2.364388,
+            2.795536
+          ]
+        },
+        "2-12": {
+          "packets": 472,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 31344,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.021138,
+            0.085953,
+            0.837797
+          ],
+          "active_s": 19.93292441399535,
+          "ack_ms": [
+            0.112772,
+            17.988796,
+            29.868822
+          ],
+          "useful_bytes": 0
+        },
+        "2-13": {
+          "packets": 470,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 31210,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.029053,
+            0.105855,
+            1.411511
+          ],
+          "active_s": 20.009902021003654,
+          "ack_ms": [
+            0.169817,
+            17.917773,
+            41.391025
+          ],
+          "useful_bytes": 0
+        },
+        "3-2": {
+          "packets": 76,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 4908,
+          "delay_ms": [
+            0.060042,
+            0.060042,
+            0.060042
+          ],
+          "observed_ms": [
+            0.07188,
+            0.543955,
+            1.292257
+          ],
+          "active_s": 19.903616117982892,
+          "ack_ms": [
+            1.537469,
+            4.100935,
+            17.271281
+          ],
+          "useful_bytes": 0
+        },
+        "3-4": {
+          "packets": 534,
+          "setup": 3,
+          "media": 531,
+          "repeated_media": 0,
+          "payload": 2187116,
+          "bp": 2372531,
+          "delay_ms": [
+            1.000692,
+            1.000753,
+            1.000873
+          ],
+          "observed_ms": [
+            1.008632,
+            1.350672,
+            2.388354
+          ],
+          "active_s": 19.775769744010177,
+          "ack_ms": [
+            1.287476,
+            11.20022,
+            52.322379
+          ],
+          "useful_bytes": 2187116,
+          "efficiency_pct": 92.10945577443435,
+          "rate_mbps": [
+            0,
+            0.903821,
+            2.812704
+          ]
+        },
+        "3-5": {
+          "packets": 280,
+          "setup": 0,
+          "media": 280,
+          "repeated_media": 0,
+          "payload": 1156678,
+          "bp": 1247326,
+          "delay_ms": [
+            1.000692,
+            1.000753,
+            1.000873
+          ],
+          "observed_ms": [
+            1.016146,
+            1.357039,
+            6.936944
+          ],
+          "active_s": 3.9535820620076265,
+          "ack_ms": [
+            1.284334,
+            11.983171,
+            42.345703
+          ],
+          "useful_bytes": 1156678,
+          "efficiency_pct": 92.66003526387424,
+          "rate_mbps": [
+            0,
+            0.475172,
+            2.80172
+          ]
+        },
+        "3-6": {
+          "packets": 590,
+          "setup": 0,
+          "media": 590,
+          "repeated_media": 0,
+          "payload": 2397041,
+          "bp": 2588174,
+          "delay_ms": [
+            1.000692,
+            1.000751,
+            1.000873
+          ],
+          "observed_ms": [
+            1.011495,
+            1.331007,
+            7.413532
+          ],
+          "active_s": 16.18303011500393,
+          "ack_ms": [
+            1.602323,
+            7.771165,
+            15.741931
+          ],
+          "useful_bytes": 2397041,
+          "efficiency_pct": 92.54041286911296,
+          "rate_mbps": [
+            0,
+            0.985971,
+            2.695784
+          ]
+        },
+        "4-3": {
+          "packets": 30,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1944,
+          "delay_ms": [
+            1.000693,
+            1.000766,
+            1.000873
+          ],
+          "observed_ms": [
+            1.044228,
+            1.361843,
+            2.084351
+          ],
+          "active_s": 19.62476833400433,
+          "ack_ms": [
+            1.423763,
+            13.923645,
+            26.340242
+          ],
+          "useful_bytes": 0
+        },
+        "4-7": {
+          "packets": 534,
+          "setup": 3,
+          "media": 531,
+          "repeated_media": 0,
+          "payload": 2187116,
+          "bp": 2372583,
+          "delay_ms": [
+            1257.510094,
+            1257.560622,
+            1257.61143
+          ],
+          "observed_ms": [
+            1257.51666,
+            1258.115221,
+            1265.675034
+          ],
+          "active_s": 19.755200477986364,
+          "ack_ms": [],
+          "useful_bytes": 2187116,
+          "efficiency_pct": 92.11217125974719,
+          "rate_mbps": [
+            0,
+            0.903841,
+            2.85712
+          ]
+        },
+        "5-3": {
+          "packets": 15,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 977,
+          "delay_ms": [
+            1.000693,
+            1.000764,
+            1.000873
+          ],
+          "observed_ms": [
+            1.053176,
+            1.29584,
+            2.225271
+          ],
+          "active_s": 3.871169332007412,
+          "ack_ms": [
+            1.927353,
+            12.093555,
+            23.169377
+          ],
+          "useful_bytes": 0
+        },
+        "5-8": {
+          "packets": 280,
+          "setup": 0,
+          "media": 280,
+          "repeated_media": 0,
+          "payload": 1156678,
+          "bp": 1247075,
+          "delay_ms": [
+            1261.176644,
+            1261.176708,
+            1261.176783
+          ],
+          "observed_ms": [
+            1261.191266,
+            1261.834854,
+            1272.943168
+          ],
+          "active_s": 3.9513799480046146,
+          "ack_ms": [],
+          "useful_bytes": 1156678,
+          "efficiency_pct": 92.6836460374123,
+          "rate_mbps": [
+            0,
+            0.475076,
+            2.774008
+          ]
+        },
+        "6-3": {
+          "packets": 32,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 2090,
+          "delay_ms": [
+            1.000693,
+            1.00076,
+            1.000873
+          ],
+          "observed_ms": [
+            1.035795,
+            1.248138,
+            2.023955
+          ],
+          "active_s": 15.954228545015212,
+          "ack_ms": [
+            9.439481,
+            13.843872,
+            16.158419
+          ],
+          "useful_bytes": 0
+        },
+        "6-9": {
+          "packets": 284,
+          "setup": 0,
+          "media": 284,
+          "repeated_media": 0,
+          "payload": 1168770,
+          "bp": 1260930,
+          "delay_ms": [
+            1259.265048,
+            1259.26513,
+            1259.265225
+          ],
+          "observed_ms": [
+            1259.275701,
+            1259.749018,
+            1263.148082
+          ],
+          "active_s": 3.9808410049881786,
+          "ack_ms": [
+            1259.607164,
+            1273.53852,
+            1303.328496
+          ],
+          "useful_bytes": 1168770,
+          "efficiency_pct": 92.61934516568971,
+          "rate_mbps": [
+            0,
+            0.480354,
+            2.800056
+          ]
+        },
+        "6-10": {
+          "packets": 306,
+          "setup": 0,
+          "media": 306,
+          "repeated_media": 0,
+          "payload": 1228271,
+          "bp": 1327024,
+          "delay_ms": [
+            1258.334257,
+            1258.749861,
+            1258.782694
+          ],
+          "observed_ms": [
+            1258.351982,
+            1259.280279,
+            1262.292118
+          ],
+          "active_s": 16.181841020006686,
+          "ack_ms": [
+            1259.787027,
+            1262.502557,
+            1280.784199
+          ],
+          "useful_bytes": 1228271,
+          "efficiency_pct": 91.1276262039473,
+          "rate_mbps": [
+            0,
+            0.505533,
+            2.629208
+          ]
+        },
+        "7-4": {
+          "packets": 28,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1822,
+          "delay_ms": [
+            1257.510094,
+            1257.560709,
+            1257.61143
+          ],
+          "observed_ms": [
+            1257.582917,
+            1258.103476,
+            1259.14978
+          ],
+          "active_s": 19.6492665669939,
+          "ack_ms": [
+            1260.48191,
+            1272.094484,
+            1278.211807
+          ],
+          "useful_bytes": 0
+        },
+        "7-11": {
+          "packets": 534,
+          "setup": 3,
+          "media": 531,
+          "repeated_media": 0,
+          "payload": 2187116,
+          "bp": 2381127,
+          "delay_ms": [
+            7.733078,
+            7.733078,
+            7.733078
+          ],
+          "observed_ms": [
+            7.743012,
+            8.28292,
+            13.365471
+          ],
+          "active_s": 19.74766367097618,
+          "ack_ms": [
+            8.202305,
+            27.590418,
+            99.352464
+          ],
+          "useful_bytes": 2187116,
+          "efficiency_pct": 91.78190552966093,
+          "rate_mbps": [
+            0,
+            0.870997,
+            2.890824
+          ]
+        },
+        "8-5": {
+          "packets": 14,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 910,
+          "delay_ms": [
+            1261.176695,
+            1261.176754,
+            1261.176783
+          ],
+          "observed_ms": [
+            1261.270173,
+            1261.71983,
+            1262.159622
+          ],
+          "active_s": 3.8238644750090316,
+          "ack_ms": [
+            1263.312775,
+            1272.171389,
+            1275.906233
+          ],
+          "useful_bytes": 0
+        },
+        "8-11": {
+          "packets": 280,
+          "setup": 0,
+          "media": 280,
+          "repeated_media": 0,
+          "payload": 1156678,
+          "bp": 1247075,
+          "delay_ms": [
+            58.739752,
+            58.739752,
+            58.739752
+          ],
+          "observed_ms": [
+            58.753007,
+            59.361646,
+            67.4429
+          ],
+          "active_s": 3.9555664859944955,
+          "ack_ms": [
+            59.417203,
+            72.271685,
+            104.121025
+          ],
+          "useful_bytes": 1156678,
+          "efficiency_pct": 92.6836460374123,
+          "rate_mbps": [
+            0,
+            0.475076,
+            2.701528
+          ]
+        },
+        "9-6": {
+          "packets": 15,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 977,
+          "delay_ms": [
+            1259.265048,
+            1259.26508,
+            1259.26515
+          ],
+          "observed_ms": [
+            1259.317206,
+            1259.869277,
+            1260.192433
+          ],
+          "active_s": 3.9232090540172067,
+          "ack_ms": [
+            1260.112963,
+            1276.742977,
+            1287.453193
+          ],
+          "useful_bytes": 0
+        },
+        "9-11": {
+          "packets": 284,
+          "setup": 0,
+          "media": 284,
+          "repeated_media": 0,
+          "payload": 1168770,
+          "bp": 1260683,
+          "delay_ms": [
+            53.98588,
+            53.98588,
+            53.98588
+          ],
+          "observed_ms": [
+            53.997753,
+            54.543765,
+            60.901191
+          ],
+          "active_s": 3.9592622320051305,
+          "ack_ms": [
+            54.783956,
+            70.576895,
+            112.047919
+          ],
+          "useful_bytes": 1168770,
+          "efficiency_pct": 92.63762445924331,
+          "rate_mbps": [
+            0,
+            0.48026,
+            2.696784
+          ]
+        },
+        "10-6": {
+          "packets": 306,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 20834,
+          "delay_ms": [
+            1258.334257,
+            1258.749539,
+            1258.782275
+          ],
+          "observed_ms": [
+            1258.478543,
+            1259.274603,
+            1260.142962
+          ],
+          "active_s": 16.18126835397561,
+          "ack_ms": [
+            1258.962106,
+            1270.08306,
+            1282.5286
+          ],
+          "useful_bytes": 0
+        },
+        "10-11": {
+          "packets": 306,
+          "setup": 0,
+          "media": 306,
+          "repeated_media": 0,
+          "payload": 1228271,
+          "bp": 1327139,
+          "delay_ms": [
+            94.999897,
+            94.999897,
+            94.999897
+          ],
+          "observed_ms": [
+            95.017146,
+            95.511571,
+            99.189953
+          ],
+          "active_s": 16.192820571013726,
+          "ack_ms": [
+            95.43265,
+            108.888971,
+            141.12301
+          ],
+          "useful_bytes": 1228271,
+          "efficiency_pct": 92.47844778906315,
+          "rate_mbps": [
+            0,
+            0.48221,
+            2.597368
+          ]
+        },
+        "11-7": {
+          "packets": 28,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1822,
+          "delay_ms": [
+            7.733078,
+            7.733078,
+            7.733078
+          ],
+          "observed_ms": [
+            7.781157,
+            8.194561,
+            8.86026
+          ],
+          "active_s": 19.649099149974063,
+          "ack_ms": [],
+          "useful_bytes": 0
+        },
+        "11-8": {
+          "packets": 14,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 910,
+          "delay_ms": [
+            58.739752,
+            58.739752,
+            58.739752
+          ],
+          "observed_ms": [
+            58.746074,
+            59.245026,
+            60.123449
+          ],
+          "active_s": 3.824069997004699,
+          "ack_ms": [],
+          "useful_bytes": 0
+        },
+        "11-9": {
+          "packets": 15,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 975,
+          "delay_ms": [
+            53.98588,
+            53.98588,
+            53.98588
+          ],
+          "observed_ms": [
+            54.015958,
+            54.466706,
+            54.999045
+          ],
+          "active_s": 3.9746187839773484,
+          "ack_ms": [
+            54.598152,
+            56.598627,
+            58.347486
+          ],
+          "useful_bytes": 0
+        },
+        "11-10": {
+          "packets": 16,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1031,
+          "delay_ms": [
+            94.999897,
+            94.999897,
+            94.999897
+          ],
+          "observed_ms": [
+            95.066001,
+            95.490969,
+            96.945112
+          ],
+          "active_s": 15.978573031985434,
+          "ack_ms": [
+            96.565667,
+            98.452978,
+            107.470459
+          ],
+          "useful_bytes": 0
+        },
+        "12-2": {
+          "packets": 472,
+          "setup": 1,
+          "media": 471,
+          "repeated_media": 0,
+          "payload": 1928926,
+          "bp": 2085066,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.018698,
+            0.087756,
+            1.897332
+          ],
+          "active_s": 20.030606181011535,
+          "ack_ms": [
+            1.439496,
+            3.577349,
+            99.769992
+          ],
+          "useful_bytes": 1928926,
+          "efficiency_pct": 91.14141399823286,
+          "rate_mbps": [
+            0.10504,
+            0.794311,
+            0.99136
+          ]
+        },
+        "13-2": {
+          "packets": 470,
+          "setup": 1,
+          "media": 469,
+          "repeated_media": 0,
+          "payload": 1866323,
+          "bp": 2021789,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.021216,
+            0.09042,
+            1.893137
+          ],
+          "active_s": 20.056005110003753,
+          "ack_ms": [
+            1.422757,
+            4.371889,
+            130.457385
+          ],
+          "useful_bytes": 1866323,
+          "efficiency_pct": 90.90715582423567,
+          "rate_mbps": [
+            0.010176,
+            0.770205,
+            1.143728
+          ]
+        }
+      },
+      "events": {
+        "closed_10": 4
+      },
+      "peak_flight": 194,
+      "contacts": [
+        {
+          "slot": 0,
+          "wall_s": 0.2227,
+          "epoch_s": 0.2227,
+          "orbiter": 4,
+          "station": 7,
+          "moon_deg": 89.93,
+          "earth_deg": 56.94,
+          "in_flight": 0
+        },
+        {
+          "slot": 1,
+          "wall_s": 4.0148,
+          "epoch_s": 22083.2115,
+          "orbiter": 6,
+          "station": 10,
+          "moon_deg": 90.0,
+          "earth_deg": 50.95,
+          "in_flight": 88
+        },
+        {
+          "slot": 2,
+          "wall_s": 8.0384,
+          "epoch_s": 60728.8293,
+          "orbiter": 5,
+          "station": 8,
+          "moon_deg": 89.99,
+          "earth_deg": 41.39,
+          "in_flight": 173
+        },
+        {
+          "slot": 3,
+          "wall_s": 12.014,
+          "epoch_s": 63489.2045,
+          "orbiter": 6,
+          "station": 9,
+          "moon_deg": 90.0,
+          "earth_deg": 48.87,
+          "in_flight": 97
+        },
+        {
+          "slot": 4,
+          "wall_s": 16.0388,
+          "epoch_s": 91093.2252,
+          "orbiter": 4,
+          "station": 7,
+          "moon_deg": 89.99,
+          "earth_deg": 56.43,
+          "in_flight": 104
+        },
+        {
+          "slot": 5,
+          "wall_s": 20.0002,
+          "epoch_s": 113176.3833,
+          "orbiter": 6,
+          "station": 10,
+          "moon_deg": 90.0,
+          "earth_deg": 52.96,
+          "in_flight": 91
+        }
+      ],
+      "cosmos": false,
+      "orbital_custody": {
+        "unique": 1404,
+        "accepted": 1404,
+        "reports": 77,
+        "first_accept_ms": [
+          2.877853,
+          158.228732,
+          306.436693
+        ],
+        "accept_at_least_1s": 0,
+        "repeats": 0,
+        "same_orbiter": 0,
+        "different_orbiter": 0,
+        "after_report": 0,
+        "retry_ms": []
+      },
+      "drop_first_orbital_ccs": false,
+      "crew": {
+        "views": [
+          {
+            "frames": 400,
+            "packets": 1825,
+            "first_packet_s": 1.683580955985235,
+            "first_picture_s": 1.7407130039937329,
+            "node": 1,
+            "source": "ipn:10.1",
+            "records": 460,
+            "source_end_s": 20.13912473700475,
+            "octets": 1945586,
+            "sha256": "cc51ed4659b1d23a1f43e95611ff944694aab221303c91f811e7a01591d548a8"
+          },
+          {
+            "frames": 400,
+            "packets": 1813,
+            "first_packet_s": 1.6591474959859625,
+            "first_picture_s": 1.6740426299802493,
+            "node": 12,
+            "source": "ipn:11.1",
+            "records": 470,
+            "source_end_s": 20.139306968980236,
+            "octets": 1928926,
+            "sha256": "5b48a601d75acc0594822a18531090bdabcfd6a04866dfa5b6147c0003782e9b"
+          },
+          {
+            "frames": 400,
+            "packets": 1761,
+            "first_packet_s": 1.5808471469790675,
+            "first_picture_s": 1.766682753979694,
+            "node": 13,
+            "source": "ipn:12.1",
+            "records": 468,
+            "source_end_s": 20.139405833004275,
+            "octets": 1866323,
+            "sha256": "7a9f3c22a1d1201b13f81bd4820649a290e7c6f02a53424d73faf43acb164943"
+          }
+        ],
+        "sha256": "5e49779d4ccbed5d90b02d5b3768d566ecf454506343c632852628e79604dd4f",
+        "source_end_s": 20.139405833004275
+      },
+      "allocated_bytes": 102789120
+    },
+    "loss": {
+      "bridge_ms": {
+        "7": [
+          0.24714,
+          0.522227,
+          8.576924
+        ],
+        "8": [
+          0.291781,
+          0.78753,
+          3.655845
+        ]
+      },
+      "load": [
+        2.4111328125,
+        1.9716796875,
+        1.42236328125
+      ],
+      "intervals": 245,
+      "octets": 5740835,
+      "records": 1404,
+      "independent_sources": 3,
+      "selinux_types": {
+        "7": "container_runtime_t",
+        "8": "container_runtime_t",
+        "13": "container_runtime_t",
+        "12": "container_runtime_t",
+        "11": "container_runtime_t",
+        "10": "container_runtime_t",
+        "9": "container_runtime_t",
+        "6": "container_runtime_t",
+        "5": "container_runtime_t",
+        "4": "container_runtime_t",
+        "3": "container_runtime_t",
+        "2": "container_runtime_t",
+        "1": "container_runtime_t"
+      },
+      "nodes_rss_mib": [
+        270.648438,
+        311.746221,
+        316.976562
+      ],
+      "cpu_pct": [
+        0.0,
+        43.619697,
+        107.334769
+      ],
+      "final_pending": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0,
+        "6": 0,
+        "9": 0,
+        "10": 0,
+        "11": 0,
+        "12": 0,
+        "13": 0
+      },
+      "storage_check": "ok",
+      "distinct_sessions_and_keys": true,
+      "sqlite_bytes": 35452760,
+      "delivery_s": 21.765120815020055,
+      "drain_s": 22.99620177500765,
+      "mbps": 2.1101045287240545,
+      "sha256": "5e49779d4ccbed5d90b02d5b3768d566ecf454506343c632852628e79604dd4f",
+      "usage": {
+        "7": {
+          "cpu_pct": [
+            0.0,
+            0.52167,
+            19.798543
+          ],
+          "weighted_cpu_pct": 0.519268659942209,
+          "rss_mib": [
+            22.292969,
+            28.630034,
+            30.90625
+          ],
+          "initial_rss": 23375872,
+          "threads": [
+            22,
+            22,
+            22
+          ],
+          "peak_pending": null
+        },
+        "8": {
+          "cpu_pct": [
+            0.0,
+            0.15798,
+            9.80159
+          ],
+          "weighted_cpu_pct": 0.15977497228991047,
+          "rss_mib": [
+            2.320312,
+            2.320312,
+            2.320312
+          ],
+          "initial_rss": 2433024,
+          "threads": [
+            11,
+            11,
+            11
+          ],
+          "peak_pending": null
+        },
+        "13": {
+          "cpu_pct": [
+            0.0,
+            4.26425,
+            26.833692
+          ],
+          "weighted_cpu_pct": 4.273980508755105,
+          "rss_mib": [
+            24.589844,
+            30.262973,
+            30.351562
+          ],
+          "initial_rss": 25784320,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 1
+        },
+        "12": {
+          "cpu_pct": [
+            0.0,
+            4.404332,
+            26.833692
+          ],
+          "weighted_cpu_pct": 4.433755481045015,
+          "rss_mib": [
+            24.578125,
+            30.079141,
+            30.191406
+          ],
+          "initial_rss": 25772032,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 3
+        },
+        "11": {
+          "cpu_pct": [
+            0.0,
+            5.464616,
+            19.890947
+          ],
+          "weighted_cpu_pct": 5.472292800929433,
+          "rss_mib": [
+            24.582031,
+            29.771278,
+            30.132812
+          ],
+          "initial_rss": 25776128,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 0
+        },
+        "10": {
+          "cpu_pct": [
+            0.0,
+            1.741787,
+            19.827668
+          ],
+          "weighted_cpu_pct": 1.757524695189015,
+          "rss_mib": [
+            11.871094,
+            12.734407,
+            12.996094
+          ],
+          "initial_rss": 12447744,
+          "threads": [
+            18,
+            18,
+            18
+          ],
+          "peak_pending": 55
+        },
+        "9": {
+          "cpu_pct": [
+            0.0,
+            2.436152,
+            19.832674
+          ],
+          "weighted_cpu_pct": 2.4365683274211345,
+          "rss_mib": [
+            24.753906,
+            25.040492,
+            25.378906
+          ],
+          "initial_rss": 25956352,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 26
+        },
+        "6": {
+          "cpu_pct": [
+            0.0,
+            3.538911,
+            19.870945
+          ],
+          "weighted_cpu_pct": 3.554993133450508,
+          "rss_mib": [
+            24.734375,
+            25.981691,
+            26.667969
+          ],
+          "initial_rss": 25935872,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 191
+        },
+        "5": {
+          "cpu_pct": [
+            0.0,
+            2.591508,
+            19.794681
+          ],
+          "weighted_cpu_pct": 2.596343299711045,
+          "rss_mib": [
+            24.765625,
+            25.876556,
+            26.640625
+          ],
+          "initial_rss": 25968640,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 198
+        },
+        "4": {
+          "cpu_pct": [
+            0.0,
+            2.988879,
+            19.882561
+          ],
+          "weighted_cpu_pct": 2.9957807304358215,
+          "rss_mib": [
+            24.925781,
+            26.662157,
+            27.027344
+          ],
+          "initial_rss": 26136576,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 198
+        },
+        "3": {
+          "cpu_pct": [
+            0.0,
+            4.834369,
+            19.870945
+          ],
+          "weighted_cpu_pct": 4.833192911769792,
+          "rss_mib": [
+            24.90625,
+            25.74314,
+            25.78125
+          ],
+          "initial_rss": 26116096,
+          "threads": [
+            26,
+            26,
+            26
+          ],
+          "peak_pending": 41
+        },
+        "2": {
+          "cpu_pct": [
+            0.0,
+            6.413814,
+            49.239864
+          ],
+          "weighted_cpu_pct": 6.430942634668896,
+          "rss_mib": [
+            11.878906,
+            18.300225,
+            18.539062
+          ],
+          "initial_rss": 12455936,
+          "threads": [
+            20,
+            20,
+            20
+          ],
+          "peak_pending": 23
+        },
+        "1": {
+          "cpu_pct": [
+            0.0,
+            4.261429,
+            26.833692
+          ],
+          "weighted_cpu_pct": 4.273980508755105,
+          "rss_mib": [
+            24.449219,
+            30.343814,
+            30.476562
+          ],
+          "initial_rss": 25636864,
+          "threads": [
+            25,
+            25,
+            25
+          ],
+          "peak_pending": 3
+        }
+      },
+      "links": {
+        "1-2": {
+          "packets": 462,
+          "setup": 1,
+          "media": 461,
+          "repeated_media": 0,
+          "payload": 1945586,
+          "bp": 2098496,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.015122,
+            0.095205,
+            3.712248
+          ],
+          "active_s": 20.079797575017437,
+          "ack_ms": [
+            1.364662,
+            4.766961,
+            106.402163
+          ],
+          "useful_bytes": 1945586,
+          "efficiency_pct": 91.37767298994444,
+          "rate_mbps": [
+            0.026464,
+            0.799427,
+            1.086032
+          ]
+        },
+        "2-1": {
+          "packets": 462,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 30674,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.017982,
+            0.099952,
+            1.848722
+          ],
+          "active_s": 20.044623047986533,
+          "ack_ms": [
+            0.129134,
+            17.156566,
+            25.81682
+          ],
+          "useful_bytes": 0
+        },
+        "2-3": {
+          "packets": 1404,
+          "setup": 3,
+          "media": 1401,
+          "repeated_media": 0,
+          "payload": 5740835,
+          "bp": 6206623,
+          "delay_ms": [
+            0.060042,
+            0.060042,
+            0.060042
+          ],
+          "observed_ms": [
+            0.065543,
+            0.684503,
+            8.511041
+          ],
+          "active_s": 20.074635675002355,
+          "ack_ms": [
+            0.194137,
+            10.433522,
+            34.605771
+          ],
+          "useful_bytes": 5740835,
+          "efficiency_pct": 92.42315987138628,
+          "rate_mbps": [
+            0.151048,
+            2.364428,
+            2.959328
+          ]
+        },
+        "2-12": {
+          "packets": 472,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 31344,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.022171,
+            0.093452,
+            1.673677
+          ],
+          "active_s": 19.956700759008527,
+          "ack_ms": [
+            0.169333,
+            17.124877,
+            33.539373
+          ],
+          "useful_bytes": 0
+        },
+        "2-13": {
+          "packets": 470,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 31210,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.017241,
+            0.097525,
+            3.771417
+          ],
+          "active_s": 19.876630090991966,
+          "ack_ms": [
+            0.105949,
+            16.744508,
+            25.167476
+          ],
+          "useful_bytes": 0
+        },
+        "3-2": {
+          "packets": 75,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 4845,
+          "delay_ms": [
+            0.060042,
+            0.060042,
+            0.060042
+          ],
+          "observed_ms": [
+            0.065758,
+            0.434923,
+            1.179029
+          ],
+          "active_s": 19.92676907000714,
+          "ack_ms": [
+            1.686122,
+            4.907564,
+            46.938615
+          ],
+          "useful_bytes": 0
+        },
+        "3-4": {
+          "packets": 579,
+          "setup": 7,
+          "media": 572,
+          "repeated_media": 26,
+          "payload": 2356900,
+          "bp": 2573761,
+          "delay_ms": [
+            1.000692,
+            1.000753,
+            1.000873
+          ],
+          "observed_ms": [
+            1.008893,
+            1.321019,
+            5.283527
+          ],
+          "active_s": 19.756500274001155,
+          "ack_ms": [
+            1.234952,
+            14.029812,
+            27.933797
+          ],
+          "useful_bytes": 2251897,
+          "efficiency_pct": 87.43034274494913,
+          "rate_mbps": [
+            0,
+            0.98048,
+            3.645792
+          ]
+        },
+        "3-5": {
+          "packets": 289,
+          "setup": 0,
+          "media": 289,
+          "repeated_media": 0,
+          "payload": 1193430,
+          "bp": 1287024,
+          "delay_ms": [
+            1.000692,
+            1.000751,
+            1.000873
+          ],
+          "observed_ms": [
+            1.018528,
+            1.303952,
+            2.845293
+          ],
+          "active_s": 3.9813857410044875,
+          "ack_ms": [
+            1.222593,
+            6.662102,
+            32.022627
+          ],
+          "useful_bytes": 1193430,
+          "efficiency_pct": 92.65753675657083,
+          "rate_mbps": [
+            0,
+            0.490295,
+            2.722264
+          ]
+        },
+        "3-6": {
+          "packets": 566,
+          "setup": 0,
+          "media": 566,
+          "repeated_media": 0,
+          "payload": 2295508,
+          "bp": 2478936,
+          "delay_ms": [
+            1.000692,
+            1.00075,
+            1.000873
+          ],
+          "observed_ms": [
+            1.011285,
+            1.344733,
+            8.276453
+          ],
+          "active_s": 16.229373141017277,
+          "ack_ms": [
+            1.429975,
+            10.540971,
+            27.178547
+          ],
+          "useful_bytes": 2295508,
+          "efficiency_pct": 92.52010506668236,
+          "rate_mbps": [
+            0,
+            0.944357,
+            2.828848
+          ]
+        },
+        "4-3": {
+          "packets": 29,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1886,
+          "delay_ms": [
+            1.000693,
+            1.000771,
+            1.000873
+          ],
+          "observed_ms": [
+            1.021491,
+            1.302368,
+            2.034127
+          ],
+          "active_s": 19.44903332000831,
+          "ack_ms": [
+            2.058839,
+            19.141013,
+            24.51698
+          ],
+          "useful_bytes": 0
+        },
+        "4-7": {
+          "packets": 549,
+          "setup": 3,
+          "media": 546,
+          "repeated_media": 0,
+          "payload": 2251897,
+          "bp": 2442195,
+          "delay_ms": [
+            1257.510094,
+            1257.562006,
+            1257.611427
+          ],
+          "observed_ms": [
+            1257.52437,
+            1258.069109,
+            1266.733656
+          ],
+          "active_s": 19.757691603997955,
+          "ack_ms": [],
+          "useful_bytes": 2251897,
+          "efficiency_pct": 92.13902008206968,
+          "rate_mbps": [
+            0,
+            0.93036,
+            2.9396
+          ]
+        },
+        "5-3": {
+          "packets": 15,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 977,
+          "delay_ms": [
+            1.000693,
+            1.00076,
+            1.000873
+          ],
+          "observed_ms": [
+            1.044518,
+            1.401834,
+            1.999074
+          ],
+          "active_s": 3.7509294979972765,
+          "ack_ms": [
+            8.485594,
+            14.661965,
+            15.885668
+          ],
+          "useful_bytes": 0
+        },
+        "5-8": {
+          "packets": 289,
+          "setup": 0,
+          "media": 289,
+          "repeated_media": 0,
+          "payload": 1193430,
+          "bp": 1286771,
+          "delay_ms": [
+            1261.176643,
+            1261.176706,
+            1261.176783
+          ],
+          "observed_ms": [
+            1261.186272,
+            1261.66017,
+            1263.580078
+          ],
+          "active_s": 3.9800186789943837,
+          "ack_ms": [],
+          "useful_bytes": 1193430,
+          "efficiency_pct": 92.6804909907881,
+          "rate_mbps": [
+            0,
+            0.490198,
+            2.633544
+          ]
+        },
+        "6-3": {
+          "packets": 33,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 2155,
+          "delay_ms": [
+            1.000693,
+            1.000758,
+            1.000873
+          ],
+          "observed_ms": [
+            1.018566,
+            1.382798,
+            2.023874
+          ],
+          "active_s": 16.22654339298606,
+          "ack_ms": [
+            1.868037,
+            9.860728,
+            16.60102
+          ],
+          "useful_bytes": 0
+        },
+        "6-9": {
+          "packets": 281,
+          "setup": 0,
+          "media": 281,
+          "repeated_media": 0,
+          "payload": 1166224,
+          "bp": 1257444,
+          "delay_ms": [
+            1259.265048,
+            1259.265131,
+            1259.265224
+          ],
+          "observed_ms": [
+            1259.274386,
+            1259.822203,
+            1270.038231
+          ],
+          "active_s": 3.973603362974245,
+          "ack_ms": [
+            1259.82799,
+            1265.877446,
+            1284.998941
+          ],
+          "useful_bytes": 1166224,
+          "efficiency_pct": 92.67352287229562,
+          "rate_mbps": [
+            0,
+            0.479026,
+            2.828888
+          ]
+        },
+        "6-10": {
+          "packets": 285,
+          "setup": 0,
+          "media": 285,
+          "repeated_media": 0,
+          "payload": 1129284,
+          "bp": 1221263,
+          "delay_ms": [
+            1258.334238,
+            1258.76164,
+            1258.782678
+          ],
+          "observed_ms": [
+            1258.511379,
+            1259.429529,
+            1271.996236
+          ],
+          "active_s": 16.22536997401039,
+          "ack_ms": [
+            1260.331972,
+            1267.326706,
+            1297.701045
+          ],
+          "useful_bytes": 1129284,
+          "efficiency_pct": 91.02372308664505,
+          "rate_mbps": [
+            0,
+            0.465243,
+            2.567688
+          ]
+        },
+        "7-4": {
+          "packets": 28,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1826,
+          "delay_ms": [
+            1257.510094,
+            1257.560708,
+            1257.611427
+          ],
+          "observed_ms": [
+            1257.591513,
+            1258.188286,
+            1259.064464
+          ],
+          "active_s": 19.718528010009322,
+          "ack_ms": [
+            1258.793416,
+            1265.602338,
+            1283.010758
+          ],
+          "useful_bytes": 0
+        },
+        "7-11": {
+          "packets": 549,
+          "setup": 3,
+          "media": 546,
+          "repeated_media": 0,
+          "payload": 2251897,
+          "bp": 2450979,
+          "delay_ms": [
+            7.733078,
+            7.733078,
+            7.733078
+          ],
+          "observed_ms": [
+            7.744538,
+            8.293132,
+            16.57876
+          ],
+          "active_s": 19.749624074000167,
+          "ack_ms": [
+            8.063835,
+            24.623784,
+            83.637727
+          ],
+          "useful_bytes": 2251897,
+          "efficiency_pct": 91.80905126987265,
+          "rate_mbps": [
+            0,
+            0.882622,
+            2.841824
+          ]
+        },
+        "8-5": {
+          "packets": 14,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 911,
+          "delay_ms": [
+            1261.176693,
+            1261.176754,
+            1261.176783
+          ],
+          "observed_ms": [
+            1261.250274,
+            1261.653547,
+            1262.198698
+          ],
+          "active_s": 3.8525440170196816,
+          "ack_ms": [
+            1269.083878,
+            1272.193866,
+            1274.024561
+          ],
+          "useful_bytes": 0
+        },
+        "8-11": {
+          "packets": 289,
+          "setup": 0,
+          "media": 289,
+          "repeated_media": 0,
+          "payload": 1193430,
+          "bp": 1286771,
+          "delay_ms": [
+            58.739752,
+            58.739752,
+            58.739752
+          ],
+          "observed_ms": [
+            58.755808,
+            59.266367,
+            65.089325
+          ],
+          "active_s": 3.9792672010080423,
+          "ack_ms": [
+            59.278554,
+            75.826553,
+            135.252391
+          ],
+          "useful_bytes": 1193430,
+          "efficiency_pct": 92.6804909907881,
+          "rate_mbps": [
+            0,
+            0.490198,
+            2.674584
+          ]
+        },
+        "9-6": {
+          "packets": 15,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 978,
+          "delay_ms": [
+            1259.265048,
+            1259.26508,
+            1259.265148
+          ],
+          "observed_ms": [
+            1259.302007,
+            1259.746307,
+            1260.861291
+          ],
+          "active_s": 3.8251066170050763,
+          "ack_ms": [
+            1267.964572,
+            1271.13024,
+            1275.090432
+          ],
+          "useful_bytes": 0
+        },
+        "9-11": {
+          "packets": 281,
+          "setup": 0,
+          "media": 281,
+          "repeated_media": 0,
+          "payload": 1166224,
+          "bp": 1257187,
+          "delay_ms": [
+            53.98588,
+            53.98588,
+            53.98588
+          ],
+          "observed_ms": [
+            53.999564,
+            54.476616,
+            58.049009
+          ],
+          "active_s": 3.9629463799938094,
+          "ack_ms": [
+            54.553825,
+            66.307542,
+            125.267026
+          ],
+          "useful_bytes": 1166224,
+          "efficiency_pct": 92.69252657046299,
+          "rate_mbps": [
+            0,
+            0.478928,
+            2.771656
+          ]
+        },
+        "10-6": {
+          "packets": 285,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 19385,
+          "delay_ms": [
+            1258.334238,
+            1258.761301,
+            1258.782266
+          ],
+          "observed_ms": [
+            1258.461283,
+            1259.304529,
+            1263.647943
+          ],
+          "active_s": 16.224659256025916,
+          "ack_ms": [
+            1259.097435,
+            1269.538002,
+            1284.148041
+          ],
+          "useful_bytes": 0
+        },
+        "10-11": {
+          "packets": 285,
+          "setup": 0,
+          "media": 285,
+          "repeated_media": 0,
+          "payload": 1129284,
+          "bp": 1221372,
+          "delay_ms": [
+            94.999897,
+            94.999897,
+            94.999897
+          ],
+          "observed_ms": [
+            95.015968,
+            95.582489,
+            107.675674
+          ],
+          "active_s": 16.230932605016278,
+          "ack_ms": [
+            95.678556,
+            122.559869,
+            207.611395
+          ],
+          "useful_bytes": 1129284,
+          "efficiency_pct": 92.38199715806601,
+          "rate_mbps": [
+            0,
+            0.458082,
+            2.693248
+          ]
+        },
+        "11-7": {
+          "packets": 28,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1826,
+          "delay_ms": [
+            7.733078,
+            7.733078,
+            7.733078
+          ],
+          "observed_ms": [
+            7.813481,
+            8.35445,
+            8.846682
+          ],
+          "active_s": 19.718659300007857,
+          "ack_ms": [],
+          "useful_bytes": 0
+        },
+        "11-8": {
+          "packets": 14,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 911,
+          "delay_ms": [
+            58.739752,
+            58.739752,
+            58.739752
+          ],
+          "observed_ms": [
+            58.815005,
+            59.21934,
+            59.788047
+          ],
+          "active_s": 3.852222679008264,
+          "ack_ms": [],
+          "useful_bytes": 0
+        },
+        "11-9": {
+          "packets": 15,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 977,
+          "delay_ms": [
+            53.98588,
+            53.98588,
+            53.98588
+          ],
+          "observed_ms": [
+            54.030225,
+            54.4396,
+            55.041715
+          ],
+          "active_s": 3.946377026994014,
+          "ack_ms": [
+            62.188038,
+            63.469874,
+            65.666654
+          ],
+          "useful_bytes": 0
+        },
+        "11-10": {
+          "packets": 16,
+          "setup": 0,
+          "media": 0,
+          "repeated_media": 0,
+          "payload": 0,
+          "bp": 1035,
+          "delay_ms": [
+            94.999897,
+            94.999897,
+            94.999897
+          ],
+          "observed_ms": [
+            95.096794,
+            95.653494,
+            96.259883
+          ],
+          "active_s": 16.227191910002148,
+          "ack_ms": [
+            96.99498,
+            104.227887,
+            137.061766
+          ],
+          "useful_bytes": 0
+        },
+        "12-2": {
+          "packets": 472,
+          "setup": 1,
+          "media": 471,
+          "repeated_media": 0,
+          "payload": 1928926,
+          "bp": 2085073,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.019428,
+            0.095923,
+            4.729169
+          ],
+          "active_s": 20.06098636999377,
+          "ack_ms": [
+            1.453278,
+            4.585864,
+            106.177303
+          ],
+          "useful_bytes": 1928926,
+          "efficiency_pct": 91.141112550126,
+          "rate_mbps": [
+            0.10504,
+            0.794314,
+            0.991368
+          ]
+        },
+        "13-2": {
+          "packets": 470,
+          "setup": 1,
+          "media": 469,
+          "repeated_media": 0,
+          "payload": 1866323,
+          "bp": 2021798,
+          "delay_ms": [
+            0.003336,
+            0.003336,
+            0.003336
+          ],
+          "observed_ms": [
+            0.017807,
+            0.094998,
+            2.323799
+          ],
+          "active_s": 20.03714716399554,
+          "ack_ms": [
+            1.447626,
+            6.257426,
+            162.341842
+          ],
+          "useful_bytes": 1866323,
+          "efficiency_pct": 90.90675730440408,
+          "rate_mbps": [
+            0.010176,
+            0.770209,
+            1.10572
+          ]
+        }
+      },
+      "events": {
+        "closed_10": 5,
+        "closed_2": 1
+      },
+      "peak_flight": 215,
+      "contacts": [
+        {
+          "slot": 0,
+          "wall_s": 0.2228,
+          "epoch_s": 0.2228,
+          "orbiter": 4,
+          "station": 7,
+          "moon_deg": 89.93,
+          "earth_deg": 56.94,
+          "in_flight": 0
+        },
+        {
+          "slot": 1,
+          "wall_s": 4.0641,
+          "epoch_s": 22083.2608,
+          "orbiter": 6,
+          "station": 10,
+          "moon_deg": 89.98,
+          "earth_deg": 50.95,
+          "in_flight": 89
+        },
+        {
+          "slot": 2,
+          "wall_s": 8.0136,
+          "epoch_s": 60728.8045,
+          "orbiter": 5,
+          "station": 8,
+          "moon_deg": 90.0,
+          "earth_deg": 41.39,
+          "in_flight": 171
+        },
+        {
+          "slot": 3,
+          "wall_s": 12.0409,
+          "epoch_s": 63489.2314,
+          "orbiter": 6,
+          "station": 9,
+          "moon_deg": 89.99,
+          "earth_deg": 48.87,
+          "in_flight": 99
+        },
+        {
+          "slot": 4,
+          "wall_s": 16.0001,
+          "epoch_s": 91093.1865,
+          "orbiter": 4,
+          "station": 7,
+          "moon_deg": 90.0,
+          "earth_deg": 56.43,
+          "in_flight": 102
+        },
+        {
+          "slot": 5,
+          "wall_s": 20.0174,
+          "epoch_s": 113176.4005,
+          "orbiter": 6,
+          "station": 10,
+          "moon_deg": 89.99,
+          "earth_deg": 52.96,
+          "in_flight": 101
+        }
+      ],
+      "cosmos": false,
+      "orbital_custody": {
+        "unique": 1404,
+        "accepted": 1404,
+        "reports": 77,
+        "first_accept_ms": [
+          3.155557,
+          178.713118,
+          1281.177272
+        ],
+        "accept_at_least_1s": 24,
+        "repeats": 30,
+        "same_orbiter": 30,
+        "different_orbiter": 0,
+        "after_report": 0,
+        "retry_ms": [
+          41.522832,
+          817.266751,
+          1034.121
+        ]
+      },
+      "drop_first_orbital_ccs": true,
+      "crew": {
+        "views": [
+          {
+            "frames": 400,
+            "packets": 1825,
+            "first_packet_s": 1.561345717025688,
+            "first_picture_s": 1.6876487010158598,
+            "node": 1,
+            "source": "ipn:10.1",
+            "records": 460,
+            "source_end_s": 20.22845130501082,
+            "octets": 1945586,
+            "sha256": "cc51ed4659b1d23a1f43e95611ff944694aab221303c91f811e7a01591d548a8"
+          },
+          {
+            "frames": 400,
+            "packets": 1813,
+            "first_packet_s": 1.6442325740063097,
+            "first_picture_s": 1.676435114000924,
+            "node": 12,
+            "source": "ipn:11.1",
+            "records": 470,
+            "source_end_s": 20.12762356302119,
+            "octets": 1928926,
+            "sha256": "5b48a601d75acc0594822a18531090bdabcfd6a04866dfa5b6147c0003782e9b"
+          },
+          {
+            "frames": 400,
+            "packets": 1761,
+            "first_packet_s": 1.7246751620259602,
+            "first_picture_s": 1.743910629011225,
+            "node": 13,
+            "source": "ipn:12.1",
+            "records": 468,
+            "source_end_s": 20.12774497101782,
+            "octets": 1866323,
+            "sha256": "7a9f3c22a1d1201b13f81bd4820649a290e7c6f02a53424d73faf43acb164943"
+          }
+        ],
+        "sha256": "5e49779d4ccbed5d90b02d5b3768d566ecf454506343c632852628e79604dd4f",
+        "source_end_s": 20.22845130501082
+      },
+      "allocated_bytes": 112091136
+    }
+  },
+  "environment": {
+    "almalinux": "10.3",
+    "vcpus": 4,
+    "fips_enabled": 1,
+    "selinux": "Enforcing"
+  },
+  "browser_pass": {
+    "bridge_ms": {
+      "7": [
+        0.184764,
+        1.710544,
+        62.130473
+      ],
+      "8": [
+        0.231221,
+        1.165145,
+        65.040529
+      ]
+    },
+    "load": [
+      4.49853515625,
+      3.3017578125,
+      2.14404296875
+    ],
+    "intervals": 402,
+    "octets": 10390616,
+    "records": 2533,
+    "independent_sources": 3,
+    "selinux_types": {
+      "7": "container_runtime_t",
+      "8": "container_runtime_t",
+      "13": "container_runtime_t",
+      "12": "container_runtime_t",
+      "11": "container_runtime_t",
+      "10": "container_runtime_t",
+      "9": "container_runtime_t",
+      "6": "container_runtime_t",
+      "5": "container_runtime_t",
+      "4": "container_runtime_t",
+      "3": "container_runtime_t",
+      "2": "container_runtime_t",
+      "1": "container_runtime_t"
+    },
+    "nodes_rss_mib": [
+      271.464844,
+      314.624176,
+      318.867188
+    ],
+    "cpu_pct": [
+      0.0,
+      43.707113,
+      108.950387
+    ],
+    "final_pending": {
+      "1": 0,
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 0,
+      "9": 0,
+      "10": 0,
+      "11": 0,
+      "12": 0,
+      "13": 0
+    },
+    "storage_check": "ok",
+    "distinct_sessions_and_keys": true,
+    "sqlite_bytes": 40813264,
+    "delivery_s": 37.87039129200275,
+    "drain_s": 39.709070527984295,
+    "mbps": 2.194984661210877,
+    "sha256": "98dce12256d63546f9790d8158a9065eaabc9c3e8d6a49b8c62c8e71a9a76f1c",
+    "usage": {
+      "7": {
+        "cpu_pct": [
+          0.0,
+          0.372647,
+          9.94759
+        ],
+        "weighted_cpu_pct": 0.38328750234820824,
+        "rss_mib": [
+          22.207031,
+          29.404883,
+          30.828125
+        ],
+        "initial_rss": 23285760,
+        "threads": [
+          22,
+          22,
+          22
+        ],
+        "peak_pending": null
+      },
+      "8": {
+        "cpu_pct": [
+          0.0,
+          0.170776,
+          9.914053
+        ],
+        "weighted_cpu_pct": 0.16768828227734112,
+        "rss_mib": [
+          2.59375,
+          2.690524,
+          2.71875
+        ],
+        "initial_rss": 2719744,
+        "threads": [
+          11,
+          11,
+          11
+        ],
+        "peak_pending": null
+      },
+      "13": {
+        "cpu_pct": [
+          0.0,
+          4.184899,
+          24.579639
+        ],
+        "weighted_cpu_pct": 4.21616252583029,
+        "rss_mib": [
+          24.484375,
+          30.204036,
+          30.222656
+        ],
+        "initial_rss": 25673728,
+        "threads": [
+          25,
+          25,
+          25
+        ],
+        "peak_pending": 4
+      },
+      "12": {
+        "cpu_pct": [
+          0.0,
+          4.150896,
+          24.579639
+        ],
+        "weighted_cpu_pct": 4.192207056933528,
+        "rss_mib": [
+          24.796875,
+          30.483609,
+          30.535156
+        ],
+        "initial_rss": 26001408,
+        "threads": [
+          25,
+          25,
+          25
+        ],
+        "peak_pending": 5
+      },
+      "11": {
+        "cpu_pct": [
+          0.0,
+          5.899615,
+          28.411218
+        ],
+        "weighted_cpu_pct": 5.940956286397228,
+        "rss_mib": [
+          24.765625,
+          29.8567,
+          30.125
+        ],
+        "initial_rss": 25968640,
+        "threads": [
+          25,
+          25,
+          25
+        ],
+        "peak_pending": 0
+      },
+      "10": {
+        "cpu_pct": [
+          0.0,
+          2.465934,
+          19.887016
+        ],
+        "weighted_cpu_pct": 2.4434578274698273,
+        "rss_mib": [
+          11.808594,
+          12.722899,
+          13.058594
+        ],
+        "initial_rss": 12382208,
+        "threads": [
+          18,
+          18,
+          18
+        ],
+        "peak_pending": 39
+      },
+      "9": {
+        "cpu_pct": [
+          0.0,
+          2.09376,
+          18.1125
+        ],
+        "weighted_cpu_pct": 2.1559922007086714,
+        "rss_mib": [
+          24.585938,
+          25.252268,
+          25.726562
+        ],
+        "initial_rss": 25780224,
+        "threads": [
+          26,
+          26,
+          26
+        ],
+        "peak_pending": 36
+      },
+      "6": {
+        "cpu_pct": [
+          0.0,
+          3.389477,
+          18.817742
+        ],
+        "weighted_cpu_pct": 3.425632052237111,
+        "rss_mib": [
+          24.9375,
+          26.577194,
+          27.046875
+        ],
+        "initial_rss": 26148864,
+        "threads": [
+          26,
+          26,
+          26
+        ],
+        "peak_pending": 196
+      },
+      "5": {
+        "cpu_pct": [
+          0.0,
+          2.140009,
+          19.838235
+        ],
+        "weighted_cpu_pct": 2.1559922007086714,
+        "rss_mib": [
+          24.957031,
+          26.330791,
+          26.832031
+        ],
+        "initial_rss": 26169344,
+        "threads": [
+          26,
+          26,
+          26
+        ],
+        "peak_pending": 198
+      },
+      "4": {
+        "cpu_pct": [
+          0.0,
+          2.527699,
+          19.842682
+        ],
+        "weighted_cpu_pct": 2.5153242341601163,
+        "rss_mib": [
+          24.726562,
+          26.710298,
+          27.066406
+        ],
+        "initial_rss": 25927680,
+        "threads": [
+          26,
+          26,
+          26
+        ],
+        "peak_pending": 206
+      },
+      "3": {
+        "cpu_pct": [
+          0.0,
+          4.711917,
+          19.850205
+        ],
+        "weighted_cpu_pct": 4.743182841559077,
+        "rss_mib": [
+          24.757812,
+          25.580393,
+          25.632812
+        ],
+        "initial_rss": 25960448,
+        "threads": [
+          26,
+          26,
+          26
+        ],
+        "peak_pending": 26
+      },
+      "2": {
+        "cpu_pct": [
+          0.0,
+          7.529397,
+          39.716334
+        ],
+        "weighted_cpu_pct": 7.617839109170639,
+        "rss_mib": [
+          12.304688,
+          18.4981,
+          18.75
+        ],
+        "initial_rss": 12902400,
+        "threads": [
+          20,
+          20,
+          20
+        ],
+        "peak_pending": 27
+      },
+      "1": {
+        "cpu_pct": [
+          0.0,
+          4.070086,
+          19.735764
+        ],
+        "weighted_cpu_pct": 4.1203406502432385,
+        "rss_mib": [
+          24.539062,
+          30.312481,
+          30.363281
+        ],
+        "initial_rss": 25731072,
+        "threads": [
+          25,
+          25,
+          25
+        ],
+        "peak_pending": 4
+      }
+    },
+    "links": {
+      "1-2": {
+        "packets": 832,
+        "setup": 1,
+        "media": 831,
+        "repeated_media": 0,
+        "payload": 3522362,
+        "bp": 3794793,
+        "delay_ms": [
+          0.003336,
+          0.003336,
+          0.003336
+        ],
+        "observed_ms": [
+          0.014671,
+          0.260087,
+          17.525846
+        ],
+        "active_s": 36.21547667798586,
+        "ack_ms": [
+          1.334003,
+          9.854424,
+          237.544396
+        ],
+        "useful_bytes": 3522362,
+        "efficiency_pct": 91.48381523622969,
+        "rate_mbps": [
+          0.260784,
+          0.820496,
+          1.002216
+        ]
+      },
+      "2-1": {
+        "packets": 832,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 55464,
+        "delay_ms": [
+          0.003336,
+          0.003336,
+          0.003336
+        ],
+        "observed_ms": [
+          0.01935,
+          0.226897,
+          7.084993
+        ],
+        "active_s": 36.12218933200347,
+        "ack_ms": [
+          0.13911,
+          16.847326,
+          128.26083
+        ],
+        "useful_bytes": 0
+      },
+      "2-3": {
+        "packets": 2533,
+        "setup": 3,
+        "media": 2530,
+        "repeated_media": 0,
+        "payload": 10390616,
+        "bp": 11221730,
+        "delay_ms": [
+          0.060042,
+          0.060042,
+          0.060042
+        ],
+        "observed_ms": [
+          0.067042,
+          0.678468,
+          9.702095
+        ],
+        "active_s": 36.25804347198573,
+        "ack_ms": [
+          0.222783,
+          10.642041,
+          51.143925
+        ],
+        "useful_bytes": 10390616,
+        "efficiency_pct": 92.52101433705766,
+        "rate_mbps": [
+          0.977536,
+          2.42632,
+          3.451864
+        ]
+      },
+      "2-12": {
+        "packets": 852,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 56804,
+        "delay_ms": [
+          0.003336,
+          0.003336,
+          0.003336
+        ],
+        "observed_ms": [
+          0.015591,
+          0.21987,
+          4.635593
+        ],
+        "active_s": 36.24697047600057,
+        "ack_ms": [
+          0.209605,
+          16.992533,
+          63.599651
+        ],
+        "useful_bytes": 0
+      },
+      "2-13": {
+        "packets": 849,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 56603,
+        "delay_ms": [
+          0.003336,
+          0.003336,
+          0.003336
+        ],
+        "observed_ms": [
+          0.014291,
+          0.272078,
+          25.210425
+        ],
+        "active_s": 36.17760768899461,
+        "ack_ms": [
+          0.149651,
+          16.96596,
+          99.218227
+        ],
+        "useful_bytes": 0
+      },
+      "3-2": {
+        "packets": 136,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 8817,
+        "delay_ms": [
+          0.060042,
+          0.060042,
+          0.060042
+        ],
+        "observed_ms": [
+          0.068402,
+          0.57839,
+          2.7863
+        ],
+        "active_s": 36.118749649991514,
+        "ack_ms": [
+          1.442856,
+          4.894981,
+          26.93104
+        ],
+        "useful_bytes": 0
+      },
+      "3-4": {
+        "packets": 858,
+        "setup": 3,
+        "media": 855,
+        "repeated_media": 0,
+        "payload": 3480136,
+        "bp": 3770697,
+        "delay_ms": [
+          1.000692,
+          1.000753,
+          1.000873
+        ],
+        "observed_ms": [
+          1.011787,
+          1.491053,
+          61.53938
+        ],
+        "active_s": 36.243417115998454,
+        "ack_ms": [
+          1.36845,
+          12.969129,
+          100.426512
+        ],
+        "useful_bytes": 3480136,
+        "efficiency_pct": 92.21595284239267,
+        "rate_mbps": [
+          0,
+          0.815286,
+          2.965408
+        ]
+      },
+      "3-5": {
+        "packets": 552,
+        "setup": 0,
+        "media": 552,
+        "repeated_media": 0,
+        "payload": 2273249,
+        "bp": 2452205,
+        "delay_ms": [
+          1.000692,
+          1.000754,
+          1.000871
+        ],
+        "observed_ms": [
+          1.012907,
+          1.525549,
+          9.611377
+        ],
+        "active_s": 23.946184183994774,
+        "ack_ms": [
+          1.398848,
+          11.693897,
+          68.76179
+        ],
+        "useful_bytes": 2273249,
+        "efficiency_pct": 92.62582775520448,
+        "rate_mbps": [
+          0,
+          0.530206,
+          2.911272
+        ]
+      },
+      "3-6": {
+        "packets": 1123,
+        "setup": 0,
+        "media": 1123,
+        "repeated_media": 0,
+        "payload": 4637231,
+        "bp": 5001567,
+        "delay_ms": [
+          1.000692,
+          1.000755,
+          1.000873
+        ],
+        "observed_ms": [
+          1.007484,
+          1.522003,
+          19.31172
+        ],
+        "active_s": 31.957850439008325,
+        "ack_ms": [
+          1.376828,
+          12.208109,
+          127.730111
+        ],
+        "useful_bytes": 4637231,
+        "efficiency_pct": 92.64249091801199,
+        "rate_mbps": [
+          0,
+          1.08142,
+          3.517408
+        ]
+      },
+      "4-3": {
+        "packets": 49,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 3201,
+        "delay_ms": [
+          1.000693,
+          1.000763,
+          1.000873
+        ],
+        "observed_ms": [
+          1.012496,
+          1.542878,
+          11.066785
+        ],
+        "active_s": 36.064960456016706,
+        "ack_ms": [
+          1.339425,
+          13.547746,
+          26.333934
+        ],
+        "useful_bytes": 0
+      },
+      "4-7": {
+        "packets": 544,
+        "setup": 3,
+        "media": 541,
+        "repeated_media": 0,
+        "payload": 2226972,
+        "bp": 2415693,
+        "delay_ms": [
+          1257.510094,
+          1257.562482,
+          1257.611427
+        ],
+        "observed_ms": [
+          1257.523553,
+          1258.760919,
+          1318.380921
+        ],
+        "active_s": 19.750541240005987,
+        "ack_ms": [],
+        "useful_bytes": 2226972,
+        "efficiency_pct": 92.11815263346648,
+        "rate_mbps": [
+          0,
+          0.522312,
+          2.984976
+        ]
+      },
+      "4-8": {
+        "packets": 314,
+        "setup": 0,
+        "media": 314,
+        "repeated_media": 0,
+        "payload": 1253164,
+        "bp": 1355083,
+        "delay_ms": [
+          1261.188616,
+          1261.190365,
+          1261.204172
+        ],
+        "observed_ms": [
+          1261.196479,
+          1261.676352,
+          1267.093636
+        ],
+        "active_s": 12.477983155986294,
+        "ack_ms": [],
+        "useful_bytes": 1253164,
+        "efficiency_pct": 92.4064792577184,
+        "rate_mbps": [
+          0,
+          0.292991,
+          2.847072
+        ]
+      },
+      "5-3": {
+        "packets": 31,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 2023,
+        "delay_ms": [
+          1.000693,
+          1.000764,
+          1.000871
+        ],
+        "observed_ms": [
+          1.031651,
+          1.594678,
+          4.782392
+        ],
+        "active_s": 23.833345169987297,
+        "ack_ms": [
+          2.024627,
+          12.189576,
+          28.231755
+        ],
+        "useful_bytes": 0
+      },
+      "5-8": {
+        "packets": 275,
+        "setup": 0,
+        "media": 275,
+        "repeated_media": 0,
+        "payload": 1125330,
+        "bp": 1214105,
+        "delay_ms": [
+          1261.176643,
+          1261.176706,
+          1261.176782
+        ],
+        "observed_ms": [
+          1261.194428,
+          1262.154984,
+          1271.006494
+        ],
+        "active_s": 3.963264154008357,
+        "ack_ms": [],
+        "useful_bytes": 1125330,
+        "efficiency_pct": 92.61868587522449,
+        "rate_mbps": [
+          0,
+          0.262509,
+          2.607576
+        ]
+      },
+      "5-9": {
+        "packets": 277,
+        "setup": 0,
+        "media": 277,
+        "repeated_media": 0,
+        "payload": 1147919,
+        "bp": 1237861,
+        "delay_ms": [
+          1259.369627,
+          1259.369868,
+          1259.370146
+        ],
+        "observed_ms": [
+          1259.390225,
+          1260.494587,
+          1284.676563
+        ],
+        "active_s": 3.954995867999969,
+        "ack_ms": [
+          1259.676344,
+          1270.464077,
+          1300.034368
+        ],
+        "useful_bytes": 1147919,
+        "efficiency_pct": 92.66049639825515,
+        "rate_mbps": [
+          0,
+          0.267646,
+          3.126384
+        ]
+      },
+      "6-3": {
+        "packets": 60,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 3945,
+        "delay_ms": [
+          1.000693,
+          1.000762,
+          1.000873
+        ],
+        "observed_ms": [
+          1.028648,
+          1.656233,
+          10.662715
+        ],
+        "active_s": 31.955389857001137,
+        "ack_ms": [
+          1.519654,
+          10.855385,
+          26.814803
+        ],
+        "useful_bytes": 0
+      },
+      "6-9": {
+        "packets": 286,
+        "setup": 0,
+        "media": 286,
+        "repeated_media": 0,
+        "payload": 1183171,
+        "bp": 1276182,
+        "delay_ms": [
+          1259.265048,
+          1259.265126,
+          1259.265224
+        ],
+        "observed_ms": [
+          1259.290028,
+          1261.032321,
+          1312.674208
+        ],
+        "active_s": 3.943270849005785,
+        "ack_ms": [
+          1259.714666,
+          1274.585485,
+          1360.988775
+        ],
+        "useful_bytes": 1183171,
+        "efficiency_pct": 92.64078110808356,
+        "rate_mbps": [
+          0,
+          0.275931,
+          3.517456
+        ]
+      },
+      "6-10": {
+        "packets": 837,
+        "setup": 0,
+        "media": 837,
+        "repeated_media": 0,
+        "payload": 3454060,
+        "bp": 3725209,
+        "delay_ms": [
+          1258.120501,
+          1258.417202,
+          1258.782699
+        ],
+        "observed_ms": [
+          1258.135419,
+          1259.085151,
+          1271.172209
+        ],
+        "active_s": 31.953432678012177,
+        "ack_ms": [
+          1259.510098,
+          1263.661515,
+          1332.416143
+        ],
+        "useful_bytes": 3454060,
+        "efficiency_pct": 91.31246031255073,
+        "rate_mbps": [
+          0,
+          0.805451,
+          2.725424
+        ]
+      },
+      "7-4": {
+        "packets": 28,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 1824,
+        "delay_ms": [
+          1257.510094,
+          1257.560702,
+          1257.611427
+        ],
+        "observed_ms": [
+          1257.575861,
+          1258.701565,
+          1277.807328
+        ],
+        "active_s": 19.536278182989918,
+        "ack_ms": [
+          1258.440967,
+          1270.399484,
+          1289.523597
+        ],
+        "useful_bytes": 0
+      },
+      "7-11": {
+        "packets": 544,
+        "setup": 3,
+        "media": 541,
+        "repeated_media": 0,
+        "payload": 2226972,
+        "bp": 2424397,
+        "delay_ms": [
+          7.733078,
+          7.733078,
+          7.733078
+        ],
+        "observed_ms": [
+          7.743223,
+          8.68992,
+          61.917298
+        ],
+        "active_s": 19.7415981630038,
+        "ack_ms": [
+          8.349496,
+          36.899619,
+          239.88818
+        ],
+        "useful_bytes": 2226972,
+        "efficiency_pct": 91.78768133653118,
+        "rate_mbps": [
+          0,
+          0.524194,
+          2.809664
+        ]
+      },
+      "8-4": {
+        "packets": 16,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 1060,
+        "delay_ms": [
+          1261.188616,
+          1261.190585,
+          1261.204172
+        ],
+        "observed_ms": [
+          1261.223275,
+          1262.052847,
+          1269.014979
+        ],
+        "active_s": 12.324783695017686,
+        "ack_ms": [
+          1262.709441,
+          1270.125425,
+          1285.897225
+        ],
+        "useful_bytes": 0
+      },
+      "8-5": {
+        "packets": 14,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 909,
+        "delay_ms": [
+          1261.176694,
+          1261.176753,
+          1261.176782
+        ],
+        "observed_ms": [
+          1261.282329,
+          1263.497048,
+          1273.63642
+        ],
+        "active_s": 3.8440167540102266,
+        "ack_ms": [
+          1266.450609,
+          1279.193618,
+          1292.511418
+        ],
+        "useful_bytes": 0
+      },
+      "8-11": {
+        "packets": 589,
+        "setup": 0,
+        "media": 589,
+        "repeated_media": 0,
+        "payload": 2378494,
+        "bp": 2569191,
+        "delay_ms": [
+          58.739752,
+          58.739752,
+          58.739752
+        ],
+        "observed_ms": [
+          58.746614,
+          59.356157,
+          67.605493
+        ],
+        "active_s": 28.446211272996152,
+        "ack_ms": [
+          59.113478,
+          77.86446,
+          133.549977
+        ],
+        "useful_bytes": 2378494,
+        "efficiency_pct": 92.5066506946281,
+        "rate_mbps": [
+          0,
+          0.527846,
+          2.587744
+        ]
+      },
+      "9-5": {
+        "packets": 15,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 983,
+        "delay_ms": [
+          1259.369627,
+          1259.369728,
+          1259.369938
+        ],
+        "observed_ms": [
+          1259.522466,
+          1259.901358,
+          1260.291802
+        ],
+        "active_s": 3.9455257859954145,
+        "ack_ms": [
+          1262.670057,
+          1269.380424,
+          1276.010273
+        ],
+        "useful_bytes": 0
+      },
+      "9-6": {
+        "packets": 15,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 978,
+        "delay_ms": [
+          1259.265048,
+          1259.265079,
+          1259.265148
+        ],
+        "observed_ms": [
+          1259.33984,
+          1259.814338,
+          1260.305099
+        ],
+        "active_s": 3.9031683639914263,
+        "ack_ms": [
+          1260.937093,
+          1269.370132,
+          1282.999438
+        ],
+        "useful_bytes": 0
+      },
+      "9-11": {
+        "packets": 563,
+        "setup": 0,
+        "media": 563,
+        "repeated_media": 0,
+        "payload": 2331090,
+        "bp": 2513804,
+        "delay_ms": [
+          53.98588,
+          53.98588,
+          53.98588
+        ],
+        "observed_ms": [
+          54.001495,
+          55.408996,
+          123.34284
+        ],
+        "active_s": 19.953191509994213,
+        "ack_ms": [
+          54.788328,
+          80.656212,
+          225.88935
+        ],
+        "useful_bytes": 2331090,
+        "efficiency_pct": 92.65888536976264,
+        "rate_mbps": [
+          0,
+          0.543525,
+          3.161224
+        ]
+      },
+      "10-6": {
+        "packets": 837,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 57473,
+        "delay_ms": [
+          1258.120501,
+          1258.417003,
+          1258.782287
+        ],
+        "observed_ms": [
+          1258.136373,
+          1259.150082,
+          1288.258179
+        ],
+        "active_s": 31.951923118002014,
+        "ack_ms": [
+          1258.373372,
+          1269.342191,
+          1321.851955
+        ],
+        "useful_bytes": 0
+      },
+      "10-11": {
+        "packets": 837,
+        "setup": 0,
+        "media": 837,
+        "repeated_media": 0,
+        "payload": 3454060,
+        "bp": 3725495,
+        "delay_ms": [
+          94.999897,
+          94.999897,
+          94.999897
+        ],
+        "observed_ms": [
+          95.008895,
+          95.643488,
+          109.740048
+        ],
+        "active_s": 31.966081212012796,
+        "ack_ms": [
+          95.325139,
+          109.948986,
+          187.385129
+        ],
+        "useful_bytes": 3454060,
+        "efficiency_pct": 92.64243056900347,
+        "rate_mbps": [
+          0,
+          0.787875,
+          2.809288
+        ]
+      },
+      "11-7": {
+        "packets": 28,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 1824,
+        "delay_ms": [
+          7.733078,
+          7.733078,
+          7.733078
+        ],
+        "observed_ms": [
+          7.749165,
+          8.394438,
+          13.07542
+        ],
+        "active_s": 19.535918542009313,
+        "ack_ms": [],
+        "useful_bytes": 0
+      },
+      "11-8": {
+        "packets": 30,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 1969,
+        "delay_ms": [
+          58.739752,
+          58.739752,
+          58.739752
+        ],
+        "observed_ms": [
+          58.788505,
+          59.458566,
+          64.397242
+        ],
+        "active_s": 28.297077885014005,
+        "ack_ms": [],
+        "useful_bytes": 0
+      },
+      "11-9": {
+        "packets": 30,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 1972,
+        "delay_ms": [
+          53.98588,
+          53.98588,
+          53.98588
+        ],
+        "observed_ms": [
+          54.011102,
+          55.076338,
+          67.410045
+        ],
+        "active_s": 19.91750135400798,
+        "ack_ms": [
+          55.959885,
+          65.297842,
+          102.054171
+        ],
+        "useful_bytes": 0
+      },
+      "11-10": {
+        "packets": 44,
+        "setup": 0,
+        "media": 0,
+        "repeated_media": 0,
+        "payload": 0,
+        "bp": 2883,
+        "delay_ms": [
+          94.999897,
+          94.999897,
+          94.999897
+        ],
+        "observed_ms": [
+          95.044491,
+          96.284526,
+          124.613925
+        ],
+        "active_s": 31.668921545002377,
+        "ack_ms": [
+          96.752525,
+          100.102133,
+          136.683544
+        ],
+        "useful_bytes": 0
+      },
+      "12-2": {
+        "packets": 852,
+        "setup": 1,
+        "media": 851,
+        "repeated_media": 0,
+        "payload": 3506803,
+        "bp": 3785690,
+        "delay_ms": [
+          0.003336,
+          0.003336,
+          0.003336
+        ],
+        "observed_ms": [
+          0.015637,
+          0.211877,
+          18.650517
+        ],
+        "active_s": 36.306038200011244,
+        "ack_ms": [
+          1.362979,
+          5.526162,
+          112.144704
+        ],
+        "useful_bytes": 3506803,
+        "efficiency_pct": 91.26372090626556,
+        "rate_mbps": [
+          0.472384,
+          0.818528,
+          1.062056
+        ]
+      },
+      "13-2": {
+        "packets": 849,
+        "setup": 1,
+        "media": 848,
+        "repeated_media": 0,
+        "payload": 3361451,
+        "bp": 3639313,
+        "delay_ms": [
+          0.003336,
+          0.003336,
+          0.003336
+        ],
+        "observed_ms": [
+          0.013177,
+          0.247303,
+          17.461498
+        ],
+        "active_s": 36.22830300900387,
+        "ack_ms": [
+          1.268657,
+          5.651294,
+          111.153236
+        ],
+        "useful_bytes": 3361451,
+        "efficiency_pct": 90.9504166220228,
+        "rate_mbps": [
+          0.206056,
+          0.786878,
+          1.10572
+        ]
+      }
+    },
+    "events": {
+      "closed_10": 6,
+      "closed_2": 4
+    },
+    "peak_flight": 198,
+    "contacts": [
+      {
+        "slot": 0,
+        "wall_s": 0.2167,
+        "epoch_s": 0.2167,
+        "orbiter": 4,
+        "station": 7,
+        "moon_deg": 89.94,
+        "earth_deg": 56.94,
+        "in_flight": 0
+      },
+      {
+        "slot": 1,
+        "wall_s": 4.0004,
+        "epoch_s": 22083.1971,
+        "orbiter": 6,
+        "station": 10,
+        "moon_deg": 90.0,
+        "earth_deg": 50.95,
+        "in_flight": 96
+      },
+      {
+        "slot": 2,
+        "wall_s": 8.0166,
+        "epoch_s": 60728.8075,
+        "orbiter": 5,
+        "station": 8,
+        "moon_deg": 90.0,
+        "earth_deg": 41.39,
+        "in_flight": 179
+      },
+      {
+        "slot": 3,
+        "wall_s": 12.0118,
+        "epoch_s": 63489.2023,
+        "orbiter": 6,
+        "station": 9,
+        "moon_deg": 90.0,
+        "earth_deg": 48.87,
+        "in_flight": 93
+      },
+      {
+        "slot": 4,
+        "wall_s": 16.0139,
+        "epoch_s": 91093.2003,
+        "orbiter": 4,
+        "station": 7,
+        "moon_deg": 90.0,
+        "earth_deg": 56.43,
+        "in_flight": 125
+      },
+      {
+        "slot": 5,
+        "wall_s": 20.0327,
+        "epoch_s": 113176.4158,
+        "orbiter": 6,
+        "station": 10,
+        "moon_deg": 89.99,
+        "earth_deg": 52.96,
+        "in_flight": 98
+      },
+      {
+        "slot": 6,
+        "wall_s": 24.0013,
+        "epoch_s": 149061.579,
+        "orbiter": 4,
+        "station": 8,
+        "moon_deg": 90.0,
+        "earth_deg": 41.34,
+        "in_flight": 183
+      },
+      {
+        "slot": 7,
+        "wall_s": 28.0164,
+        "epoch_s": 151821.9937,
+        "orbiter": 5,
+        "station": 9,
+        "moon_deg": 90.0,
+        "earth_deg": 48.43,
+        "in_flight": 108
+      },
+      {
+        "slot": 8,
+        "wall_s": 32.0098,
+        "epoch_s": 204269.5792,
+        "orbiter": 6,
+        "station": 10,
+        "moon_deg": 90.0,
+        "earth_deg": 53.95,
+        "in_flight": 108
+      },
+      {
+        "slot": 9,
+        "wall_s": 36.0127,
+        "epoch_s": 240154.7767,
+        "orbiter": 4,
+        "station": 8,
+        "moon_deg": 90.0,
+        "earth_deg": 41.29,
+        "in_flight": 182
+      }
+    ],
+    "cosmos": false,
+    "orbital_custody": {
+      "unique": 2533,
+      "accepted": 2533,
+      "reports": 140,
+      "first_accept_ms": [
+        9.129777,
+        159.189699,
+        350.38783
+      ],
+      "accept_at_least_1s": 0,
+      "repeats": 0,
+      "same_orbiter": 0,
+      "different_orbiter": 0,
+      "after_report": 0,
+      "retry_ms": []
+    },
+    "drop_first_orbital_ccs": false,
+    "crew": {
+      "views": [
+        {
+          "frames": 724,
+          "packets": 3304,
+          "first_packet_s": 1.6199205089942552,
+          "first_picture_s": 1.6488808949943632,
+          "node": 1,
+          "source": "ipn:10.1",
+          "records": 830,
+          "source_end_s": 36.330099747981876,
+          "octets": 3522362,
+          "sha256": "146eae40a709a673ed50f380399e5679e123fff8dc821f8cd830afcc874e4ac4",
+          "first_draw_s": 1.6589,
+          "last_sampled_sequence": 652,
+          "paint_count_at_sample": 623
+        },
+        {
+          "frames": 724,
+          "packets": 3296,
+          "first_packet_s": 1.6115672029845882,
+          "first_picture_s": 1.665910231997259,
+          "node": 12,
+          "source": "ipn:11.1",
+          "records": 850,
+          "source_end_s": 36.43152771098539,
+          "octets": 3506803,
+          "sha256": "52f4ee9d2305ef271fa338d5dabd773e337b99ac32e957a892af38744bd32646",
+          "first_draw_s": 1.7099,
+          "last_sampled_sequence": 651,
+          "paint_count_at_sample": 629
+        },
+        {
+          "frames": 725,
+          "packets": 3174,
+          "first_packet_s": 1.579626656981418,
+          "first_picture_s": 1.604938881995622,
+          "node": 13,
+          "source": "ipn:12.1",
+          "records": 847,
+          "source_end_s": 36.330182058998616,
+          "octets": 3361451,
+          "sha256": "f17c66002b5e95072b4b787ad926c30d65cbe51908af91a7219e0bec322a8664",
+          "first_draw_s": 1.6119,
+          "last_sampled_sequence": 652,
+          "paint_count_at_sample": 620
+        }
+      ],
+      "sha256": "98dce12256d63546f9790d8158a9065eaabc9c3e8d6a49b8c62c8e71a9a76f1c",
+      "source_end_s": 36.43152771098539
+    },
+    "cosmos_live_video": true,
+    "cosmos_note": "cosmos field is the legacy telemetry probe switch. The independent live viewer was exercised with regular telemetry left active."
+  },
+  "negative_checks": {
+    "c_rejected": 33,
+    "rust_rejected": 45
+  }
+}

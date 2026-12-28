@@ -1,5 +1,8 @@
 # Three independent lunar suits and one Houston MOC
 
+See the [follow-up with corrected orbiter custody timing](lunar13-custody.md) for the current build.
+The results below describe the original configuration.
+
 On 28 December 2026, the 13-node AlmaLinux 10.3 pass delivered **10,800 of 10,800 frames**.
 Houston began decoding each view within 1.58 s of release. The three sources finished at 180.162 s,
 all authenticated outputs completed by 181.724 s, and custody drained by 183.181 s.

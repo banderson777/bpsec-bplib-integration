@@ -105,12 +105,77 @@ def span(v):
     return [round(x, 6) for x in (min(v), mean(v), max(v))] if v else []
 
 
+class OrbitalCustody:
+    """Observe the crew profile's Moonbase CTEs and native CCS ranges across handovers."""
+
+    def __init__(self):
+        """Track the first offer and positive report independently of the current route."""
+        self.offers = {}
+        self.accepted = set()
+        self.report_ms = []
+        self.retry_ms = []
+        self.same_orbiter = self.after_report = self.reports = 0
+
+    def offer(self, orbiter, wire, now):
+        """A retry keeps the custody sequence even if another orbiter takes over."""
+        blocks = cbor2.loads(wire)
+        (cte,) = [b[4] for b in blocks[1:] if b[0] == 13]
+        number, sequence, admin = cbor2.loads(cte)
+        require(admin == [2, [30, 0]] and sequence > 0, "unexpected Moonbase custodian")
+        key = sequence, number
+        identity = blocks[0][4][1][-2], *blocks[0][6]
+        if key in self.offers:
+            original, first, last, previous = self.offers[key]
+            require(identity == original, "Moonbase sequence collision")
+            self.retry_ms.append(1000 * (now - last))
+            self.same_orbiter += orbiter == previous
+            self.after_report += key in self.accepted
+        else:
+            first = now
+        self.offers[key] = identity, first, now, orbiter
+
+    def signal(self, wire, now):
+        """Time the first acceptance from the first offer, counting runs and skipping gaps."""
+        blocks = cbor2.loads(wire)
+        kind, dispositions = cbor2.loads(blocks[-1][4])
+        require(kind == 13 and set(dispositions) == {1}, "expected positive orbital CCS")
+        self.reports += 1
+        for sequence, start, runs in dispositions[1]:
+            require(len(runs) % 2 == 1, "bad CCS runs")
+            for index, length in enumerate(runs):
+                require(0 < length <= len(self.offers), "bad CCS run length")
+                if index % 2 == 0:
+                    for number in range(start, start + length):
+                        key = sequence, number
+                        require(key in self.offers, "unknown orbital custody sequence")
+                        if key not in self.accepted:
+                            self.accepted.add(key)
+                            self.report_ms.append(1000 * (now - self.offers[key][1]))
+                start += length
+
+    def summary(self):
+        """Summarize wire observations only. Database drain is checked separately."""
+        return dict(
+            unique=len(self.offers),
+            accepted=len(self.accepted),
+            reports=self.reports,
+            first_accept_ms=span(self.report_ms),
+            accept_at_least_1s=sum(ms >= 1000 for ms in self.report_ms),
+            repeats=len(self.retry_ms),
+            same_orbiter=self.same_orbiter,
+            different_orbiter=len(self.retry_ms) - self.same_orbiter,
+            after_report=self.after_report,
+            retry_ms=span(self.retry_ms),
+        )
+
+
 class Switch:
     """Bridge native links without ever generating custody signals."""
 
     def __init__(self, base, slot, external):
         """Set up private queues, sockets and counters for this campaign."""
         self.base, self.slot, self.external = base, slot, external
+        self.orbital = OrbitalCustody() if INDEPENDENT else None
         self.calendar = passes()
         self.handled = defaultdict(list)
         self.readings = defaultdict(list)
@@ -223,6 +288,8 @@ class Switch:
         now = clock()
         if kind == "control":
             j = next(n for n in EID if EID[n] == dest)
+            if self.orbital and i in (4, 5, 6) and j == 3:
+                self.orbital.signal(wire, now)
             if i == 11 and j <= 6:
                 site, _d, f, _ = self.paths[j]
                 require(site in (7, 8), "wrong return route")
@@ -245,6 +312,8 @@ class Switch:
             j, site, delay, space, fiber = self.contact(now)
             self.paths[j] = site, space, fiber, delay
             self.earth[site] = fiber
+            if self.orbital:
+                self.orbital.offer(j, wire, now)
         elif i in (4, 5, 6):
             j, delay, _, _ = self.paths[i]
         elif i in (9, 10):

@@ -140,16 +140,18 @@
      source_node = lunar ? node <= 4 : node == 1;
      sink_node = lunar ? node >= 7 : node == 5;
      /* Earth stations, the simulated cloud and MOCs are ground roles. */
-@@ -688,7 +697,7 @@
+@@ -688,7 +697,9 @@
          entry->CLAType = BPLib_TCP_CLA;
          /* A 64-bundle window can take several wakeups to cross a contact.
           * Allow downstream custody processing before sending it again. */
 -        entry->RetransmitTimeout = 30000;
-+        entry->RetransmitTimeout = (node == 4 && identity != 43) ? 6000 : 1000;
++        /* Only contact 1 crosses lunar space. Contact 0 receives Moonbase
++         * offers, so BPLib must budget its CCS against the local 1 s retry. */
++        entry->RetransmitTimeout = (node == 4 && identity != 43 && contact == 1) ? 6000 : 1000;
          entry->CSTimeTrigger = 1000;
          entry->CSSizeTrigger = BPLIB_MINIMUM_ENCODED_CCS_LEN + 10;
          entry->IngressBitsPerCycle = entry->EgressBitsPerCycle = 20000000;
-@@ -738,7 +747,7 @@
+@@ -738,7 +749,7 @@
          {
              strcpy(entry->ClaInAddr, "127.0.0.1"); entry->ClaInPort = base + node;
              /* Each hop sends its custody report back to its immediate peer. */

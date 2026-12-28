@@ -11,6 +11,36 @@ PASS = json.loads((Path(__file__).resolve().parents[3] / "docs/lunar13.json").re
 class Independent(unittest.TestCase):
     """Check identities, both directions, per-source delivery and early display."""
 
+    def test_custody_budget(self):
+        """Reconcile offer counts across orbiters and verify retry after the forced loss."""
+        record = Path(__file__).resolve().parents[3] / "docs/lunar13-custody.json"
+        full = json.loads(record.read_text())
+        short = full["tests"]
+        self.assertEqual(len({run["sha256"] for run in short.values()}), 1)
+        for run in [*short.values(), full, full["browser_pass"]]:
+            audit = run["orbital_custody"]
+            self.assertEqual(audit["unique"], run["records"])
+            self.assertEqual(audit["unique"], audit["accepted"])
+            self.assertEqual(audit["same_orbiter"] + audit["different_orbiter"], audit["repeats"])
+            sent = sum(run["links"][f"3-{n}"]["packets"] for n in (4, 5, 6))
+            self.assertEqual(sent, audit["unique"] + audit["repeats"])
+            self.assertEqual(set(run["final_pending"].values()), {0})
+            self.assertEqual(run["storage_check"], "ok")
+            self.assertTrue(run["distinct_sessions_and_keys"])
+            self.assertEqual(len(run["usage"]), 13)
+            self.assertEqual(run["crew"]["sha256"], run["sha256"])
+            self.assertEqual(len(run["crew"]["views"]), 3)
+            self.assertTrue(all(v["first_picture_s"] < v["source_end_s"] for v in run["crew"]["views"]))
+        self.assertGreater(short["control"]["orbital_custody"]["accept_at_least_1s"], 0)
+        self.assertGreater(short["control"]["orbital_custody"]["repeats"], 0)
+        self.assertTrue(short["loss"]["drop_first_orbital_ccs"])
+        self.assertGreater(short["loss"]["orbital_custody"]["repeats"], 0)
+        for run in (short["corrected"], full, full["browser_pass"]):
+            self.assertFalse(run["drop_first_orbital_ccs"])
+            self.assertEqual(run["orbital_custody"]["repeats"], 0)
+        self.assertEqual(full["sha256"], PASS["sha256"])
+        self.assertEqual([v["frames"] for v in full["crew"]["views"]], [3600] * 3)
+
     def test_passes(self):
         """Repeat the evidence gates for the long run and the separate browser run."""
         for run in [PASS, PASS["browser_pass"]]:
