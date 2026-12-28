@@ -32,6 +32,19 @@ def parse_profile(target):
     return count[0], mode[0], engine[0]
 
 
+def publication_stats(timing):
+    """Summarize server-side playout after shutdown without keeping frame timestamps."""
+    times = timing["published"]
+    intervals = [1000 * (b - a) for a, b in zip(times, times[1:])]
+    result = dict(size=timing["size"], fps=timing["fps"], published=len(times))
+    if intervals:
+        if min(intervals) < 0:
+            raise ValueError("out-of-order publication")
+        result.update(interval_ms=[min(intervals), sum(intervals)/len(intervals), max(intervals)],
+                      over_100ms=sum(x > 100 for x in intervals))
+    return result
+
+
 class Pass:
     """Run a private DTN network and retire it after verified drain."""
 
@@ -81,8 +94,7 @@ class Pass:
                     result["video"] = []
                     for i in (1, 2, 3):
                         timing = json.loads((self.work / f"timing{i}.json").read_text())
-                        result["video"].append(dict(size=timing["size"], fps=timing["fps"],
-                                                    published=len(timing["published"])))
+                        result["video"].append(publication_stats(timing))
                 result["release"] = float((self.work / "release.time").read_text())
                 tmp = RUN / "last.tmp"
                 tmp.write_text(json.dumps(result, indent=2) + "\n")

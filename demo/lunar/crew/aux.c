@@ -7,6 +7,7 @@
 
 #include <pthread.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -263,8 +264,20 @@ static int serve(int fd)
     const char *path = (char *)in + sizeof w.config;
     if (!w.config.node || w.config.node >= NODES || get16(w.config.slots) < 1 ||
         get16(w.config.slots) > 2048 || *path != '/' || !open_store(&w,path)) goto done;
+    // Never raise the inherited priority. Keep workers below video without
+    // making a synchronous chain of low-weight peers wait behind every decode.
+    const char *setting = getenv("LUNAR_AUX_NICE");
+    int increment = 2;
+    if (setting) {
+        if (setting[0] < '1' || setting[0] > '9') goto done;
+        increment = setting[0] - '0';
+        if (setting[1]) {
+            if (increment != 1 || setting[1] < '0' || setting[1] > '9' || setting[2]) goto done;
+            increment = 10 + setting[1] - '0';
+        }
+    }
     errno = 0;
-    if (nice(10) == -1 && errno) goto done;
+    if (nice(increment) == -1 && errno) goto done;
 #ifdef RUST_RECORDS
     const Byte ready = 'S';
 #else

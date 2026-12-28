@@ -14,7 +14,7 @@ import socket
 import struct
 import subprocess
 import time
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import NamedTuple
 
@@ -96,16 +96,43 @@ def pair(sockets, i, j):
             raise RuntimeError(f"TCPCL startup failed {i} {j}")
 
 
+def transfers(sockets, jobs, width):
+    """Pipeline independent worker pairs, draining in order before either endpoint is reused."""
+    active = deque()
+    busy = set()
+
+    def finish():
+        """Consume both replies before reusing a node's private command socket."""
+        i, j = active.popleft()
+        if sockets[i].recv(16384) != b"K":
+            raise RuntimeError("TCPCL sender failure")
+        response = sockets[j].recv(16384)
+        if not response:
+            raise RuntimeError("TCPCL receiver rejected the transfer")
+        busy.remove(i)
+        busy.remove(j)
+        return response
+
+    if not 1 <= width <= 8:
+        raise ValueError("invalid auxiliary pair limit")
+    for i, j, ticket, digest in jobs:
+        if i == j:
+            raise ValueError("invalid self transfer")
+        while len(active) >= width or i in busy or j in busy:
+            yield finish()
+        send, receive = (b"F", b"I") if digest is not None else (b"A", b"V")
+        payload = ticket.meta + digest if digest is not None else ticket.identity
+        sockets[j].sendall(receive + bytes([i]) + payload)
+        sockets[i].sendall(send + bytes([j]) + ticket.identity)
+        active.append((i, j))
+        busy.update((i, j))
+    while active:
+        yield finish()
+
+
 def exchange(sockets, i, j, ticket, digest=None):
-    """Run both halves of a native data or reverse CCS transfer on a real TCP stream."""
-    send, receive = (b"F", b"I") if digest else (b"A", b"V")
-    sockets[j].sendall(receive+bytes([i])+(ticket.meta+digest if digest else ticket.identity))
-    if rpc(sockets[i], send+bytes([j])+ticket.identity) != b"K":
-        raise RuntimeError("TCPCL sender failure")
-    response = sockets[j].recv(16384)
-    if not response:
-        raise RuntimeError("TCPCL receiver rejected the transfer")
-    return response
+    """Run a single data or reverse CCS transfer synchronously."""
+    return next(transfers(sockets, [(i, j, ticket, digest)], 1))
 
 
 class Native(Downlink):
@@ -120,6 +147,11 @@ class Native(Downlink):
         self.burst = int(os.getenv("LUNAR_AUX_BURST", "4"))
         if not 1 <= self.burst <= 16:
             raise ValueError("invalid auxiliary burst limit")
+        self.width = int(os.getenv("LUNAR_AUX_PAIRS", "4"))
+        if not 1 <= self.width <= 8:
+            raise ValueError("invalid auxiliary pair limit")
+        self.timings = defaultdict(list)
+        self.batches = Counter()
         self.deferred = Counter()
         self.held_peak = Counter()
         self.retries = self.duplicates = self.confirmed = self.recovered = 0
@@ -226,10 +258,9 @@ class Native(Downlink):
             pair(self.sockets, i, j)
             self.sessions.add((i,j))
 
-    def receive(self, i, j, item):
+    def receive(self, i, j, item, result):
         """Commit the next copy before scheduling its authenticated reverse acceptance."""
         ticket, digest, kind, sent, delay = item
-        result = exchange(self.sockets, i, j, ticket, digest)
         self.calls[j] += 1
         now = time.monotonic()
         if result == b"X":
@@ -279,7 +310,11 @@ class Native(Downlink):
                 if not self.generating and self.drained():
                     return
                 await asyncio.to_thread(self.step, now)
-            await asyncio.sleep(.005)
+            # Yield to video and sampling between bounded rounds. A full queue of
+            # already-due work must not pay an extra five milliseconds each round.
+            now = time.monotonic()
+            backlog = any(heap and heap[0][0] <= now for heap in (self.returns, self.pending))
+            await asyncio.sleep(0 if backlog else .005)
 
     async def observe(self, tracker, work, queues, rate, current):
         """Freeze counters and sequence windows before asynchronous durable generation."""
@@ -292,22 +327,35 @@ class Native(Downlink):
 
     def step(self, now):
         """Bound work per pass and retain the sending copy through the return leg."""
+        due = []
         for _ in range(16):
             if not self.returns or self.returns[0][0] > now:
                 break
-            _, _, i,j,ticket,lost = heapq.heappop(self.returns)
+            deadline, _, i, j, ticket, lost = heapq.heappop(self.returns)
             if lost:
                 self.retries += 1
                 self.queues[i].appendleft(ticket._replace(peer=j))
-            elif exchange(self.sockets,j,i,ticket) == b"K":
-                self.confirmed += 1
             else:
+                due.append((j, i, ticket, None))
+                self.timings["ccs_lag"].append(1000 * (now - deadline))
+        for response in transfers(self.sockets, due, self.width):
+            if response != b"K":
                 raise ValueError("missing authenticated acceptance")
+            self.confirmed += 1
+
+        now = time.monotonic()
+        arrivals = []
         for _ in range(16):
             if not self.pending or self.pending[0][0] > now:
                 break
-            _, item, i,j = heapq.heappop(self.pending)
-            self.receive(i,j,item)
+            arrivals.append(heapq.heappop(self.pending))
+        self.batches["full_arrival_rounds"] += len(arrivals) == 16
+        jobs = ((i, j, item[0], item[1]) for _, item, i, j in arrivals)
+        responses = transfers(self.sockets, jobs, self.width)
+        for (deadline, item, i, j), result in zip(arrivals, responses, strict=True):
+            self.timings["arrival_lag"].append(1000 * (now - deadline))
+            self.timings["arrival_round_elapsed"].append(1000 * (time.monotonic() - now))
+            self.receive(i, j, item, result)
         # A sender still owns its copy until the reverse CCS arrives. Reserve
         # an admission credit at the next hop as well while data is in flight.
         used = Counter({i:len(q) for i,q in self.queues.items()})
@@ -360,6 +408,9 @@ class Native(Downlink):
         result.update(engine="native", workers=len(self.sockets), receipts=self.receipts,
                       admissions=self.calls, hop_ms={k:stats(v) for k,v in self.hops.items()},
                       tcpcl_sessions=sorted(self.sessions), confirmations=self.confirmed,
+                      pair_limit=self.width, nice_increment=int(os.getenv("LUNAR_AUX_NICE", "2")),
+                      scheduler_ms={k: stats(v) for k, v in self.timings.items()},
+                      full_arrival_rounds=self.batches["full_arrival_rounds"],
                       burst=self.burst, credit_deferrals=self.deferred, credit_peak=self.held_peak,
                       held=held, released=released, deliveries=delivered,
                       duplicates=self.duplicates, retries=self.retries, recovered=self.recovered,

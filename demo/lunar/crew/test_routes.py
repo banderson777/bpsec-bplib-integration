@@ -10,11 +10,22 @@ import tempfile
 import unittest
 
 import mission
-from crew.server import parse_profile
+from crew.server import parse_profile, publication_stats
 
 
 class Paths(unittest.TestCase):
     """Check both policy implementations and all configuration choices."""
+
+    def test_publication(self):
+        """Measure adjacent publications independently of Firefox sampling."""
+        timing = dict(size=[3840,2160], fps=30, published=[1,1.0625,1.1875])
+        summary = publication_stats(timing)
+        self.assertEqual(summary["interval_ms"], [62.5,93.75,125])
+        self.assertEqual((summary["published"], summary["over_100ms"]), (3,1))
+        self.assertNotIn(1.1875, summary.values())
+        timing["published"].reverse()
+        with self.assertRaises(ValueError):
+            publication_stats(timing)
 
     def test_selection(self):
         """Reject malformed inputs, duplicate parameters and untrusted modes."""

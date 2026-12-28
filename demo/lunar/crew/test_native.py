@@ -17,7 +17,7 @@ from unittest.mock import patch
 import cbor2
 
 from crew.audit_custody import unseal
-from crew.native import Native, exchange, initialize, pair, provision_keys, rpc
+from crew.native import Native, exchange, initialize, pair, provision_keys, rpc, transfers
 from crew.tracker import reception
 
 
@@ -76,6 +76,72 @@ class Workers(unittest.TestCase):
         changed[2] = os.urandom(32)
         with self.assertRaises(RuntimeError):
             self.start("c",2,keys=changed)
+
+    def test_worker_niceness(self):
+        """Only a bounded positive reduction in worker priority is accepted."""
+        for value in ("", "0", "-1", "2 ", "20", "100"):
+            with self.subTest(value=value), patch.dict(os.environ, LUNAR_AUX_NICE=value):
+                with self.assertRaises(RuntimeError):
+                    self.start("rust", 2)
+        for value in ("1", "2", "10", "19"):
+            with patch.dict(os.environ, LUNAR_AUX_NICE=value):
+                self.start("c", 3)
+                self.stop()
+
+    def test_mixed_pairs(self):
+        """Two independent admissions followed by a shared receiver retain custody order."""
+        for node, lang in ((1, "c"), (2, "rust"), (3, "c"), (10, "rust")):
+            self.start(lang, node)
+        jobs = []
+        for i, j in ((1, 2), (10, 3), (2, 3)):
+            pair(self.sockets, i, j)
+            row = rpc(self.sockets[i], b"T" + bytes(40))
+            ticket = Native.ticket(row[3:22], 0, 0)
+            digest = rpc(self.sockets[i], b"P" + bytes([j]) + ticket.identity)
+            jobs.append((i, j, ticket, digest))
+        results = list(transfers(self.sockets, jobs, 2))
+        self.assertEqual([r[:1] for r in results], [b"Q"] * 3)
+        reverse = [(j, i, t, None) for i, j, t, _ in jobs]
+        for i, j, ticket, _ in jobs:
+            key = (int.from_bytes(ticket.identity, "big"),)
+            self.assertEqual(self.db(i, "SELECT state FROM bundles WHERE id=?", *key), [(0,)])
+            self.assertEqual(self.db(j, "SELECT upstream FROM bundles WHERE id=?", *key), [(i,)])
+        self.assertEqual(list(transfers(self.sockets, reverse, 2)), [b"K"] * 3)
+        for i, j, ticket, _ in jobs:
+            key = int.from_bytes(ticket.identity, "big")
+            self.assertEqual(self.db(i, "SELECT state FROM bundles WHERE id=?", key), [(2,)])
+
+    def test_pair_bound(self):
+        """Check actual overlap, the serial setting and endpoint exclusivity."""
+        busy = set()
+        peak = []
+
+        class Endpoint:
+            """Reject a second command before reading the previous reply."""
+
+            def sendall(self, request):
+                """Simulate a worker with exactly one outstanding command."""
+                if self in busy:
+                    raise AssertionError("socket reused before reply")
+                busy.add(self)
+                peak.append(len(busy))
+
+            def recv(self, limit):
+                """Mark one command as complete."""
+                busy.remove(self)
+                return b"K"
+
+        sockets = [Endpoint() for _ in range(7)]
+        ticket = Native.ticket(b"T" + bytes(18), 0, 0)
+        jobs = [(i, j, ticket, None) for i, j in ((1, 2), (3, 4), (5, 6), (2, 3))]
+        for width in (1, 2, 3, 8):
+            peak.clear()
+            self.assertEqual(list(transfers(sockets, jobs, width)), [b"K"] * len(jobs))
+            self.assertEqual(max(peak), 2 * min(width, 3))
+            self.assertFalse(busy)
+        for width in (0, 9):
+            with self.assertRaises(ValueError):
+                list(transfers(sockets, jobs, width))
 
     def test_reports(self):
         """Check sequence gaps, repeats, full queues and ciphertext against independent codecs."""

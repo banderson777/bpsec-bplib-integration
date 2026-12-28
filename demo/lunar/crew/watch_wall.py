@@ -208,7 +208,13 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                         js("window.scrollTo(0,0)")
                         image = cmd("TakeScreenshot", id=elem("main"), full=False)["value"]
                         pathlib.Path(os.environ["T"], "wall.png").write_bytes(base64.b64decode(image))
-                    cmd("ElementClick", id=elem("#detail summary"))
+                    # The animated map can move the summary between scroll and hit test.
+                    # Activate the actual disclosure control and verify it is open.
+                    assert js("""
+                    const d=document.querySelector('#detail');
+                    d.querySelector('summary').click();
+                    return d.open;
+                    """)
                 if len(observations) % 8 == 0:
                     print(sample,flush=True)
             assert first and not expanded and len(sites)==4 and len(pairs)>=4

@@ -687,6 +687,8 @@ cover `demo/lunar/routing.py`, the matching selectors
 `demo/lunar/crew/test_routes.py` and the route and custody checks in
 `demo/lunar/crew/compare_routes.py`.
 
+The [telemetry latency investigation](lunar-telemetry.md) covers the independent worker pipeline, [finite timings](lunar-telemetry.json), [diagnostic probes](lunar-telemetry-probes.json) and two live verifications with `demo/lunar/crew/compare_telemetry.py`.
+
 The [TCPCLv4 and BPSec lunar experiment](lunar-secure.md) includes
 [the four comparison runs](lunar-secure.json) and
 [one lost acceptance](lunar-loss.json). Native hosts share

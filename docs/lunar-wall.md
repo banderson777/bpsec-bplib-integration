@@ -20,6 +20,10 @@ The map shows 10 fixed nodes and the selected spacecraft. See [routing options a
 
 The report uses the lab’s CBOR type 14 structure with reception event 0 and source identification. See the [compressed reporting draft, section 5](https://www.ietf.org/archive/id/draft-flentge-dtn-compressed-status-reporting-00.html#section-5) and the [archive profile](report-archive.md). The simulator uses zero-time BP creation sequences as its local numbering source. The [protected TCPCL traffic comparison](lunar-secure.md) explains how workers turn the observations into report bundles and measures their impact on the shared links. This display is a sampled view. The native custody and endpoint checks remain the authority for video delivery.
 
+## Telemetry performance
+
+See the [13-node telemetry investigation](lunar-telemetry.md) for measured latency, CPU and video continuity under browser load. The service defaults to four concurrent independent auxiliary exchanges and a Linux nice increment of two. The completed pass record includes server preview intervals and scheduler delay.
+
 ## Runtime and reproduction
 
 Live Video 1.4.0 uses the [shared 4K30 profile](lunar13-triple.md) on AlmaLinux 10.3. Pre-encoded VP9 scenes from cropped, upscaled source clips loop at 3840×2160, 30 fps. The three independent sources use separate signed key setups, endpoint encryption and persistent custody. The rover uses FIFO admission. Per-suit targets are 2.4 and 1.6 Mbps. Houston decodes UHD, publishes JPEG previews at 1080p and keeps the most recent picture per camera. Browser paint cadence depends on available CPU. The shared guest has four vCPUs.

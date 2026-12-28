@@ -12,6 +12,8 @@ Select **Orbital relays**, **Routing** and **Route selector** before pressing **
 
 The C and Rust choices run [native C](../demo/lunar/crew/route.c) and [native Rust](../demo/lunar/crew/route.rs) policies inside the mission contact switch. Moonbase remains a C BPNode and the rover remains Rust. The choice changes next-hop selection for both video and low-priority traffic. It does not replace the whole network stack. These are mission-specific adapters and a lab patch, outside the general-purpose flight routing APIs.
 
+[Follow-up measurements and scheduling changes](lunar-telemetry.md) address the 45.18 s live telemetry delay described below.
+
 ## What was measured
 
 AlmaLinux 10.3, four shared vCPUs, FIPS enabled, SELinux enforcing. Each finite pass ran three independently secured VP9 sources for 40 seconds at 3840×2160 and 30 fps, with persistent custody, compressed reporting, telemetry and all four ground stations. The 1080p previews and server timings were measured without browser traffic. Each selector and routing combination at three relays ran once, followed here by the other relay counts. Rows identify distinct runs. C and Rust refer to the policy.
