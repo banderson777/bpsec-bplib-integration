@@ -9,6 +9,7 @@ import time
 from collections import Counter, defaultdict, deque
 
 import cbor2
+import routing as rt
 
 from contact import EID, LIGHT, SUITS, geometry
 
@@ -127,7 +128,7 @@ class Downlink:
                 if report and j != 11:
                     self.create(j, "report", base64.b64decode(report, validate=True), now)
 
-    def route(self, node, now):
+    def route(self, node, now, ticket=None):
         """Hold inactive spacecraft traffic until the next reserved Earth contact."""
         if node in SUITS:
             return 2, 1 / LIGHT
@@ -138,9 +139,23 @@ class Downlink:
         if slot >= len(self.sw.calendar):
             return None
         t, orb, site, _ = self.sw.calendar[slot]
-        if node in (4, 5, 6) and node != orb:
+        if rt.ACTIVE:
+            choices = rt.visible(slot)
+            if node in rt.RELAYS:
+                if node not in choices:
+                    return None
+                orb = node
+            elif node == 3:
+                preferred = ticket.peer if ticket else 0
+                stream = ticket.source if ticket else 0
+                orb = preferred or rt.choose(slot,site,stream,now,self.free)
+                if orb == site and rt.DIRECT:
+                    return site, rt.direct_delay(t+elapsed%self.sw.slot,site)
+                if orb not in choices:
+                    return None
+        if node in rt.RELAYS and node != orb:
             return None
-        _, _, up, space, ground = geometry(t + elapsed % self.sw.slot, orb, node if node >= 7 else site)
+        _, _, up, space, ground = geometry(t + elapsed % self.sw.slot, orb, node if 7 <= node <= 10 else site)
         if node == 3:
             return orb, up / LIGHT
         if node == orb:

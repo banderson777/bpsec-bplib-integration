@@ -4,6 +4,7 @@
 import json
 import os
 import socket
+from urllib.parse import parse_qs, urlsplit
 import struct
 import subprocess
 import threading
@@ -17,11 +18,26 @@ RUN = Path(os.environ["XDG_RUNTIME_DIR"]) / "lunar-crew"
 PORT = 46881
 
 
+def parse_profile(target):
+    """Accept a fixed set of launch choices without evaluating shell expressions."""
+    url = urlsplit(target)
+    fields = parse_qs(url.query,keep_blank_values=True,strict_parsing=True,max_num_fields=3) if url.query else {}
+    if url.path != "/wall" or url.scheme or url.netloc or url.fragment or set(fields)-{"relays","routing","engine"}:
+        raise ValueError("invalid wall path")
+    count, mode, engine = (fields.get(key,[default]) for key,default in
+                           (("relays","3"),("routing","hybrid"),("engine","c")))
+    if any(len(v)!=1 for v in (count,mode,engine)) or count[0] not in set("123456") or (
+            mode[0] not in ("single","multi","hybrid") or engine[0] not in ("c","rust")):
+        raise ValueError("invalid wall configuration")
+    return count[0], mode[0], engine[0]
+
+
 class Pass:
     """Run a private DTN network and retire it after verified drain."""
 
-    def __init__(self):
+    def __init__(self, profile):
         """Give this campaign a new session, working directory and isolated sockets."""
+        self.profile = profile
         self.temp = TemporaryDirectory(dir="/var/tmp", prefix="crew-live-")
         self.path = Path(self.temp.name)
         self.work = self.path / "pass"
@@ -30,6 +46,8 @@ class Pass:
         self.log = (self.path / "mission.log").open("wb")
         self.proc = subprocess.Popen(
             ["bash", ROOT / "pass.sh", self.path],
+            env=dict(os.environ, LUNAR_RELAYS=profile[0], LUNAR_ROUTING=profile[1],
+                     LUNAR_ENGINE=profile[2]),
             stdout=self.log,
             stderr=subprocess.STDOUT,
         )
@@ -82,6 +100,7 @@ class Channel:
         self.lock = threading.Lock()
         self.directory = None
         self.viewers = 0
+        self.profile = None
         self.idle_since = time.monotonic()
         self.manager = threading.Thread(target=self.manage, daemon=True)
         self.manager.start()
@@ -108,10 +127,18 @@ class Channel:
                     for run in active:
                         run.close()
                 continue
-            if active:
-                current = active[-1]
+            with self.lock:
+                profile = self.profile
+            for run in active:
+                if run.profile != profile:
+                    run.close()
+            matching = [r for r in active if r.profile == profile and not r.close_sent]
+            if matching:
+                current = matching[-1]
                 if self.directory != current.work and current.ready():
-                    self.directory = current.work
+                    with self.lock:
+                        if self.profile == profile:
+                            self.directory = current.work
                     for old in active[:-1]:
                         old.close()
                 if not current.close_sent and now - current.started < max(
@@ -119,9 +146,10 @@ class Channel:
                 ):
                     continue
             if len(active) < 2 and now >= retry:
-                active.append(Pass())
-                if self.directory is None:
-                    self.directory = active[-1].work
+                active.append(Pass(profile))
+                with self.lock:
+                    if self.directory is None and self.profile == profile:
+                        self.directory = active[-1].work
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -133,12 +161,26 @@ class Handler(BaseHTTPRequestHandler):
         if (
             origin not in ("http://127.0.0.1:2900", "http://localhost:2900")
             or self.headers.get("Host") != f"127.0.0.1:{PORT}"
-            or self.path != "/wall"
         ):
             self.send_error(403)
             return
+        try:
+            profile = parse_profile(self.path)
+        except ValueError:
+            self.send_error(400)
+            return
         channel = self.server.channel
         with channel.lock:
+            if channel.viewers and channel.profile != profile:
+                self.send_response(409)
+                self.send_header("Access-Control-Allow-Origin",origin)
+                self.send_header("Content-Type","application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(channel.profile).encode())
+                return
+            if profile != channel.profile:
+                channel.directory = None
+                channel.profile = profile
             if channel.viewers >= 4:
                 self.send_error(503)
                 return

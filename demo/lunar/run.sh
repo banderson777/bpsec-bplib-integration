@@ -21,7 +21,7 @@ export PATH="$T/micro/build/posix:$HOME/.cargo/bin:$PATH"
 mp(){ podman --root "$G/storage" --runroot "$XDG_RUNTIME_DIR/moc-run" "$@"; }
 test -x "$H/build/module/hdtn_one_process/hdtn-one-process"
 test "$(sha256sum "$VIDEO" |cut -d' ' -f1)" = 1a1eb8934cc072bdb14daa8f2bdb7390af56bdb722ac0e7cf38af1f478815e1e
-cp "$LAB"/{mission.py,contact.py,lab.patch,test_lunar.py} "$T/"
+cp "$LAB"/{mission.py,routing.py,contact.py,lab.patch,test_lunar.py} "$T/"
 cp "$LAB/verify_suit.rs" "$R/examples/"
 (cd micro; ARCH=x86-64 make posix -j2)
 python3 -m pip install --target="$T/pylib" protobuf==7.36.2 jsonschema==4.26.0
@@ -32,6 +32,7 @@ git apply lab.patch
 if [[ ${1:-} == --crew ]]; then
     git apply --check "$LAB/crew/independent.patch"
     git apply "$LAB/crew/independent.patch"
+    git apply "$LAB/crew/multipath.patch"
 fi
 cd "$C"
 mkdir -p BSL/testroot/usr/include

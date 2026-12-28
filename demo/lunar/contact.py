@@ -10,10 +10,11 @@ from collections import Counter, defaultdict
 from statistics import mean
 
 import cbor2
+import routing as rt
 from test_ion import require
 
 clock = time.monotonic
-EID = {1: 10, 2: 20, 3: 30, 4: 40, 5: 41, 6: 42, 9: 43, 10: 44, 11: 50}
+EID = {1: 10, 2: 20, 3: 30, **{i:rt.ALL_EIDS[i] for i in rt.RELAYS}, 9: 43, 10: 44, 11: 50}
 INDEPENDENT = os.getenv("LUNAR_INDEPENDENT") == "1"
 CUSTODY = os.getenv("LUNAR_CUSTODY", "1") == "1"
 if not CUSTODY and (not INDEPENDENT or os.environ["LUNAR_CUSTODY"] != "0"):
@@ -30,19 +31,22 @@ SUITS = (1, 12, 13) if INDEPENDENT else (1,)
 
 def downstream(i, j):
     """The two additional sources retain the historic relay numbering."""
-    return i in SUITS or (j not in SUITS and i < j)
+    def stage(node):
+        """Additional relays follow the same topology as the first three."""
+        return 1 if node in SUITS else 4 if node in rt.RELAYS else node
+    return stage(i) < stage(j)
 
 
 def channel(node, forward, peer):
     """Keep a separate rover ingress queue per negotiated peer."""
-    if node == 2 and forward:
+    if (node == 2 or node == 10 and rt.ACTIVE) and forward:
         return node, forward, peer
     return node, forward
 
 
 SITES = {7: (32.54, -106.61), 8: (47.88, 11.08), 9: (40.43, -4.25), 10: (-35.4, 148.98)}
 LIGHT = 299792.458
-RADIUS = 2037.4
+RADIUS = rt.RADIUS
 OMEGA = math.sqrt(4902.8 / RADIUS**3) - 2 * math.pi / (27.32 * 86400)
 SPACING = 2 * math.pi / 3 / OMEGA
 DAY = 24.84 * 3600
@@ -50,7 +54,7 @@ DAY = 24.84 * 3600
 
 def geometry(epoch, orb, site):
     """Return lunar elevation, terrestrial elevation and three slant lengths in km."""
-    phi = epoch * OMEGA - (orb - 4) * 2 * math.pi / 3
+    phi = epoch * OMEGA - rt.phase(orb)
     x, y = RADIUS * math.cos(phi), RADIUS * math.sin(phi)
     moon = math.degrees(math.atan2(x - 1737.4, abs(y)))
     lat, lon = map(math.radians, SITES[site])
@@ -65,6 +69,8 @@ def geometry(epoch, orb, site):
 
 def passes(day=0):
     """Schedule four distinct contacts, requiring all three spacecraft each campaign."""
+    if rt.ACTIVE:
+        return list(rt.campaign(day))
     import itertools
 
     options = []
@@ -202,6 +208,10 @@ class Switch:
         self.peak = 0
         self.last = clock()
         self.paths = {}
+        self.legs = {}
+        self.forwarding = {}
+        self.reverse = {}
+        self.path_counts = Counter()
         self.services = []
         self.ground = {k: aio.Queue(2048) for k in [7, 8]}
 
@@ -236,6 +246,8 @@ class Switch:
                     wall_s=round(elapsed, 4),
                     epoch_s=round(epoch, 4),
                     orbiter=orb,
+                    relays=list(rt.visible(k)) if rt.ACTIVE else [orb],
+                    direct=rt.DIRECT,
                     station=site,
                     moon_deg=round(m, 2),
                     earth_deg=round(e, 2),
@@ -268,8 +280,8 @@ class Switch:
                     self.ground[j].put_nowait((i, data, kind, sz))
                 elif j in self.ground:
                     dst, _, _ = header(data)
-                    orb = dst - 36
-                    self.link(j, orb, data, kind, sz, self.paths[orb][1])
+                    orb = next(n for n in EID if EID[n] == dst)
+                    self.link(j, orb, data, kind, sz, self.legs[orb,j][0])
                 else:
                     self.out[channel(j, downstream(i, j), EID.get(i))].put_nowait((data, i, ts))
             except Exception as e:  # noqa: BLE001 - report callbacks to supervisor
@@ -291,7 +303,15 @@ class Switch:
                 "ground changed immutable blocks",
             )
             self.handled[j].append(1000 * (clock() - start))
-            self.link(j, 11, result, kind, sz, self.paths[i][2])
+            self.link(j, 11, result, kind, sz, self.legs[i,j][1])
+
+    def remember(self, i, j, wire):
+        """Remember the station that carried each custody offer through a transparent bridge."""
+        if not CUSTODY or j not in self.ground:
+            return
+        cte, = [b[4] for b in cbor2.loads(wire)[1:] if b[0] == 13]
+        number, sequence, _ = cbor2.loads(cte)
+        self.reverse[i,sequence,number] = j
 
     def route(self, i, wire):
         """Route by validated destination, retaining reverse paths across handovers."""
@@ -306,18 +326,21 @@ class Switch:
         now = clock()
         if kind == "control":
             j = next(n for n in EID if EID[n] == dest)
-            if self.orbital and i in (4, 5, 6) and j == 3:
+            if self.orbital and j == 3 and (i in rt.RELAYS or rt.DIRECT and i in (9,10,11)):
                 self.orbital.signal(wire, now)
-            if i == 11 and j <= 6:
-                site, _d, f, _ = self.paths[j]
+            if i == 11 and (j in rt.RELAYS or j == 3):
+                _, disposition = cbor2.loads(cbor2.loads(wire)[-1][4])
+                sequence, number, _ = disposition[1][0]
+                site = self.reverse[j,sequence,number]
+                f = self.legs[j,site][1]
                 require(site in (7, 8), "wrong return route")
                 self.link(i, site, wire, kind, sz, f)
                 return
             if i == 11:
                 delay = self.earth[j]
             elif i in (9, 10):
-                delay = self.paths[j][1]
-            elif i in (4, 5, 6):
+                delay = self.legs[j,i][0]
+            elif i in rt.RELAYS:
                 delay = self.paths[i][3]
             else:
                 delay = (1 if i == 2 else 18) / LIGHT
@@ -328,16 +351,35 @@ class Switch:
             j, delay = 3, 18 / LIGHT
         elif i == 3:
             j, site, delay, space, fiber = self.contact(now)
-            self.paths[j] = site, space, fiber, delay
+            primary = cbor2.loads(wire)[0]
+            source = primary[4][1][-2]
+            if rt.ACTIVE:
+                slot = int((now-self.t0)/self.slot)
+                epoch = self.calendar[slot][0] + (now-self.t0)%self.slot
+                j = rt.choose(slot,site,source-10,now,self.downlink.free if self.downlink else {})
+                if j == site:
+                    delay = space = rt.direct_delay(epoch,site)
+                else:
+                    m,e,up,dist,_ = geometry(epoch,j,site)
+                    require(m > 10 and e > 15, "unavailable relay")
+                    delay,space = up/LIGHT,dist/LIGHT
+                self.path_counts[slot,source,j,site] += len(wire)
+            if j != site:
+                self.paths[j] = site, space, fiber, delay
+                self.forwarding[(j,source,*primary[6])] = site,space
+            self.legs[3 if j == site else j,site] = space,fiber
             self.earth[site] = fiber
             if self.orbital:
                 self.orbital.offer(j, wire, now)
-        elif i in (4, 5, 6):
-            j, delay, _, _ = self.paths[i]
+        elif i in rt.RELAYS:
+            primary = cbor2.loads(wire)[0]
+            j, delay = self.forwarding[(i,primary[4][1][-2],*primary[6])]
         elif i in (9, 10):
             j, delay = 11, self.earth[i]
         else:
             raise ValueError("unrouted node")
+        if kind != "control" and j in self.ground:
+            self.remember(i,j,wire)
         self.link(i, j, wire, kind, sz, delay)
 
     async def session(self, i, forward, peer, r, w):
@@ -485,9 +527,7 @@ class Switch:
             *((s, 20) for s in SUITS),
             (2, 30),
             (3, 40),
-            (4, 50),
-            (5, 50),
-            (6, 50),
+            *((n, 50) for n in rt.RELAYS),
             (9, 50),
             (10, 50),
         ]:
@@ -501,11 +541,9 @@ class Switch:
         for i, peer in [
             *((2, EID[s]) for s in SUITS),
             (3, 20),
-            (4, 30),
-            (5, 30),
-            (6, 30),
+            *((n, 30) for n in rt.RELAYS),
             (9, 40),
-            (10, 42),
+            *([(10, EID[n]) for n in rt.INGRESS] if rt.ACTIVE else [(10,42)]),
             (11, 40),
         ]:
             self.task(self.dial(i, peer, self.base + 10 * i))

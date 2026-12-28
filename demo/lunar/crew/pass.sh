@@ -12,7 +12,7 @@ export PATH="$M/bin:$L/micro/build/posix:/usr/local/bin:/usr/sbin:/usr/bin:/bin"
 export LD_LIBRARY_PATH="$B/integration:$C/BSL/build/default/src:$L/qcbor/lib:$D/deps/usr/lib64:$D/update92/prefix/usr/lib64"
 export PYTHONPATH="$ROOT:$C/demo:$C/scripts:$L/pylib:$L/micro/python-ud3tn-utils:$L/micro/pyd3tn:$D/bpsec-bplib-integration/.venv/lib/python3.12/site-packages"
 export T="${1:?private test directory}" PYTHONDONTWRITEBYTECODE=1 LUNAR_RTP=1 LUNAR_CREW=3
-export LUNAR_CUSTODY_WINDOW=128 CREW_SECONDS=${CREW_SECONDS:-180} VIDEO="$ROOT/cameras/1.ivf" CONTACT_BASE=40700
+export LUNAR_CUSTODY_WINDOW=128 CREW_SECONDS=${CREW_SECONDS:-180} VIDEO="$ROOT/cameras/1.ivf" CONTACT_BASE=20700
 cd "$T"
 for item in rtp_input rtp_output cameras;do ln -s "$ROOT/$item" .;done
 export ROOT

@@ -32,7 +32,7 @@ PY
  trap retire_run EXIT
 fi
 
-for item in mission.py contact.py rtp.py hub.py watch.py verify_live.py rtp_input rtp_output moc.so suit.webm;do
+for item in mission.py routing.py contact.py rtp.py hub.py watch.py verify_live.py rtp_input rtp_output moc.so suit.webm;do
  ln -s "$ROOT/$item" "$T/$item"
 done
 export CONTACT_BASE=${CONTACT_BASE:-$((38000+(RANDOM%12)*700))}

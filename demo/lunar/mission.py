@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import five_node as f
+import routing as rt
 from test_ion import require
 
 from contact import CUSTODY, EID, INDEPENDENT, SUITS, Switch, clock, downstream, span
@@ -150,12 +151,36 @@ def provision(work, data):
     return nodes, count
 
 
+def reserve_ipc(nodes):
+    """Allocate distinct ftok inputs for the three Linux PSP segments per cFE instance."""
+    import tempfile
+
+    used = set()
+    with tempfile.TemporaryDirectory(dir=next(iter(nodes.values())).parent) as temp:
+        for node in nodes.values():
+            for key in (".cdskeyfile",".resetkeyfile",".reservedkeyfile"):
+                path = node / key
+                for attempt in range(1024):
+                    path.touch(mode=0o600, exist_ok=True)
+                    st = path.stat()
+                    token = (st.st_dev & 255, st.st_ino & 65535)
+                    if token not in used:
+                        used.add(token)
+                        break
+                    # Keep colliding inodes allocated until every input is reserved.
+                    path.rename(Path(temp) / f"{node.name}-{key}-{attempt}")
+                else:
+                    raise RuntimeError("no distinct cFE IPC token")
+
+
 def boot(stack, work, nodes, i, native=None):
     """Boot the native lab role with a distinct local TCPCL access pair."""
     role = 1 if i in SUITS else 5 if i == 11 else min(i, 4)
     cmd, env = f.node_command(work / "runtime", i, base + 10 * i - role)
     node = nodes[i]
     env.pop("LAB_CREW_NO_CUSTODY", None)
+    if rt.DIRECT:
+        env["LAB_DIRECT_EARTH"] = "1"
     if INDEPENDENT:
         if not CUSTODY:
             env["LAB_CREW_NO_CUSTODY"] = "1"
@@ -179,6 +204,11 @@ def boot(stack, work, nodes, i, native=None):
                     RUST_BPNODE_INGRESS_WORKERS="6",
                     RUST_BPNODE_TCPCL_FAIR_INBOX=os.getenv("LUNAR_FAIR_INBOX", "0"),
                 )
+            if i == 10 and rt.ACTIVE:
+                env["RUST_BPNODE_INGRESS_WORKERS"] = str(len(rt.INGRESS)+2)
+                if len(rt.INGRESS) > 1:
+                    env["RUST_BPNODE_TCPCL_EXTRA_IN_PEER_EIDS"] = ",".join(
+                        f"ipn:{EID[n]}.0" for n in rt.INGRESS[1:])
         else:
             shutil.copy2(nodes[1] / "kem.pub", node)
             shutil.copy2(nodes[11] / "sign.pub", node)
@@ -191,7 +221,7 @@ def boot(stack, work, nodes, i, native=None):
             RUST_BPNODE_PEER=ep(10 * i + 1),
             RUST_BPNODE_RELAY_NODE="50",
             RUST_BPNODE_TCPCL_LOCAL_EID=f"ipn:{EID[i]}.0",
-            RUST_BPNODE_TCPCL_IN_PEER_EID="ipn:10.0" if i == 2 else "ipn:42.0",
+            RUST_BPNODE_TCPCL_IN_PEER_EID="ipn:10.0" if i == 2 else (f"ipn:{EID[rt.RELAYS[0]]}.0" if rt.ACTIVE else "ipn:42.0"),
             RUST_BPNODE_TCPCL_PEER_EID="ipn:30.0" if i == 2 else "ipn:50.0",
             RUST_BPNODE_TCPCL_SESSION_BUNDLES="32",
             RUST_BPNODE_TCPCL_TIMEOUT_MS="5000",
@@ -286,6 +316,7 @@ async def transfer(work, data, slot):
     """Require every process alive at release, delivery, and final custody drain."""
     work.mkdir(mode=0o700)
     nodes, count = provision(work, data)
+    reserve_ipc(nodes)
     procs = {}
     with ExitStack() as stack:
         sw = Switch(base, slot, ground(stack, work, procs))
@@ -302,7 +333,7 @@ async def transfer(work, data, slot):
                 procs[i] = boot(stack, work, nodes, i, native)
                 await aio.sleep(0.15)
             deadline = clock() + 20
-            while len(sw.live | {(2, False), (10, False)}) < 14 + 2 * len(SUITS):
+            while len(sw.live | {(2, False), (10, False)}) < 8 + 2 * len(rt.RELAYS) + 2 * len(SUITS) + (len(rt.INGRESS)-1 if rt.ACTIVE else 0):
                 if sw.errors:
                     raise sw.errors[0]
                 require(clock() < deadline, f"unready {sw.live}")
@@ -542,6 +573,8 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         events=sw.events,
         peak_flight=sw.peak,
         contacts=sw.log,
+        routing=dict(mode=rt.MODE, engine=rt.ENGINE, relays=rt.RELAYS, radius_km=rt.RADIUS,
+                     station_paths=[[*k,v] for k,v in sorted(sw.path_counts.items())]),
         cosmos=bool(os.getenv("LIVE_COSMOS")),
     )
     if sw.downlink:
@@ -557,7 +590,7 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         result["drop_first_orbital_ccs"] = os.getenv("LUNAR_DROP_FIRST_ORBITAL_CCS") == "1"
         require(audit["unique"] == audit["accepted"] == result["records"], "orbital coverage")
         require(
-            sum(links[f"3-{n}"]["packets"] for n in (4, 5, 6))
+            sum(len(rows) for (i,j),rows in sw.links.items() if i == 3 and downstream(i,j))
             == audit["unique"] + audit["repeats"],
             "orbital transmission accounting",
         )

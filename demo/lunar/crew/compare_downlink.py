@@ -13,9 +13,11 @@ def reduce_case(path):
     """Require the 13-node transport checks and isolate auxiliary traffic costs."""
     m = read_pass(path)
     d = m["downlink"]
+    relays = set(m.get("routing",{}).get("relays",[4,5,6]))
+    nodes = {1,2,3,7,8,9,10,11,12,13} | relays
     if not m["custody"] or d["mode"] != path.name.split("_")[0] or d["mbps"] != 20:
         raise ValueError("wrong profile")
-    if m["records"] != m["orbital_custody"]["accepted"] or len(m["usage"]) != 13:
+    if m["records"] != m["orbital_custody"]["accepted"] or set(map(int,m["usage"])) != nodes:
         raise ValueError("incomplete custody")
     if {c["station"] for c in m["contacts"]} != {7,8,9,10}:
         raise ValueError("station coverage")
@@ -30,14 +32,14 @@ def reduce_case(path):
             d["audit"] = audit(path/"pass/aux",d)
         elif os.getenv("LUNAR_REQUIRE_AUX_CUSTODY") == "1":
             raise ValueError("missing TCPCL custody evidence")
-        if d.get("engine") != "native" or d["workers"] != 13:
+        if d.get("engine") != "native" or d["workers"] != len(nodes):
             raise ValueError("expected native downlink")
-        if set(d["admissions"]) != {str(i) for i in range(1,14)}:
+        if set(d["admissions"]) != set(map(str,nodes)):
             raise ValueError("missing native node")
         for kind, counts in d["counts"].items():
             sources = {int(k.split("-")[0]):v for k,v in d["receipts"].items()
                        if k.endswith("-"+kind)}
-            expected = (set(range(1,14)) - {11}) if kind == "telemetry" else set(range(2,11))
+            expected = nodes - ({11} if kind == "telemetry" else {1,11,12,13})
             if set(sources) != expected or sum(sources.values()) != counts["delivered"]:
                 raise ValueError("Houston receipt mismatch")
             if counts["dropped"] or max(d["queue_peak"].values()) > d["slots"]:
@@ -45,6 +47,7 @@ def reduce_case(path):
     result = {k:m[k] for k in ("contacts","intervals","peak_flight","links","usage","selinux_types","downlink","storage_check","final_pending",
                                 "distinct_sessions_and_keys","orbital_custody","load","cpu_pct","nodes_rss_mib",
                                 "mbps","octets","sqlite_bytes","delivery_s","drain_s","records","custody")}
+    result["routing"] = m.get("routing")
     result["node_cpu_pct"] = sum(n["weighted_cpu_pct"] for n in m["usage"].values())
     result["traffic_bytes"] = {k:sum(v.get(k,0) for v in d["links"].values())
                                for k in ("native","report","telemetry","aux_ccs")}

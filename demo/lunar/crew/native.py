@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import cbor2
+import routing as rt
 
 from crew.downlink import Downlink, IDENTITIES
 from crew.uhd_results import stats
@@ -59,12 +60,12 @@ def provision_keys(folder):
         tmp = folder / "mission.tmp"
         with tmp.open("xb") as f:
             os.fchmod(f.fileno(), 0o600)
-            f.write(os.urandom(32*(14+14*14)))
+            f.write(os.urandom(32*(17+17*17)))
             f.flush()
             os.fsync(f.fileno())
         tmp.replace(path)
     keys = path.read_bytes()
-    if len(keys) != 32*(14+14*14) or path.stat().st_mode & 0o077:
+    if len(keys) != 32*(17+17*17) or path.stat().st_mode & 0o077:
         raise RuntimeError("invalid custody keys or permissions")
     return [keys[i:i+32] for i in range(0, len(keys), 32)]
 
@@ -72,8 +73,8 @@ def provision_keys(folder):
 def initialize(local, folder, keys, node, slots):
     """Provision the local worker. Only Houston receives all the origin keys."""
     data = [keys[i] if i == node or node == 11 else bytes(32)
-            for i in range(14)]
-    signals = [keys[14+14*min(i,node)+max(i,node)] for i in range(14)]
+            for i in range(17)]
+    signals = [keys[17+17*min(i,node)+max(i,node)] for i in range(17)]
     return rpc(local, struct.pack(">BH", node, slots)+b"".join(data+signals)
                + os.fsencode(folder / f"aux{node}.db"))
 
@@ -284,6 +285,7 @@ class Native(Downlink):
         """Freeze counters and sequence windows before asynchronous durable generation."""
         async with self.lock:
             view = copy.copy(self.sw)
+            view.path_counts = self.sw.path_counts.copy()
             view.links = {k:range(len(v)) for k,v in self.sw.links.items()}
             view.readings = {k:list(v) for k,v in self.sw.readings.items()}
             await asyncio.to_thread(tracker.sample, work, view, time.monotonic(), queues, rate, current)
@@ -321,7 +323,7 @@ class Native(Downlink):
                 if not queue or len(self.pending)+len(self.returns) >= 4096:
                     continue
                 now = time.monotonic()
-                route = self.route(i, now)
+                route = self.route(i, now, queue[0])
                 if route is None or self.free[i, route[0]] > now:
                     continue
                 j, delay = route

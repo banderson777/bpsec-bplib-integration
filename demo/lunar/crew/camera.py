@@ -97,8 +97,10 @@ def main():
     if int(os.getenv("LUNAR_PLAYOUT_MS", "0")):
         atomic(root / "pass" / f"origin{i}.json", start)
     n = 0
+    # Cover each reserved relay even after a quick disconnect in single-path mode.
+    minimum = max(17, 4 * int(os.getenv("LUNAR_RELAYS", "3")) + 1)
     while n < int(os.environ["CREW_SECONDS"]) * fps:
-        if n >= 17 * fps and (root / "close").exists():
+        if n >= minimum * fps and (root / "close").exists():
             break
         time.sleep(max(0, start + n / fps - time.monotonic()))
         if adaptive and n % fps == 0:

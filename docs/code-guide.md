@@ -680,6 +680,13 @@ cover the in-process workers in `demo/lunar/crew/aux.c` and
 The scheduler adapter is `demo/lunar/crew/native.py` and
 `demo/lunar/crew/test_native.py` checks the native libraries.
 
+[Moonbase routing](lunar-multipath.md) and the [campaign measurements](lunar-multipath.json)
+cover `demo/lunar/routing.py`, the matching selectors
+`demo/lunar/crew/route.c` and `demo/lunar/crew/route.rs`, the lab-only
+`demo/lunar/crew/multipath.patch`, the loader fix in `demo/lunar/crew/relocate.cmake`, configuration tests in
+`demo/lunar/crew/test_routes.py` and the route and custody checks in
+`demo/lunar/crew/compare_routes.py`.
+
 The [TCPCLv4 and BPSec lunar experiment](lunar-secure.md) includes
 [the four comparison runs](lunar-secure.json) and
 [one lost acceptance](lunar-loss.json). Native hosts share

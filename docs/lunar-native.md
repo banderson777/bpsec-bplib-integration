@@ -71,7 +71,7 @@ umask 077
 lab=$(mktemp -d /var/tmp/lunar-check.XXXXXXXX)
 root="$lab/experiment"
 cp -a "$HOME/dtn-moc/live-video13" "$root"
-cp demo/lunar/{mission,contact}.py "$root/"
+cp demo/lunar/{mission,contact,routing}.py "$root/"
 cp demo/lunar/crew/{aux.c,aux.rs,build_aux.sh,native.py,tracker.py,downlink.py,compare_downlink.py,lunar-video.service,test_native.py} "$root/crew/"
 bash "$root/crew/build_aux.sh" "$root"
 cd "$lab"

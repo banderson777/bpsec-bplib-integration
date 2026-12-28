@@ -1,0 +1,70 @@
+--- a/src/bpnode/fsw/src/bpnode_demo.c
++++ b/src/bpnode/fsw/src/bpnode_demo.c
+@@ -429,7 +429,7 @@
+     unsigned previous_lab = node > 1 ? (node-1)*10 : 0;
+     if (node == 4 && getenv("LAB_EID")) {
+         identity = (unsigned)strtoul(getenv("LAB_EID"), NULL, 10);
+-        if (identity < 40 || identity > 43) return CFE_ES_BAD_ARGUMENT;
++        if (identity < 40 || identity == 44 || identity > 47) return CFE_ES_BAD_ARGUMENT;
+     }
+     if (node >= 4 && getenv("LAB_PREVIOUS")) {
+         previous_lab = (unsigned)strtoul(getenv("LAB_PREVIOUS"), NULL, 10);
+@@ -744,9 +744,12 @@
+         entry->CLAType = BPLib_TCP_CLA;
+         /* A 64-bundle window can take several wakeups to cross a contact.
+          * Allow downstream custody processing before sending it again. */
+-        /* Only contact 1 crosses lunar space. Contact 0 receives Moonbase
+-         * offers, so BPLib must budget its CCS against the local 1 s retry. */
+-        entry->RetransmitTimeout = (node == 4 && identity != 43 && contact == 1) ? 6000 : 1000;
++        /* Direct mode enables lunar-range delivery on the Moonbase outduct.
++         * Use the existing space timeout. Local induct budgets stay at 1 s. */
++        if (node == 3 && contact == 1 && getenv("LAB_DIRECT_EARTH"))
++            entry->RetransmitTimeout = 6000;
++        else
++            entry->RetransmitTimeout = (node == 4 && identity != 43 && contact == 1) ? 6000 : 1000;
+         entry->CSTimeTrigger = 1000;
+         entry->CSSizeTrigger = BPLIB_MINIMUM_ENCODED_CCS_LEN + 10;
+         entry->IngressBitsPerCycle = entry->EgressBitsPerCycle = 20000000;
+@@ -797,6 +800,11 @@
+             strcpy(entry->ClaInAddr, "127.0.0.1"); entry->ClaInPort = base + node;
+             /* Each hop sends its custody report back to its immediate peer. */
+             entry->DestEIDs[0] = pattern(previous_lab, node == 5 ? 44 : (identity == 43 ? 42 : previous_lab), 0, 0);
++            if (node == 5 || identity == 43) {
++                entry->DestEIDs[1] = pattern(45, 47, 0, 0);
++                if (getenv("LAB_DIRECT_EARTH"))
++                    entry->DestEIDs[2] = pattern(30, 30, 0, 0);
++            }
+         }
+         else
+         {
+--- a/src/bplib/bpa/ct/src/bplib_ct_ccs.c
++++ b/src/bplib/bpa/ct/src/bplib_ct_ccs.c
+@@ -24,6 +24,8 @@
+ ** Include
+ */
+
++#include <stdlib.h>
++#include <string.h>
+ #include "bplib_ct.h"
+ #include "bplib_ct_ccs.h"
+ #include "bplib_ct_db.h"
+@@ -378,4 +380,11 @@
+         return BPLIB_STOR_PARAM_ERR;
+
+     CurrSeqNum = SeqCollection->FirstSeqNum;
++    /* A compressed report from one custodian excludes traffic on other
++     * Moonbase paths. Only explicit dispositions affect those offers.
++     * Their independent transport completion timers still run. */
++    const char *policy = getenv("LUNAR_ROUTING");
++    const char *role = getenv("BPNODE_DEMO_NODE");
++    bool split = role && !strcmp(role, "3") && policy &&
++        (!strcmp(policy, "multi") || !strcmp(policy, "hybrid"));
+
+@@ -390,6 +399,7 @@
+     {
+         for (uint64_t Offset = 0; Offset < SeqCollection->SeqRange[SeqRangeIdx]; ++Offset)
+         {
++            if (split && (SeqRangeIdx & 1u)) continue;
+             NextSeqNum = CurrSeqNum + Offset;
+             DbEntry = NULL;
+             TempStatus = BPLib_CT_GetEntryFromCtdbWithSeq(&Inst->Ct, SeqCollection->SeqId,

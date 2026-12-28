@@ -117,7 +117,7 @@ class Workers(unittest.TestCase):
             wire,ack = self.db(3,"SELECT wire,ack FROM bundles ORDER BY id DESC LIMIT 1")[0]
             cte = cbor2.loads(cbor2.loads(wire)[1][4])
             self.assertEqual(cte,[int.from_bytes(ticket.identity,"big"),20,[2,[30,0]]])
-            self.assertEqual(cbor2.loads(unseal(ack,self.keys[14+14*2+3])),
+            self.assertEqual(cbor2.loads(unseal(ack,self.keys[17+17*2+3])),
                              [13,{1:[[20,cte[0],[1]]]}])
             pair(self.sockets,3,11)
             digest = rpc(self.sockets[3],b"P\x0b"+ticket.identity)

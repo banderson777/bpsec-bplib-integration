@@ -52,7 +52,7 @@ static size_t receive_link(Link *link, Byte *p, size_t cap)
 }
 #endif
 
-enum { NODES = 14, HOUSTON = 11, META = 19, LIMIT = BODY+384, HASH = 32 };
+enum { NODES = 17, HOUSTON = 11, META = 19, LIMIT = BODY+384, HASH = 32 };
 typedef struct {
     Byte kind, stamp[8], id[8], length[2];
 } Meta;

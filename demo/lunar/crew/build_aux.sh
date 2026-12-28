@@ -19,3 +19,5 @@ build() {
 build -shared "$tmp/cla.o" -o "$dst/lunar_c.so"
 build -shared -DRUST_RECORDS "$tmp/librecords.a" -Wl,--exclude-libs,ALL -ldl -lm -o "$dst/lunar_rust.so"
 build -DADAPTER "$tmp/cla.o" -o "$dst/lunar_adapter"
+cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared route.c -o "$dst/route_c.so"
+rustc --edition=2021 -O -D warnings --crate-type cdylib route.rs -o "$dst/route_rust.so"

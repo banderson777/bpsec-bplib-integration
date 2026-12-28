@@ -21,9 +21,12 @@ def check_motion(samples):
         if not row["link"]:
             previous = None
             continue
-        assert row["beams"] == 1 and row["linked"] == row["link"]
+        assert row["beams"] == 3 and len(row["linked"]) == 4
+        assert set(row["link"]).issubset(row["linked"]) and "3" in row["linked"]
+        assert row["direct"] and row["rates"] == 3 and row["locked"]
         orb, site = map(int, row["link"])
-        assert row["route"] == f"Orbiter {orb - 3} → {sites[site]}"
+        assert row["route"].startswith(f"Orbiter {orb - 3} + ")
+        assert row["route"].endswith(f"Direct → {sites[site]}")
         points = row["points"]
         assert math.dist(points[orb - 4], row["endpoints"][:2]) < .01
         assert row["endpoints"][2:] == [848, {7: 58, 8: 125, 9: 193, 10: 258}[site]]
@@ -31,8 +34,6 @@ def check_motion(samples):
             assert abs(math.dist(point, [555, 174]) - 103) < .01
             assert abs(math.dist(point, points[i-1]) - math.sqrt(3)*103) < .01
         if previous and row["pass"] and previous["pass"] == row["pass"]:
-            if row["route"] != previous["route"] and row["s"] - previous["s"] < 3:
-                assert row["lost"] == "Released · " + previous["route"]
             x, y = points[0]
             a, b = previous["points"][0]
             sweep = math.atan2(174-y, x-555) - math.atan2(174-b, a-555)
@@ -143,7 +144,13 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
             cmd("SwitchToFrame", element=frame)
             print("Live Video in COSMOS", flush=True)
             assert js("return document.querySelector('#toggle').textContent") == "Start simulation"
-            assert js("return document.querySelectorAll('#nodes > g').length") == 13
+            for count in range(1,7):
+                visible = js("let r=document.querySelector('#relays');r.value='"+str(count)+"';"
+                             "r.dispatchEvent(new Event('change'));return document.querySelectorAll('#nodes > g').length")
+                assert visible == 10+count
+            js("let r=document.querySelector('#relays');r.value='3';r.dispatchEvent(new Event('change'));"
+               "document.querySelector('#engine').value='rust'")
+            assert js("return document.querySelector('#routing').value") == "hybrid"
             assert js("return [...document.querySelectorAll('canvas')].map(c=>[c.width,c.height])") == [[1920,1080]]*3
             assert js("return document.querySelectorAll('.beam').length") == 0
             js("let v=document.querySelector('#orbitMode');v.value='slow';v.dispatchEvent(new Event('change'))")
@@ -167,6 +174,9 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                 return {reportsMoving:document.querySelectorAll('.flow.report').length,
                   telemetryMoving:document.querySelectorAll('.flow.telemetry').length,
                   received:q('#reportCount').textContent,telemetry:q('#telemetryCount').textContent,
+                  goodput:q('#goodput').textContent,
+                  direct:!!q('.beam.direct'),rates:document.querySelectorAll('#paths b').length,
+                  locked:q('#relays').disabled&&q('#routing').disabled&&q('#engine').disabled,
                   nodes:document.querySelectorAll('#samples tr').length,points, link:beam?[beam.dataset.from,beam.dataset.to]:null,
                   endpoints:beam?['x1','y1','x2','y2'].map(k=>Number(beam.getAttribute(k))):[],
                   linked:[...document.querySelectorAll('.inContact')].map(n=>n.dataset.node),
@@ -204,6 +214,7 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
             assert first and not expanded and len(sites)==4 and len(pairs)>=4
             assert min(sample["frames"]) > 30 and sample["count"] and sample["lines"]
             check_motion(observations)
+            assert any("Mbps" in s["goodput"] and "0.00 avg" not in s["goodput"] for s in observations)
             assert any(s['reportsMoving'] and s['telemetryMoving'] for s in observations)
             assert max(s['nodes'] for s in observations) == 12
             assert js("return document.querySelector('#reportMode').value === 'houston'")
@@ -214,8 +225,10 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
             time.sleep(.25)
             assert js("""
             const b=document.querySelector('.beam');
-            return b && Math.abs(Number(b.getAttribute('x1'))-658)<.1
-                && Math.abs(Number(b.getAttribute('y1'))-174)<1;
+            if(!b)return false;
+            const m=document.querySelector('[data-node="'+b.dataset.from+'"]').transform.baseVal.getItem(0).matrix;
+            return Math.abs(Number(b.getAttribute('x1'))-m.e)<.1
+                && Math.abs(Number(b.getAttribute('y1'))-m.f)<.1;
             """)
             link = js("return document.querySelector('#rows a').href")
             assert link.startswith("data:application/cbor;base64,")
@@ -226,6 +239,7 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
             cmd("ElementClick", id=elem("#toggle"))
             assert js("return document.querySelector('#summary').textContent") == "Disconnected"
             assert js("return !document.querySelector('.beam,.inContact,.flow')")
+            assert js("return !document.querySelector('#relays').disabled")
             print("PASS", sorted(pairs), flush=True)
             pathlib.Path(os.environ['T'], "wall-check.json").write_text(json.dumps(observations,indent=2)+"\n")
             cmd("DeleteSession")

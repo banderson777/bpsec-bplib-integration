@@ -2,19 +2,19 @@
 
 ## Start the simulation
 
-1. In Firefox **inside the AlmaLinux VM**, open [COSMOS](http://127.0.0.1:2900/), sign in and choose **Live Video**. The [direct viewer](http://127.0.0.1:2900/tools/staticlivevideo/index.html) opens the same panel. A hard refresh with Ctrl+Shift+R replaces a cached 1.0.0 page. **Lunar Live** is the older single-camera tool.
-2. Press **Start simulation** once. Expect **Acquiring feeds…** followed by **3 / 3 LIVE**. Allow time for node startup, key establishment, propagation and the playback buffer. No terminal, manual playback or file transfer is required. The button joins the current pass if another viewer is already watching.
+1. In Firefox **inside the AlmaLinux VM**, open [COSMOS](http://127.0.0.1:2900/), sign in and choose **Live Video**. The [direct viewer](http://127.0.0.1:2900/tools/staticlivevideo/index.html) opens the same panel. A hard refresh with Ctrl+Shift+R replaces a cached page. **Lunar Live** is the older single-camera tool.
+2. Choose **Orbital relays** (1–6), **Routing** and **Route selector** (C or Rust). The defaults are three relays, **Parallel + direct to Earth** and C. Press **Start simulation** once. Expect **Acquiring feeds…** followed by **3 / 3 LIVE**. Allow time for node startup, key establishment, propagation and the playback buffer. No terminal, manual playback or file transfer is required. Matching viewers join the same pass. If another viewer already has a different configuration, the controls show that profile. Press Start again to join it. Disconnect before changing settings. A new configuration can start once all viewers have left.
 3. Watch all three feeds side by side. Select a panel to enlarge it, then select it again to restore equal sizes. Each canvas is 1920×1080. The layout scales them to the available window. Time on the pictures comes from the source frame clock. A one-second gap in browser draws changes the affected panel to **SIGNAL PAUSED**.
 4. Expand **Compressed bundle reports** under the tracker. Choose a node under **Inspect** to restrict the list to its inbound and outbound observations. Click **CBOR** to save that link’s reception record, which may cover several suits. The list retains up to 100 received records in memory for the current pass. Rows can roll out while the pass continues.
-5. Press **Disconnect** to leave. The last pictures remain labeled offline. Other viewers continue. After the last viewer leaves for two seconds, the service requests close. Capture runs at least 17 seconds to cover a route cycle, then traffic and custody drain. To see a fresh start, let the previous session finish. Staying connected renews the simulation automatically.
+5. Press **Disconnect** to leave. The last pictures remain labeled offline. Other viewers continue. After the last viewer leaves for two seconds, the service requests close. Capture runs long enough to cover a route cycle, then traffic and custody drain. To see a fresh start, let the previous session finish. Staying connected renews the simulation automatically.
 
 ## Read the tracker
 
-The map starts with all 13 nodes. Dots identify the three C suit sources (1, 12, 13), Rust rover (2), C Moonbase (3), C orbital relays (4–6), HDTN White Sands (7), µD3TN Germany (8), C Spain (9), Rust Canberra (10) and C Houston (11). A ring indicates recent traffic. Hover for the implementation and available queue or site information.
+The map shows 10 fixed nodes and the selected spacecraft. See [routing options and measured throughput](lunar-multipath.md). Dots identify the three C suit sources (1, 12, 13), Rust rover (2), C Moonbase (3), C orbital relays (4–6, 14–16 as selected), HDTN White Sands (7), µD3TN Germany (8), C Spain (9), Rust Canberra (10) and C Houston (11). A ring indicates recent traffic. Hover for the implementation and available queue or site information.
 
-* **Blue** marks the scheduled relay-to-ground link. **Connected** and **Released** identify the current and previous pair. The display clears the link on disconnect or stale telemetry.
+* **Blue** marks reserved relay links. **Dashed teal** shows the direct Moonbase link. **Connected** and **Released** identify handovers. The path row shows Moonbase BP rates including setup. Houston ingress measures unique video arriving at the destination, with a separate pass average. The display clears the link on disconnect or stale telemetry.
 * **Green** marks video and setup bundles. **Amber** marks native reverse custody signals. **Pink** marks compressed reception reports. **Yellow** marks telemetry. Native workers send both on a lower-priority channel over the simulated links. Motion indicates direction. Lines between relay and ground follow only the current contact. Late arrivals can still show up in the reports.
-* **Slow** rotates the three spacecraft around the Moon once per minute with 120° spacing. This schematic clock illustrates motion independently of the selected contact. **Model position** follows the actual model angles, jumping forward to each successive reserved epoch at four-second intervals. Both views use the same live contact schedule. Reduced-motion browsers default to model positions. Surface positions are schematic. The selected station's coordinates are latitude and longitude.
+* **Slow** rotates the selected spacecraft around the Moon once per minute. This schematic clock illustrates motion independently of the selected contact. **Model position** follows the actual model angles, jumping forward to each successive reserved epoch at four-second intervals. Both views use the same live contact schedule. Reduced-motion browsers default to model positions. Surface positions are schematic. The selected station's coordinates are latitude and longitude.
 * **Houston · low priority** distinguishes delivered bundles from all generated ones. The totals include items held for the next contact. Open **Node telemetry at Houston** for the most recent received CPU time, RSS, thread count and pending-record sample for each remote node. Age is relative to pass time. Look for older samples when an orbiter is waiting for Earth contact.
 * **Compressed bundle reports** defaults to records delivered to Houston. **Observed at each hop** includes the local observations before forwarding. The sender of a report is the observing node and the source column identifies the original video source. The browser retains the latest 100 records per view. Clicking CBOR saves the administrative record body including its type. Gaps in the sequence can reflect other links or reporting windows.
 
@@ -22,9 +22,9 @@ The report uses the lab’s CBOR type 14 structure with reception event 0 and so
 
 ## Runtime and reproduction
 
-Live Video 1.3.0 uses the [shared 4K30 profile](lunar13-triple.md) on AlmaLinux 10.3. Pre-encoded VP9 scenes from cropped, upscaled source clips loop at 3840×2160, 30 fps. The three independent sources use separate signed key setups, endpoint encryption and persistent custody. The rover uses FIFO admission. Per-suit targets are 2.4 and 1.6 Mbps. Houston decodes UHD, publishes JPEG previews at 1080p and keeps the most recent picture per camera. Browser paint cadence depends on available CPU. The shared guest has four vCPUs.
+Live Video 1.4.0 uses the [shared 4K30 profile](lunar13-triple.md) on AlmaLinux 10.3. Pre-encoded VP9 scenes from cropped, upscaled source clips loop at 3840×2160, 30 fps. The three independent sources use separate signed key setups, endpoint encryption and persistent custody. The rover uses FIFO admission. Per-suit targets are 2.4 and 1.6 Mbps. Houston decodes UHD, publishes JPEG previews at 1080p and keeps the most recent picture per camera. Browser paint cadence depends on available CPU. The shared guest has four vCPUs.
 
-Follow the [installation instructions](live-video.md#operation-and-reproduction) on a matching fresh host. Use the Rust release module from `b9af18a` with the lab and independent-source patches and `software,pq,tcpcl,handoff-batching`. Keep the original three IVF inputs and add all six camera-specific shared fixtures. The installed service reads its settings from `~/.config/systemd/user/lunar-video.service`. The VM keeps the earlier runtime and its unit backup in `~/dtn-moc/live-video13-pre-uhd`. The previous 1.0.0 gem is in `~/dtn-moc/live-video/tool`. Restore matching client and service versions together during maintenance.
+Follow the [installation instructions](live-video.md#operation-and-reproduction) on a matching fresh host. Use the Rust release module from `b9af18a` with the lab and independent-source patches plus the C multipath patch on this repository’s exported source and `software,pq,tcpcl,handoff-batching`. Keep the original three IVF inputs and add all six camera-specific shared fixtures. The installed service reads its settings from `~/.config/systemd/user/lunar-video.service`. The VM keeps the earlier runtime and its unit backup in `~/dtn-moc/live-video13-pre-uhd`. The previous 1.0.0 gem is in `~/dtn-moc/live-video/tool`. Restore matching client and service versions together during maintenance.
 
 The local server binds to 127.0.0.1 port 46881. It accepts the COSMOS loopback origins at port 2900 on `/wall`, limits viewers to four and transmits length-prefixed records. Zero length is a heartbeat. Tag 0 is a JSON snapshot with base64 CBOR reports. Tags 1–3 carry camera number, frame number, pass ID and JPEG bytes. The old `/channel` route is disabled so a stale page cannot silently start a run. Use only on a trusted local guest with simulated footage. The origin check alone provides no user authentication.
 
@@ -46,7 +46,7 @@ The first browser renewal test on the original local UDP path switched to the ne
 
 The user unit now selects `LUNAR_LOCAL_RTP=1`. Each simulated camera sends its packetized RTP through a dedicated bounded Unix datagram pair to the Rust input adapter. A full local queue applies backpressure. A five-second blocked source send fails the pass. Houston uses another private pair from the C output adapter to each decoder. There is no change to BP routing, over-network adapters, session keys, sequence validation or custody timers. UDP remains available with the option unset. Rebuild **both** adapters when upgrading. A 384-packet regression crosses the 16-bit wrap with deliberately small socket buffers and a paused output reader. Wrong-suit and gapped input checks still fail closed.
 
-## Updating an existing 1.0.0 installation
+## Updating an existing installation
 
 On this guest the new Gem replaces the existing Live Video tool in the DEFAULT scope. The runtime directory and unit have to match that Gem. For another matching installation, first build the independent native modules and generate both sets of fixtures as described above. Run these commands from the repository root with `T` set to the prepared build. Use a fresh staging directory. Close all viewers and wait for previous passes to retire before replacing the service. A service interruption can leave temporary keys and clear video in the abandoned pass directory.
 
@@ -58,7 +58,8 @@ G="${MOC_STORE:-/var/tmp/dtn-moc-guest-28}"
 export PATH="$M/bin:$PATH" DOCKER_HOST="unix://$XDG_RUNTIME_DIR/moc-podman.sock"
 export OPENC3_USER_ID=0 OPENC3_GROUP_ID=0
 next="$M/live-video13-next"
-old="$M/live-video13-pre-uhd"
+old="$M/live-video13-before-routing"
+test ! -e "$old"
 unit="$HOME/.config/systemd/user/lunar-video.service"
 test ! -e "$old"
 for i in 1 2 3; do
@@ -76,7 +77,7 @@ for action in validate load; do
     (cd "$M/cosmos" && docker-compose --env-file .env --env-file .env.local -p dtnmoc \
         -f compose.yaml -f compose.override.yaml run --rm -T --no-deps \
         -v "$tool:/openc3/local:z" -w /openc3/local openc3-cosmos-cmd-tlm-api \
-        ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.3.0.gem DEFAULT </dev/null)
+        ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.4.0.gem DEFAULT </dev/null)
 done
 curl -fsS http://127.0.0.1:2900/tools/staticlivevideo/index.html | cmp - demo/lunar/crew/index.html
 test -z "$(ss -Htn state established '( sport = :46881 )')"

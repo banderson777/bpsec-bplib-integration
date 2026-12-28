@@ -221,7 +221,7 @@ def read_pass(root):
     metrics = json.loads((p / "metrics.json").read_text())
     crew = json.loads((p / "crew.json").read_text())
     if (
-        len(metrics["usage"]) != 13 or len(crew["views"]) != 3
+        len(metrics["usage"]) != 10+len(metrics.get("routing",{}).get("relays",[4,5,6])) or len(crew["views"]) != 3
         or metrics["sha256"] != crew["sha256"]
         or metrics["storage_check"] != "ok" or any(metrics["final_pending"].values())
         or not metrics["distinct_sessions_and_keys"]

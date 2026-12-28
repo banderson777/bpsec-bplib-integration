@@ -3,6 +3,7 @@
 
 import base64
 import math
+import routing as rt
 from collections import defaultdict
 
 from crew.adaptive import atomic
@@ -43,6 +44,11 @@ class Tracker:
         """Keep a cursor per edge and only the most recent window of reports."""
         self.offsets = {}
         self.total = 0
+        self.previous = {}
+        self.scan = 0.0
+        self.houston = set()
+        self.octets = 0
+        self.delivery = 0.0
 
     def sample(self, work, switch, now, queues, rate, current=None):
         """Export only aggregate telemetry and compact sequence reports, never media."""
@@ -55,6 +61,7 @@ class Tracker:
         t, orb, site, _ = switch.calendar[slot]
         epoch = t + elapsed % switch.slot
         edges = []
+        received = 0
         for edge, rows in switch.links.items():
             i, j = edge
             media = switch.readings.get(edge, [])
@@ -65,6 +72,11 @@ class Tracker:
             self.offsets[edge] = len(rows), len(media)
             report = None
             if len(media) > start:
+                if j == 11:
+                    for identity, size in media[start:]:
+                        if identity not in self.houston:
+                            self.houston.add(identity)
+                            received += size
                 encode = getattr(getattr(switch, "downlink", None), "reception", None)
                 report = encode(j, media[start:], now) if encode else reception(media[start:])
             self.total += int(bool(report))
@@ -73,7 +85,26 @@ class Tracker:
         if getattr(switch, "downlink", None):
             switch.downlink.sample(now, current, queues, edges)
             aux = switch.downlink.snapshot()
+        relays = rt.visible(slot) if rt.ACTIVE else (orb,)
+        counters = getattr(switch, "path_counts", {})
+        routes = []
+        for via in (*relays, *((site,) if rt.DIRECT else ())):
+            totals = [counters.get((slot,src,via,site),0) for src in (10,11,12)]
+            key = slot,via
+            delta = sum(totals)-self.previous.get(key,0)
+            self.previous[key] = sum(totals)
+            routes.append(dict(via=via, suits=[i+1 for i,v in enumerate(totals) if v],
+                               mbps=round(8e-6*delta/max(.001,elapsed-self.scan),3)))
+        if received:
+            self.delivery = elapsed
+            self.octets += received
+        now_mbps = 8e-6*received/max(.001,elapsed-self.scan)
+        mean_mbps = 8e-6*self.octets/max(.001,self.delivery)
+        self.scan = elapsed
         atomic(work / "network.json", dict(
+            relays=rt.RELAYS, spacing=math.degrees(rt.STEP), mode=rt.MODE, engine=rt.ENGINE,
+            routes=routes, radius_km=rt.RADIUS,
+            houston=dict(mbps=round(now_mbps,3),mean=round(mean_mbps,3),octets=self.octets),
             aux=aux,
             pass_id=round(switch.t0 * 1000) % 2**32,
             elapsed=round(elapsed, 2), epoch=round(epoch, 2), slot=slot,

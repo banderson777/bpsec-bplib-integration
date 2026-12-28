@@ -58,6 +58,15 @@ table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left;fon
 td,th{padding:7px 12px;border-top:1px solid var(--edge)}th{color:var(--muted);font-size:12px}
 a{color:var(--mint)}.hint{font-size:13px;margin:10px 0}
 @media(max-width:680px){#wall{grid-template-columns:1fr}.feed[aria-pressed=true]{grid-column:auto;grid-row:1}.meta{padding:6px 10px}}
+.launch{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;padding:12px 16px;margin-bottom:14px;
+  background:#101c2a;border:1px solid var(--edge);border-radius:10px}
+.launch label{display:flex;gap:9px;align-items:center;color:var(--muted);font-size:13px}
+.launch select{padding:6px 10px;color:var(--ink)}.launch select:disabled{cursor:default;opacity:.8}
+#population{margin-left:auto;color:#c2a0ff;font:600 13px ui-monospace,monospace}
+#paths{display:flex;flex-wrap:wrap;gap:4px 22px;background:#0b1522;padding:10px 16px;color:var(--muted);font-size:13px}
+#paths b{font-variant-numeric:tabular-nums;color:var(--ink);margin:0 6px}
+#paths .earth{color:#65e4dd}
+#map .direct{stroke-dasharray:7 6}
 </style>
 <main>
 <header>
@@ -65,6 +74,15 @@ a{color:var(--mint)}.hint{font-size:13px;margin:10px 0}
 <div class="controls"><span id="summary" class="status" role="status">Ready to start</span>
 <button id="toggle" aria-pressed="false">Start simulation</button></div>
 </header>
+<div class="launch" role="group" aria-label="Moonbase configuration">
+<label>Orbital relays <select id="relays"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label>
+<label>Routing <select id="routing">
+<option value="single">One relay at a time</option>
+<option value="multi">Parallel relays</option>
+<option value="hybrid" selected>Parallel + direct to Earth</option></select></label>
+<label>Route selector <select id="engine"><option value="c">C</option><option value="rust">Rust</option></select></label>
+<span id="population"></span>
+</div>
 <div id="wall" aria-label="Helmet camera feeds"></div>
 <p class="hint">Three adaptive 4K30 sources · 1080p previews · Select a camera to enlarge it, then select it again for equal views.</p>
 <div class="network">
@@ -77,8 +95,9 @@ a{color:var(--mint)}.hint{font-size:13px;margin:10px 0}
 </select></label></div></div>
 <div class="contactBar"><span id="connected">No active link</span>
 <span id="route">Waiting for a contact</span><span id="lost"></span></div>
+<div id="paths">Moonbase outbound rates will appear during the pass.</div>
 <div class="scroll">
-<svg id="map" viewBox="0 0 1160 338" role="img" aria-label="Thirteen-node lunar relay network. Moving dots show recent transfers.">
+<svg id="map" viewBox="0 0 1160 338" role="img" aria-label="Configurable lunar relay network. Moving dots show recent transfers.">
 <defs><pattern id="grid" patternUnits="userSpaceOnUse" width="22" height="22"><circle cx="1" cy="1" r="0.8" fill="#395169"/></pattern>
 <radialGradient id="luna" cx=".27" cy=".25" r=".8"><stop stop-color="#465a72"/><stop offset="1" stop-color="#162536"/></radialGradient></defs>
 <rect width="1160" height="338" fill="url(#grid)"/>
@@ -93,7 +112,7 @@ a{color:var(--mint)}.hint{font-size:13px;margin:10px 0}
 </g>
 <g id="links"></g><g id="nodes"></g>
 </svg></div>
-<footer><span id="elapsed">T+00:00</span><span id="flight">In flight —</span><span id="depth">Rover queue —</span>
+<footer><span id="goodput" class="mint">Houston ingress —</span><span id="elapsed">T+00:00</span><span id="flight">In flight —</span><span id="depth">Rover queue —</span>
 <span id="rate">Target —</span><span id="reports">Reports —</span></footer>
 </div>
 <footer id="delivery"><b>Houston · low priority</b>
@@ -111,15 +130,15 @@ CPU time is cumulative for the native process. A dash means no pending-record co
 <p class="hint">Latest 100 records per view. The delivered view identifies the reporting node and destination. Included ranges alternate with gaps. Sequence numbers are scoped to each suit and pass. These are local observations, not signed node delivery receipts. Custody signals are shown separately.</p></div>
 <div class="scroll"><table><thead><tr><th>Pass time</th><th>From → to</th><th>Source</th><th>First sequence</th><th>Run lengths</th><th>Received</th><th>Type 14</th></tr></thead><tbody id="rows"></tbody></table></div>
 </details></section>
-<p class="hint" id="note">Start to run or join the shared 13-node simulation. Disconnect to leave. The last viewer leaving ends transmission after a short drain.</p>
-<p class="hint">Slow view illustrates motion. Model position follows the accelerated simulation. The blue link follows the scheduled contact in both views. Low-priority routes are simulated on the shared link budget. Moving dots show recent transfers.</p>
+<p class="hint" id="note">Choose a relay count, routing mode and selector. Start to run or join the shared simulation. Disconnect to leave. The last viewer leaving ends transmission after a short drain.</p>
+<p class="hint">Slow view illustrates motion. Model position follows the accelerated simulation. The blue link follows the scheduled contact in both views. Dashed teal shows the direct Earth link. Path rates include video and setup at Moonbase. Houston shows unique video ingress per scan and the pass average. Disconnect to change settings.</p>
 </main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const wall=$('wall'),summary=$('summary'),toggle=$('toggle');
-const names=['','Suit 01','Rover','Moonbase','Orbiter 1','Orbiter 2','Orbiter 3','White Sands','Germany','Spain','Canberra','Houston','Suit 02','Suit 03'];
-const roles=['','C','Rust','C','C','C','C','HDTN · UDP','µD3TN · MTCP','C · TCPCL','Rust · TCPCL','MOC · C','C','C'];
+const names=['','Suit 01','Rover','Moonbase','Orbiter 1','Orbiter 2','Orbiter 3','White Sands','Germany','Spain','Canberra','Houston','Suit 02','Suit 03','Orbiter 4','Orbiter 5','Orbiter 6'];
+const roles=['','C','Rust','C','C','C','C','HDTN · UDP','µD3TN · MTCP','C · TCPCL','Rust · TCPCL','MOC · C','C','C','C','C','C'];
 const fixed={1:[103,72],12:[103,158],13:[103,244],2:[204,158],3:[308,158],7:[848,58],8:[848,125],9:[848,193],10:[848,258],11:[1053,158]};
 const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
 function svg(parent,tag,attrs,content=''){
@@ -127,20 +146,22 @@ function svg(parent,tag,attrs,content=''){
   for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
   el.textContent=content;parent.append(el);return el;
 }
-for(let n=1;n<=13;n++)$('filter').add(new Option(n+' · '+names[n],n));
+
 const historyRows=[],delivered=[];
 let lastPass=null,lastScan=0;
 // The scheduler skips entire orbit arcs between reserved contacts. Smooth mode
 // advances a separate display clock while telemetry alone selects the links.
-const relays=[4,5,6], periodMs=60000, reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const allRelays=[4,5,6,14,15,16];
+let relays=allRelays.slice(0,3);
+const periodMs=60000, reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const positions={...fixed},markers=new Map(),moving=[];
 let latest=null,angle=0,anchor=0,anchorTime=0,frame=0,lastPaint=0;
 const view=$('orbitMode');
 if(reduced.matches)view.value='model';
 const path=[[1,2],[12,2],[13,2],[2,3]];
 for(let j=7;j<=10;j++)path.push([j,11]);
-for(let i=1;i<=13;i++){
-  const orbit=relays.includes(i),ground=i>=7&&i<=10,suit=[1,12,13].includes(i);
+for(let i=1;i<=16;i++){
+  const orbit=allRelays.includes(i),ground=i>=7&&i<=10,suit=[1,12,13].includes(i);
   const color=orbit?'#c2a0ff':ground?'#60bcff':i===11?'#fff':suit?'#5de6bf':'#ffd28a';
   const g=svg($('nodes'),'g',{'data-node':i});
   const title=svg(g,'title',{});
@@ -154,6 +175,21 @@ for(let i=1;i<=13;i++){
   if(!orbit)g.setAttribute('transform','translate('+fixed[i]+')');
   markers.set(i,{g,ring,label,title,color});
 }
+function configure(){
+  const count=Number($('relays').value);
+  relays=allRelays.slice(0,count);
+  $('population').textContent=(10+count)+' nodes · '+count+' in orbit';
+  $('filter').options.length=1;
+  for(const [n,{g}] of markers){
+    const show=!allRelays.includes(n)||relays.includes(n);
+    if(show){
+      $('nodes').appendChild(g);
+      $('filter').add(new Option(n+' · '+names[n],n));
+    }else g.remove();
+  }
+  map(null);
+}
+$('relays').onchange=configure;
 function positionLine({i,j,offset,el}){
   const [a,b]=positions[i],[c,d]=positions[j],l=Math.hypot(a-c,b-d);
   const x=(b-d)*offset/l,y=(c-a)*offset/l;
@@ -161,6 +197,12 @@ function positionLine({i,j,offset,el}){
   el.setAttribute('x2',c+x);el.setAttribute('y2',d+y);
 }
 function line(i,j,color,width,offset=0,style=''){
+  if((i===3&&j>=7&&j<=10)||(j===3&&i>=7&&i<=10)){
+    const [a,b]=positions[i],[c,d]=positions[j];
+    const y=325+offset;
+    return svg($('links'),'path',{stroke:color,'stroke-width':width,fill:'none',class:style,
+        'data-from':i,'data-to':j,d:'M'+a+' '+b+' C'+a+' '+y+' '+c+' '+y+' '+c+' '+d});
+  }
   const el=svg($('links'),'line',{stroke:color,'stroke-width':width,class:style,'data-from':i,'data-to':j});
   const segment={i,j,offset,el};
   if(relays.includes(i)||relays.includes(j))moving.push(segment);
@@ -170,13 +212,14 @@ function line(i,j,color,width,offset=0,style=''){
 function paint(degrees){
   angle=degrees%360;
   for(const i of relays){
-    const a=(angle-120*(i-4))*Math.PI/180;
+    const spacing=latest?.spacing??(relays.length===2?90:360/relays.length);
+    const a=(angle-spacing*relays.indexOf(i))*Math.PI/180;
     const c=Math.cos(a),s=-Math.sin(a);
     const pos=positions[i]=[555+103*c,174+103*s];
     const {g,label}=markers.get(i);
     g.setAttribute('transform','translate('+pos+')');
     // Keep the text upright and outside the orbit without crossing a dot.
-    label.setAttribute('transform','translate('+(56*c)+','+(29*s-36)+')');
+    label.setAttribute('transform','translate('+(relays.length>4?36:51)*c+','+(28*s-36)+')');
   }
   for(const segment of moving)positionLine(segment);
 }
@@ -209,46 +252,65 @@ function map(data){
   latest=data;
   if(!data){
     cancelAnimationFrame(frame);frame=0;
+    $('goodput').textContent='Houston ingress —';
     $('lost').textContent='';$('connected').textContent='No active link';
   }else{
     if(!old){
       anchor=360*data.elapsed*1000/periodMs;anchorTime=performance.now();
       angle=anchor;
     }
+    const dropped=old&&old.pass_id===data.pass_id ? old.routes.filter(r=>
+        old.station!==data.station||!data.routes.some(n=>r.via===n.via)) : [];
     if(!old||old.pass_id!==data.pass_id)$('lost').textContent='';
-    else if(old.orbiter!==data.orbiter||old.station!==data.station)
-      $('lost').textContent='Released · '+names[old.orbiter]+' → '+names[old.station];
-    $('connected').textContent='Connected';
+    else if(dropped.length)$('lost').textContent='Released · '+names[old.station];
+    $('connected').textContent=data.routes.length+' connected path'+(data.routes.length===1?'':'s');
   }
   $('connected').classList.toggle('linked',!!data);
   $('links').replaceChildren();moving.length=0;
   for(const [i,j] of path)line(i,j,'#263c50',1);
-  if(data){
-    line(3,data.orbiter,'#263c50',1);
-    line(data.orbiter,data.station,'#163f5b',11,0,'beamHalo');
-    line(data.orbiter,data.station,'#75d4ff',2,0,'beam');
+  const visible=new Set();
+  const lanes=$('paths');
+  lanes.replaceChildren();
+  if(!data)lanes.textContent='Moonbase outbound rates will appear during the pass.';
+  for(const r of data?.routes||[]){
+    const straight=r.via===data.station;
+    const from=straight?3:r.via;
+    visible.add(from);
+    if(!straight)line(3,r.via,'#39516b',1.5);
+    line(from,data.station,straight?'#11403e':'#163f5b',9,0,'beamHalo');
+    line(from,data.station,straight?'#65e4dd':'#75d4ff',2,0,straight?'beam direct':'beam');
+    const label=document.createElement('span');
+    if(straight)label.className='earth';
+    const value=document.createElement('b');
+    value.textContent=r.mbps.toFixed(2)+' Mbps';
+    label.append(straight?'Direct':names[r.via],value,r.suits.length?'Suit '+r.suits.join(' / '):'Idle');
+    lanes.append(label);
+  }
+  function connected(i,j){
+    const orb=relays.includes(i)?i:relays.includes(j)?j:0;
+    if(orb)return visible.has(orb)&&[3,data.station].includes(orb===i?j:i);
+    if((i===3&&j>=7)||(j===3&&i>=7))return visible.has(3)&&[i,j].includes(data.station);
+    return true;
   }
   const live=new Set();
   for(const [i,j,n,fwd] of data?.edges||[]){
     live.add(i);live.add(j);
     // Late packets and custody replies can arrive after a handover. Keep
     // those in the reports without redrawing the released space contact.
-    const orb=relays.includes(i)?i:relays.includes(j)?j:0;
-    if(orb&&(orb!==data.orbiter||![3,data.station].includes(orb===i?j:i)))continue;
+    if(!connected(i,j))continue;
     const color=fwd?'#5de6bf':'#ffbe69';
     line(i,j,fwd?'#257465':'#795332',1.5,4);
     const edge=line(i,j,color,Math.min(5,2+Math.log2(n)/3),4,'flow');
     svg(edge,'title',{},names[i]+' → '+names[j]+' · '+n+' transfers');
   }
   for(const [i,j,kind,n] of data?.aux?.moves||[]){
-    const orb=relays.includes(i)?i:relays.includes(j)?j:0;
-    if(orb&&(orb!==data.orbiter||![3,data.station].includes(orb===i?j:i)))continue;
+    if(!connected(i,j))continue;
     const report=kind==='report';
     const edge=line(i,j,report?'#ff80c8':'#ffed76',report?3:4,report?10:-10,'flow '+kind);
     svg(edge,'title',{},names[i]+' → '+names[j]+' · '+n+' '+kind+' bundles');
   }
   for(const [i,{g,ring,title,color}] of markers){
-    const linked=i===data?.orbiter||i===data?.station;
+    const linked=visible.has(i)||i===data?.station;
     g.classList.toggle('inContact',linked);
     ring.setAttribute('visibility',linked||live.has(i)?'visible':'hidden');
     ring.setAttribute('stroke',linked?'#75d4ff':color);
@@ -258,7 +320,7 @@ function map(data){
   paint(data&&view.value==='model'?data.phase:angle);
   resume();
 }
-map(null);
+configure();
 // Only the definite-length unsigned integers, arrays and single event map
 // used by the local reception profile are accepted. Never expand missing runs.
 function parseReport(encoded){
@@ -342,7 +404,8 @@ function telemetry(data){
   }
   if(historyRows.length>100)historyRows.length=100;
   auxiliary(data);table();map(data);
-  $('route').textContent=names[data.orbiter]+' → '+names[data.station];
+  $('route').textContent=data.routes.map(r=>r.via===data.station?'Direct':names[r.via]).join(' + ')+' → '+names[data.station];
+  $('goodput').textContent='Houston ingress '+data.houston.mbps.toFixed(2)+' Mbps · '+data.houston.mean.toFixed(2)+' avg';
   $('elapsed').textContent='T+'+clock(data.elapsed);
   $('flight').textContent=data.flight+' in flight';
   $('depth').textContent='Rover queue '+data.queues[2];
@@ -406,7 +469,16 @@ async function connect(){
   const gen=++generation;
   controller=new AbortController();
   try {
-    const response=await fetch('http://127.0.0.1:46881/wall',{cache:'no-store',signal:controller.signal});
+    const config=new URLSearchParams(['relays','routing','engine'].map(k=>[k,$(k).value]));
+    const response=await fetch('http://127.0.0.1:46881/wall?'+config,{cache:'no-store',signal:controller.signal});
+    if(response.status===409&&gen===generation){
+      const [count,mode,engine]=await response.json();
+      if(gen!==generation)return;
+      toggle.click();
+      $('relays').value=count;$('routing').value=mode;$('engine').value=engine;configure();
+      $('note').textContent='Another configuration is running. Controls now match it. Start to join, or wait for the other viewers to disconnect.';
+      return;
+    }
     if(!response.ok) throw Error('Channel unavailable');
     const stream=response.body.getReader();
     let pending=new Uint8Array(0);
@@ -449,6 +521,7 @@ setInterval(()=>{
 },250);
 toggle.onclick=()=>{
   active=!active;
+  for(const key of ['relays','routing','engine'])$(key).disabled=active;
   toggle.textContent=active?'Disconnect':'Start simulation';
   toggle.setAttribute('aria-pressed',String(active));
   if(active){

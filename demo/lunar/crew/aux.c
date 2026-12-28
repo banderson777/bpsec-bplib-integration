@@ -16,7 +16,7 @@
 
 enum { MAX_ROWS = 512, BODY = 12288 };
 typedef unsigned char Byte;
-static const Byte eid[] = {0,10,20,30,40,41,42,70,80,43,44,50,11,12};
+static const Byte eid[] = {0,10,20,30,40,41,42,70,80,43,44,50,11,12,45,46,47};
 
 static uint64_t read64(const Byte *p)
 {

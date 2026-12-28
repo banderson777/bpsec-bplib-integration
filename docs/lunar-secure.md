@@ -1,5 +1,7 @@
 # Native TCPCLv4, BPSec and durable lunar reporting
 
+These baseline results use the three-relay, single-path configuration at `0700c4d`. For the current COSMOS deployment see [multipath and direct-to-Earth routing](lunar-multipath.md).
+
 The [COSMOS wall](lunar-wall.md) now sends pink type 14 compressed reception reports and yellow process telemetry over real TCPCLv4 connections. Select **Start simulation** in [Live Video](http://127.0.0.1:2900/tools/staticlivevideo/index.html) on AlmaLinux. The green camera and amber video custody paths keep their existing security and routing. The wall's low-priority totals count generated and delivered records. The independent audit below counts authenticated hop releases.
 
 ## Findings
@@ -73,12 +75,12 @@ export RUST_REPO="$(realpath ../bpsec-bplib-rust)" CLA_ROOT="$PWD/integration"
 lab=$(mktemp -d /var/tmp/lunar-secure.XXXXXXXX)
 root="$lab/experiment"
 cp -a "$HOME/dtn-moc/live-video13" "$root"
-cp demo/lunar/{mission,contact}.py "$root/"
+cp demo/lunar/{mission,contact,routing}.py "$root/"
 cp -a demo/lunar/crew/. "$root/crew/"
 bash "$root/crew/build_aux.sh" "$root"
 cd "$lab"
 while read -r line; do export $line; done < <(sed -n 's/^Environment=//p' "$root/crew/lunar-video.service")
-export CREW_SECONDS=40 LUNAR_NATIVE_AUX=1 LUNAR_AUX_BURST=4 LUNAR_REQUIRE_AUX_CUSTODY=1
+export CREW_SECONDS=40 LUNAR_AUX_SLOTS=128 LUNAR_NATIVE_AUX=1 LUNAR_AUX_BURST=4 LUNAR_REQUIRE_AUX_CUSTODY=1
 export PYTHONPATH="$root:$root/runtime/src/demo:$root/runtime/src/scripts:$root/runtime/pylib:$HOME/dtn-8c1c832/bpsec-bplib-integration/.venv/lib/python3.12/site-packages"
 python3 -B -m unittest crew.test_native
 for n in off_1 off_2 both_1 both_2; do
@@ -98,4 +100,4 @@ print(json.dumps(result, indent=2))
 PY
 ```
 
-Use `LUNAR_AUX=off`, `report`, `telemetry` or `both`. Burst rounds range from 1 to 16. The service uses 128 slots, 20 Mbps per directed serializer and a one-second retry interval after modeled confirmation. The loss switch is for dedicated tests only. Keep databases, keys, decoded media and logs private. The 55 local checks and six AlmaLinux native tests passed. Source and reduced measurements are available under [Apache 2.0](../LICENSE).
+Use `LUNAR_AUX=off`, `report`, `telemetry` or `both`. Burst rounds range from 1 to 16. The baseline used 128 slots, 20 Mbps per directed serializer and a one-second retry interval after modeled confirmation. The loss switch is for dedicated tests only. Keep databases, keys, decoded media and logs private. The 55 local checks and six AlmaLinux native tests passed. Source and reduced measurements are available under [Apache 2.0](../LICENSE).

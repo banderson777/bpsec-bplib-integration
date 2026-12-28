@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from crew.downlink import checked
 
-EIDS = {1:10,2:20,3:30,4:40,5:41,6:42,7:70,8:80,9:43,10:44,11:50,12:11,13:12}
+EIDS = {1:10,2:20,3:30,4:40,5:41,6:42,7:70,8:80,9:43,10:44,11:50,12:11,13:12,14:45,15:46,16:47}
 
 
 def unseal(wire, key):
@@ -42,12 +42,14 @@ def audit(folder, summary):
     if not __debug__:
         raise RuntimeError("verification requires enabled assertions")
     raw = (folder/"mission.keys").read_bytes()
-    assert len(raw) == 32*(14+14*14)
+    width = 14 if len(raw) == 32*(14+14*14) else 17
+    assert len(raw) == 32*(width+width*width)
     keys = [raw[i:i+32] for i in range(0,len(raw),32)]
     origins, sinks, sent, received = {}, {}, {}, {}
     counts = {82:0,84:0}
     checks = 0
-    for node in EIDS:
+    nodes = set(map(int,summary["held"]))
+    for node in nodes:
         file = folder/f"aux{node}.db"
         with closing(sqlite3.connect(file.resolve().as_uri()+"?mode=ro",uri=True)) as db:
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
@@ -71,7 +73,7 @@ def audit(folder, summary):
                 immutable = cbor2.dumps([primary,bcb,payload])
                 checks += 1
                 if up:
-                    signal = unseal(ack, keys[14+14*min(node,up)+max(node,up)])
+                    signal = unseal(ack, keys[width+width*min(node,up)+max(node,up)])
                     header = cbor2.loads(ack)[0]
                     assert header[3:5] == [[2,[EIDS[up],0]],[2,[EIDS[node],0]]]
                     assert cbor2.loads(signal) == [13,{1:[[EIDS[src],uid,[1]]]}]
@@ -90,5 +92,5 @@ def audit(folder, summary):
     assert origins == sinks and origins
     for code,kind in ((82,"report"),(84,"telemetry")):
         assert counts[code] == summary["counts"][kind]["delivered"]
-    return dict(databases=len(EIDS), protected_copies=checks, unique_deliveries=len(sinks),
+    return dict(databases=len(nodes), protected_copies=checks, unique_deliveries=len(sinks),
                 verified_acceptances=len(sent), immutable_payloads=True)
