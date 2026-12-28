@@ -41,6 +41,46 @@ class Independent(unittest.TestCase):
         self.assertEqual(full["sha256"], PASS["sha256"])
         self.assertEqual([v["frames"] for v in full["crew"]["views"]], [3600] * 3)
 
+    def test_modes(self):
+        """Compare both network passes, the injected loss and the live viewer."""
+        record = Path(__file__).resolve().parents[3] / "docs/lunar13-comparison.json"
+        data = json.loads(record.read_text())
+        enabled, disabled = data["with_ct"], data["no_ct"]
+        self.assertTrue(enabled["custody"])
+        self.assertFalse(disabled["custody"])
+        self.assertEqual(enabled["sha256"], disabled["sha256"])
+        self.assertEqual(enabled["sha256"], PASS["sha256"])
+        self.assertEqual(enabled["octets"], disabled["octets"])
+        self.assertGreater(enabled["reverse_bp_packets"], 0)
+        self.assertEqual(disabled["reverse_bp_packets"], 0)
+        self.assertEqual(enabled["orbital_custody"]["repeats"], 0)
+        self.assertNotIn("orbital_custody", disabled)
+        for run in (enabled, disabled):
+            self.assertEqual(run["cte_mode"], "required" if run["custody"] else "forbidden")
+            self.assertEqual(len(run["usage"]), 13)
+            self.assertTrue(run["distinct_sessions_and_keys"])
+            self.assertEqual(run["storage_check"], "ok")
+            self.assertEqual(set(run["final_pending"].values()), {0})
+            self.assertFalse(run["events"].get("unconfirmed_local"))
+            self.assertEqual({c["station"] for c in run["contacts"]}, {7, 8, 9, 10})
+            self.assertEqual({c["orbiter"] for c in run["contacts"]}, {4, 5, 6})
+            views = run["crew"]["views"]
+            self.assertEqual(len(views), 3)
+            for i, view in enumerate(views, 10):
+                self.assertEqual(view["frames"], 3600)
+                self.assertLess(view["first_picture_s"], view["source_end_s"])
+                self.assertGreaterEqual(run["events"][f"renewed_{i}"], 1)
+                link = run["links"][f'{view["node"]}-2']
+                self.assertEqual(link["repeated_media"], 0)
+                self.assertEqual(link["useful_bytes"], view["octets"])
+                self.assertEqual(link["packets"], view["records"] + 2)
+            self.assertEqual(run["links"]["2-3"]["packets"], run["records"])
+        self.assertEqual(data["short"]["loss"]["suit_repeats"], [0, 0, 1])
+        self.assertEqual(data["short"]["loss"]["rover_sent"], data["short"]["loss"]["records"])
+        self.assertTrue(data["browser_pass"]["custody"])
+        for view in data["browser_pass"]["crew"]["views"]:
+            self.assertLess(view["first_draw_s"], view["source_end_s"])
+
     def test_passes(self):
         """Repeat the evidence gates for the long run and the separate browser run."""
         for run in [PASS, PASS["browser_pass"]]:

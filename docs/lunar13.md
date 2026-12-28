@@ -1,6 +1,6 @@
 # Three independent lunar suits and one Houston MOC
 
-See the [follow-up with corrected orbiter custody timing](lunar13-custody.md) for the current build.
+See the [orbiter timing follow-up](lunar13-custody.md) and the [latest custody comparison](lunar13-comparison.md).
 The results below describe the original configuration.
 
 On 28 December 2026, the 13-node AlmaLinux 10.3 pass delivered **10,800 of 10,800 frames**.

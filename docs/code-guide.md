@@ -627,6 +627,10 @@ The [independent astronaut experiment](lunar13.md) uses `demo/lunar/crew/indepen
 on the exported C and Rust sources. `demo/lunar/crew/stage.sh` stages a separate runtime.
 `demo/lunar/crew/check_keys.py` checks C decapsulation, `demo/lunar/crew/verify_crew.rs`
 checks the Rust pins, and `demo/lunar/crew/test_results.py` checks [both runs](lunar13.json) and the [orbital custody regression](lunar13-custody.json).
+The [crew comparison](lunar13-comparison.md) and [measurements](lunar13-comparison.json)
+cover the two custody modes. `demo/lunar/test_rollover.py` checks the session boundary,
+`demo/lunar/crew/threads.py` samples CPU and scheduling, and
+`demo/lunar/crew/check_handoff.rs` checks durable noncustodial relay admission.
 The [timing study](lunar13-custody.md) describes the loss hook, CCS range accounting and corrected configuration.
 
 See [Live Video](live-video.md) for the COSMOS channel and measurements.

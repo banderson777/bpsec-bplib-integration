@@ -1,5 +1,7 @@
 # Moonbase custody timing across orbital handovers
 
+The [subsequent CPU and custody comparison](lunar13-comparison.md) covers rover rollover and the latest build.
+
 **Zero Moonbase repeats across 45 handovers.** All three simulated camera feeds delivered
 3,600 frames each. [Run data](lunar13-custody.json) include the 180-second pass, matched short
 tests, missing-report recovery and a separate signed-in COSMOS session on AlmaLinux 10.3.

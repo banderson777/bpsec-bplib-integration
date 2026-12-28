@@ -24,7 +24,7 @@ A first picture requires enough packets to decode the first keyframe. Cold start
 
 ## Verification on AlmaLinux 10.3
 
-The [current measurements](lunar13-custody.md) cover the independent sources, 180 seconds of video and a separate COSMOS browser run.
+The [current measurements](lunar13-comparison.md) cover the independent sources, 180 seconds of video and a separate COSMOS browser run.
 
 ### Historical eleven-node test with one shared C source
 

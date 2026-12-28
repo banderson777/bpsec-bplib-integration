@@ -15,6 +15,14 @@ from test_ion import require
 clock = time.monotonic
 EID = {1: 10, 2: 20, 3: 30, 4: 40, 5: 41, 6: 42, 9: 43, 10: 44, 11: 50}
 INDEPENDENT = os.getenv("LUNAR_INDEPENDENT") == "1"
+CUSTODY = os.getenv("LUNAR_CUSTODY", "1") == "1"
+if not CUSTODY and (not INDEPENDENT or os.environ["LUNAR_CUSTODY"] != "0"):
+    raise ValueError("LUNAR_CUSTODY=0 requires the three-suit comparison")
+# The rover retains 120 s / 4096-transfer passive limits. Retire the
+# active side early, after the last TCPCL confirmation and duplex CCS.
+ROVER_RENEW_S = float(os.getenv("LUNAR_ROVER_RENEW_S", "95"))
+if not 1 <= ROVER_RENEW_S <= 105:
+    raise ValueError("invalid rollover interval")
 if INDEPENDENT:
     EID.update({12: 11, 13: 12})
 SUITS = (1, 12, 13) if INDEPENDENT else (1,)
@@ -175,7 +183,8 @@ class Switch:
     def __init__(self, base, slot, external):
         """Set up private queues, sockets and counters for this campaign."""
         self.base, self.slot, self.external = base, slot, external
-        self.orbital = OrbitalCustody() if INDEPENDENT else None
+        self.drop_suit_reply = os.getenv("LUNAR_DROP_SUIT_CCS") == "1"
+        self.orbital = OrbitalCustody() if INDEPENDENT and CUSTODY else None
         self.calendar = passes()
         self.handled = defaultdict(list)
         self.readings = defaultdict(list)
@@ -284,6 +293,12 @@ class Switch:
     def route(self, i, wire):
         """Route by validated destination, retaining reverse paths across handovers."""
         dest, kind, sz = header(wire)
+        if INDEPENDENT:
+            if kind == "control":
+                require(CUSTODY, "unexpected BP custody signal")
+            else:
+                ctes = sum(block[0] == 13 for block in cbor2.loads(wire)[1:])
+                require(ctes == int(CUSTODY), "custody profile mismatch")
         require(self.t0 is not None, "unexpected traffic before release")
         now = clock()
         if kind == "control":
@@ -349,11 +364,16 @@ class Switch:
         self.live.add(key)
         q = self.out[key]
         ack = None
+        rover = INDEPENDENT and i == 2 and forward
+        renew = clock() + ROVER_RENEW_S
+        returns = 0
+        terminating = False
+        progress = aio.Event()
 
         async def send():
             """Wait for local TCPCL transfer confirmation before reusing the slot."""
             tag = 0
-            nonlocal ack
+            nonlocal ack, terminating
             while True:
                 packet, origin, sent = await q.get()
                 ack = (tag, len(packet), aio.Event())
@@ -362,15 +382,28 @@ class Switch:
                 await aio.wait_for(ack[2].wait(), 10)
                 self.ack_times[origin, i].append(1000 * (clock() - sent))
                 tag += 1
+                if rover and (tag >= 3500 or clock() >= renew):
+                    # The rover returns one CCS per suit offer. Do not pull a
+                    # packet from the persistent link queue while closing.
+                    while CUSTODY and returns < tag:
+                        progress.clear()
+                        await aio.wait_for(progress.wait(), 2)
+                    terminating = True
+                    w.write(bytes([5, 0, 0]))
+                    await w.drain()
+                    return
 
-        sender = aio.create_task(send())
+        sender = self.task(send())
         try:
             while True:
                 frame = (await read(1))[0]
                 if frame == 4:
                     continue
                 if frame == 5:
-                    await read(2)
+                    term = await read(2)
+                    if terminating:
+                        require(term == bytes([1, 0]), "invalid termination reply")
+                        self.events[f"renewed_{peer}"] += 1
                     return
                 if frame == 2:
                     flags, tag, n = struct.unpack("!BQQ", await read(17))
@@ -397,7 +430,16 @@ class Switch:
                     wire = await read(n)
                     if i == 2 and forward:
                         require(header(wire)[:2] == (peer, "control"), "cross-suit acknowledgment")
-                    self.route(i, wire)
+                    # Fault test only. Acknowledge the TCPCL transfer but
+                    # discard one media CCS after the rover committed it.
+                    if rover and peer == 12 and returns == 20 and self.drop_suit_reply:
+                        self.drop_suit_reply = False
+                        self.events["dropped_suit_ccs"] += 1
+                    else:
+                        self.route(i, wire)
+                    if rover:
+                        returns += 1
+                        progress.set()
                     w.write(struct.pack("!BBQQ", 2, 3, tag, n))
                     await w.drain()
                 else:
@@ -408,6 +450,7 @@ class Switch:
             self.live.discard(key)
             if ack and not ack[2].is_set():
                 self.events["unconfirmed_local"] += 1
+                self.events[f"unconfirmed_{i}_peer_{peer}"] += 1
             sender.cancel()
             await aio.gather(sender, return_exceptions=True)
 

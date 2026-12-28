@@ -117,7 +117,17 @@
              install_package(NULL)) return CFE_ES_BAD_ARGUMENT;
  #endif
      }
-@@ -977,7 +1023,7 @@
+@@ -588,7 +634,8 @@
+         if (strcmp(report_to, "ipn:50.0")) return CFE_ES_BAD_ARGUMENT;
+         channel->ReportToEID = eid(50, 0);
+     }
+-    channel->CustodyTransferBlkConfig.IncludeBlock = true;
++    /* The crew control run disables only BP custody, never payload security. */
++    channel->CustodyTransferBlkConfig.IncludeBlock = !getenv("LAB_CREW_NO_CUSTODY");
+     if (source_node && combined)
+     {
+         /* Originate Age, CTEB, BIB and two BCBs. Leave room for a
+@@ -979,7 +1026,7 @@
              /* Acknowledge acceptance by node 1, not custody or delivery.
               * Publish the acknowledgement before advancing the queue index. */
              uint32_t file_number = get32(data + 20);
@@ -126,7 +136,7 @@
              {
                  fprintf(stderr, "DEMO source file marker invalid at record=%u\n", next_record);
                  return;
-@@ -1034,12 +1080,12 @@
+@@ -1036,12 +1083,12 @@
      size_t previous_length = first_length;
      for (uint32_t i = 0; !require_all && count > 1 && i < count; ++i)
      {
@@ -141,7 +151,7 @@
      snprintf(temporary, sizeof(temporary), "%s.tmp", output);
      /* A replay must validate the published bytes without replacing the file.
       * Missing output is rebuilt from the durable authenticated receipts. */
-@@ -1054,10 +1100,10 @@
+@@ -1056,10 +1103,10 @@
      int result = 0;
      for (uint32_t i = 0; i < count && !result; ++i)
      {
@@ -154,7 +164,7 @@
              get32(previous + 20) != seg || get32(previous + 24) != i ||
              get32(previous + 28) != count ||
              (get32(previous + 32) != segments && get32(previous + 32) != 0) ||
-@@ -1078,12 +1124,12 @@
+@@ -1080,12 +1127,12 @@
       * filesystem can commit receipt metadata with the output file sync.
       * Never publish output until the receipt rename is durable. Retry on
       * replay even if the output was already present. EOF syncs up front. */
@@ -169,7 +179,7 @@
      if (!published && !result) printf("DEMO segment=%u persisted\n", seg);
      return result;
  }
-@@ -1100,7 +1146,7 @@
+@@ -1102,7 +1149,7 @@
      if (!file_number || !count || first_segment >= 100000 || count > 100000 - first_segment) return -1;
      if (mkdir("output", 0700) && errno != EEXIST) return -1;
      if (mkdir("output/videos", 0700) && errno != EEXIST) return -1;
@@ -178,7 +188,7 @@
      snprintf(output, sizeof(output), "output/videos/video-%06u.ts", file_number);
      snprintf(temporary, sizeof(temporary), "%s.tmp", output);
  
-@@ -1119,7 +1165,7 @@
+@@ -1121,7 +1168,7 @@
      for (uint32_t index = 0; index < count && !result; ++index)
      {
          char segment_path[128];
@@ -187,7 +197,7 @@
          FILE *segment = fopen(segment_path, "rb");
          if (!segment)
          {
-@@ -1278,11 +1324,11 @@
+@@ -1280,11 +1327,11 @@
      size_t actual;
      if (!result && (read_file(receipt, previous, capacity, &actual) ||
                      actual != length || memcmp(previous, data, length))) result = -1;
@@ -201,7 +211,7 @@
  }
  
  #endif
-@@ -1293,10 +1339,10 @@
+@@ -1295,10 +1342,10 @@
   * every declared segment before publishing completion, including an empty run. */
  static int deliver(const uint8_t *data, size_t length)
  {
@@ -214,7 +224,7 @@
          return 0;
      }
      if (length < 40) return -1;
-@@ -1308,12 +1354,12 @@
+@@ -1310,12 +1357,12 @@
      if (!memcmp(data, "BPE1", 4))
      {
          if (seg != segments || part || count || bytes) return -1;
@@ -229,7 +239,7 @@
              if (read_file(path, previous, sizeof(previous), &previous_length) || previous_length < 40)
                  return -1;
              uint32_t parts = get32(previous + 28);
-@@ -1323,21 +1369,31 @@
+@@ -1325,21 +1372,31 @@
          /* Rebuilt files were individually flushed and synced above. Order
           * every rename before publishing or reaccepting the completion marker.
           * A failed barrier must also be retried for existing output. */
@@ -267,7 +277,7 @@
      if (!access(path, F_OK))
      {
          if (read_file(path, previous, sizeof(previous), &previous_length) || previous_length != length ||
-@@ -1350,7 +1406,7 @@
+@@ -1352,7 +1409,7 @@
          if (count == 1 && length <= sizeof(previous) && getenv("BPNODE_DEMO_LTP"))
          {
              char output[128];
@@ -276,7 +286,7 @@
              struct stat info;
              if (lstat(output, &info) && errno == ENOENT)
                  return deliver_single(path, output, data, length, previous, sizeof(previous));
-@@ -1363,7 +1419,7 @@
+@@ -1365,7 +1422,7 @@
      /* Multipart assembly may return early while parts are missing. Only
       * a single-part segment always reaches the barrier in persist_segment
       * before success, including when retrying an existing receipt. */
@@ -285,16 +295,90 @@
      return persist_segment(seg, count, segments, previous, sizeof(previous), 0);
  }
  
-@@ -1506,7 +1562,7 @@
+@@ -1508,7 +1565,81 @@
  /** Protect source data or authenticate and persist application data at the mission receiver.
   * Locally addressed reports can be archived before normal ingress. Administrative bundles
   * otherwise pass through without video security processing. */
 -BPLib_Status_t BPNode_DemoWire(bool outgoing, void *data, size_t capacity, size_t *size)
++#ifdef BPNODE_PQ
++#include <openssl/evp.h>
++/* One outbound TCPCL writer per fixed suit. Retain only previously protected
++ * wire images. A freshly encrypted retry of identical plaintext has a different
++ * GCM nonce and a keyless rover must reject that as a conflicting offer.
++ * This bounded optimization is not custody storage or restart recovery. */
++typedef struct {
++    uint64_t created, sequence;
++    uint8_t digest[32];
++    size_t length;
++    uint8_t wire[BPLIB_MAX_BUNDLE_LEN];
++} CrewImage;
++
++static CrewImage recent[128];
++
++static const BPLib_CanBlockHeader_t *crew_age(const BPLib_Bundle_t *bundle, size_t length)
++{
++    for (unsigned i = 0; i < BPLIB_MAX_NUM_EXTENSION_BLOCKS; ++i) {
++        const BPLib_CanBlockHeader_t *h = &bundle->blocks.ExtBlocks[i].Header;
++        if (h->BlockType == BPLib_BlockType_Age && h->BlockOffsetStart <= h->BlockOffsetEnd &&
++            h->BlockOffsetEnd < length) return h;
++    }
++    return NULL;
++}
++
++/* Bind all input bytes except the hop-local Age block. On a hit copy the
++ * current validated Age including its CRC, preserving every protected byte.
++ * Never re-encrypt with a cached nonce or replace a conflicting identity. */
++static int crew_image(BPLib_Instance_t *instance, BPLib_Bundle_t *bundle, uint8_t *wire,
++                      size_t capacity, size_t *size, CrewImage **pending)
++{
++    const BPLib_CanBlockHeader_t *age = crew_age(bundle, *size);
++    if (!age || *size > BPLIB_MAX_BUNDLE_LEN) return -1;
++    uint64_t seq = bundle->blocks.PrimaryBlock.Timestamp.SequenceNumber;
++    uint64_t created = bundle->blocks.PrimaryBlock.Timestamp.CreateTime;
++    CrewImage *slot = &recent[seq % 128];
++    size_t start = age->BlockOffsetStart, end = age->BlockOffsetEnd + 1;
++    uint8_t digest[32];
++    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
++    int ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) &&
++        EVP_DigestUpdate(ctx, wire, start) && EVP_DigestUpdate(ctx, wire + end, *size - end) &&
++        EVP_DigestFinal_ex(ctx, digest, NULL);
++    EVP_MD_CTX_free(ctx);
++    if (!ok) return -1;
++    if (!slot->length || slot->created != created || slot->sequence != seq) {
++        slot->length = 0;
++        slot->created = created;
++        slot->sequence = seq;
++        memcpy(slot->digest, digest, sizeof(digest));
++        *pending = slot;
++        return 0;
++    }
++    if (memcmp(slot->digest, digest, sizeof(digest))) return -1;
++    BPLib_Bundle_t *saved = BPLib_MEM_BundleAlloc(&instance->pool, slot->wire, slot->length);
++    if (!saved) return -1;
++    int result = -1;
++    if (BPLib_CBOR_DecodeBundle(instance, slot->wire, slot->length, saved) == BPLIB_SUCCESS) {
++        const BPLib_CanBlockHeader_t *old = crew_age(saved, slot->length);
++        if (old && old->BlockNum == age->BlockNum) {
++            size_t prefix = old->BlockOffsetStart, suffix = slot->length - old->BlockOffsetEnd - 1;
++            if (prefix + end - start + suffix <= capacity) {
++                memmove(wire + prefix, wire + start, end - start);
++                memcpy(wire, slot->wire, prefix);
++                memcpy(wire + prefix + end - start, slot->wire + old->BlockOffsetEnd + 1, suffix);
++                *size = prefix + end - start + suffix;
++                result = 1;
++            }
++        }
++    }
++    BPLib_MEM_BundleFree(&instance->pool, saved);
++    return result;
++}
++#endif
++
 +static BPLib_Status_t process_wire(bool outgoing, void *data, size_t capacity, size_t *size)
  {
      bool trace_ingress = lunar && !source_node && !outgoing;
      if ((outgoing && !source_node) || (!outgoing && !sink_node && !report_directory && !trace_ingress)) return BPLIB_SUCCESS;
-@@ -1532,6 +1588,14 @@
+@@ -1534,6 +1665,14 @@
                 (unsigned long long)bundle->blocks.PrimaryBlock.Timestamp.SequenceNumber, destination);
      }
  #ifdef BPNODE_PQ
@@ -309,7 +393,7 @@
      if (pq_mode && !admin && status == BPLIB_SUCCESS &&
          bundle->blocks.PayloadHeader.DataSize == PQ_SIZE)
      {
-@@ -1540,10 +1604,10 @@
+@@ -1542,10 +1681,10 @@
                                               PQ_SIZE, packet, sizeof(packet));
          if (status == BPLIB_SUCCESS && !memcmp(packet, "BPK1", 4))
          {
@@ -322,7 +406,38 @@
                  (outgoing ? memcmp(packet, pq_packet, PQ_SIZE) : install_package(packet)))
                  status = BPLIB_CLA_IO_ERROR;
              BPLib_MEM_BundleFree(&instance->pool, bundle);
-@@ -1626,6 +1690,19 @@
+@@ -1558,6 +1697,17 @@
+         return BPLIB_CLA_IO_ERROR;
+     }
+ #endif
++#ifdef BPNODE_PQ
++    CrewImage *pending = NULL;
++    if (outgoing && source_node && pq_mode && !admin && status == BPLIB_SUCCESS &&
++        getenv("LAB_SUIT") && !getenv("LAB_CREW_NO_CUSTODY")) {
++        int hit = crew_image(instance, bundle, data, capacity, size, &pending);
++        if (hit) {
++            BPLib_MEM_BundleFree(&instance->pool, bundle);
++            return hit > 0 ? BPLIB_SUCCESS : BPLIB_CLA_IO_ERROR;
++        }
++    }
++#endif
+     const char *plain_sink = getenv("BPNODE_DEMO_PLAIN_SINK");
+     if (!outgoing && sink_node && status == BPLIB_SUCCESS && !admin &&
+         plain_sink && !strcmp(plain_sink, "1") &&
+@@ -1580,6 +1730,12 @@
+         fprintf(stderr, "DEMO security rejected bundle at node=%u\n", node);
+         return BPLIB_CLA_IO_ERROR;
+     }
++#ifdef BPNODE_PQ
++    if (pending) {
++        memcpy(pending->wire, result, length);
++        pending->length = length;
++    }
++#endif
+     if (outgoing && getenv("BPNODE_DEMO_TAMPER_CIPHERTEXT") && !tampered_ciphertext)
+     {
+         bundle = BPLib_MEM_BundleAlloc(&instance->pool, result, length);
+@@ -1628,6 +1784,19 @@
      return BPLIB_SUCCESS;
  }
  
@@ -489,7 +604,41 @@
  /** Experimental combined profile only. Bind the protected payload to LUN(pair) and MOC(pair), for pair 1 through 4. */
 --- a/rust/src/bpsec.rs
 +++ b/rust/src/bpsec.rs
-@@ -1002,9 +1002,22 @@
+@@ -225,6 +225,33 @@
+     unprotect_rfc9173(key, wire)
+ }
+ 
++/// Only the isolated crew lab may relay signed or combined media without CTEs.
++pub fn crew_no_custody() -> bool {
++    std::env::var("RUST_BPNODE_INDEPENDENT").as_deref() == Ok("1")
++        && std::env::var("LAB_CREW_NO_CUSTODY").as_deref() == Ok("1")
++}
++
++/// Read the same protected metadata without asserting a custody handoff.
++pub fn crew_metadata(wire: &[u8]) -> Result<Bundle<'_>, &'static str> {
++    let layout = parse_relay(wire)?;
++    if !crew_no_custody() || layout.custody.is_some()
++        || !(layout.signed_setup || layout.combined)
++        || layout.destination != Ipn(50, 1)
++        || !matches!(layout.subject.source, Ipn(10..=12, 1))
++    {
++        return Err("invalid noncustodial suit transfer");
++    }
++    Ok(Bundle {
++        source: layout.subject.source,
++        destination: layout.destination,
++        report_to: layout.report_to,
++        creation_time_ms: layout.subject.creation_time_ms,
++        sequence: layout.subject.sequence,
++        lifetime_ms: layout.lifetime_ms,
++        payload: &[],
++    })
++}
++
+ /// Read primary metadata from a checked protected custody bundle without opening its payload.
+ pub fn protected_custody_metadata(wire: &[u8]) -> Result<Bundle<'_>, &'static str> {
+     let layout = parse_relay(wire)?;
+@@ -1002,18 +1029,39 @@
  
  /// Parse protected relay traffic, including the narrowly scoped combined C profile.
  fn parse_relay(wire: &[u8]) -> Result<Layout<'_>, &'static str> {
@@ -512,8 +661,11 @@
              let offset = crate::experimental_combined::relay_extension_offset(wire, Ipn(10, 0))?;
              return parse_blocks(wire, Mode::Protected, Some(offset));
          }
-@@ -1014,6 +1027,14 @@
-     if layout.security.is_none() && layout.custody.is_some()
+     }
+     let layout = parse(wire)?;
+     #[cfg(feature="pq")]
+-    if layout.security.is_none() && layout.custody.is_some()
++    if layout.security.is_none() && (layout.custody.is_some() || crew_no_custody())
          && std::env::var_os("RUST_BPNODE_SIGNED_SETUP").as_deref() == Some(std::ffi::OsStr::new("1"))
          && layout.payload.starts_with(b"BPK1") {
 +        if crew {
@@ -568,7 +720,68 @@
      {
 --- a/rust/examples/cfs_bpnode_app.rs
 +++ b/rust/examples/cfs_bpnode_app.rs
-@@ -3637,6 +3637,12 @@
+@@ -922,6 +922,9 @@
+ 
+ /// Read routing and lifetime metadata for plain or protected transit traffic.
+ fn transit_metadata(wire: &[u8]) -> Result<Bundle<'_>, &'static str> {
++    if bpsec_bplib_rust::bpsec::crew_no_custody() {
++        return bpsec_bplib_rust::bpsec::crew_metadata(wire);
++    }
+     Bundle::decode_legacy_lab(wire)
+         .or_else(|_| bpsec_bplib_rust::bpsec::protected_custody_metadata(wire))
+ }
+@@ -1057,6 +1060,10 @@
+     let residence = now.saturating_sub(received);
+     let forwarded = match bpsec_bplib_rust::bpsec::custody_transfer(wire) {
+         Ok(Some(_)) => bpsec_bplib_rust::bpsec::prepare_forwarding(wire, residence, now),
++        Ok(None) if bpsec_bplib_rust::bpsec::crew_no_custody() => {
++            bpsec_bplib_rust::bpsec::crew_metadata(wire).map_err(io::Error::other)?;
++            bpsec_bplib_rust::bpsec::prepare_forwarding(wire, residence, now)
++        }
+         _ => bpsec_bplib_rust::bpsec::prepare_plain_forwarding(wire, destination, residence, now),
+     };
+     forwarded.map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+@@ -2076,7 +2083,7 @@
+                 continue;
+             }
+             if (transit.is_none() && source_batch.is_none())
+-                || custody.is_none()
++                || (custody.is_none() && !bpsec_bplib_rust::bpsec::crew_no_custody())
+                 || refused.get()
+                 || !contact_open(contact)
+             {
+@@ -2098,7 +2105,9 @@
+                         Some((local, dest)) => source_batch_destination(wire, local) == Some(dest),
+                         None => {
+                             transit_destination(wire, relay_node).is_some()
+-                                && custody_transfer(wire).is_ok_and(|ct| ct.is_some())
++                                && custody_transfer(wire).is_ok_and(|ct| {
++                                    ct.is_some() != bpsec_bplib_rust::bpsec::crew_no_custody()
++                                })
+                         }
+                     }
+                 };
+@@ -3502,6 +3511,19 @@
+                 )?;
+                 return Ok(());
+             }
++            if bpsec_bplib_rust::bpsec::crew_no_custody() {
++                let meta = bpsec_bplib_rust::bpsec::crew_metadata(wire).map_err(io::Error::other)?;
++                if tcpcl_admin_eid(local_node)? == Ipn(20, 0)
++                    && meta.source.0 != tcpcl_admin_eid(expected_peer)?.0
++                {
++                    return Err(io::Error::other("wrong noncustodial suit peer"));
++                }
++                bpsec_bplib_rust::bpsec::prepare_forwarding(wire, 0, now)
++                    .map_err(io::Error::other)?;
++                store.admit_crew_transit(&incoming_frame(wire))?;
++                events::HANDOFF.notify();
++                return Ok(());
++            }
+             bpsec_bplib_rust::bpsec::prepare_plain_forwarding(wire, destination, 0, now)
+                 .map_err(io::Error::other)?;
+             return store_incoming_wire(store, wire);
+@@ -3637,6 +3659,12 @@
          .filter(|transfer| transfer.admin == upstream)
          .ok_or_else(|| io::Error::other("custody block does not name the upstream contact"))?;
      let mut hash = Sha256::new();
@@ -581,3 +794,80 @@
      hash.update(b"native-transit-custody");
      for value in [
          local.0,
+--- a/src/bpnode/fsw/src/bpnode_task.c
++++ b/src/bpnode/fsw/src/bpnode_task.c
+@@ -153,6 +153,29 @@
+     BPLib_PL_PerfLogEntry(TaskData->PerfId);
+ }
+ 
++#ifdef BPNODE_ENABLE_FIVE_NODE_DEMO
++#include <stdlib.h>
++#include <string.h>
++
++/* The crew harness has a fixed contact table for the process lifetime.
++ * Keep all cFE init and shutdown handshakes, but avoid waking unused
++ * channel and link slots on every work broadcast. Never use for dynamic tables. */
++static bool CrewUnusedTask(const BPNode_TaskData_t *task)
++{
++    const char *mode = getenv("LAB_STATIC_CREW");
++    const char *role = getenv("BPNODE_DEMO_NODE");
++    if (!mode || strcmp(mode, "1") || !role) return false;
++    bool endpoint = !strcmp(role, "1") || !strcmp(role, "5");
++    for (unsigned i = endpoint ? 1 : 0; i < BPLIB_MAX_NUM_CHANNELS; ++i)
++        if (task == &BPNode_AppData.AduInData[i].TaskData ||
++            task == &BPNode_AppData.AduOutData[i].TaskData) return true;
++    for (unsigned i = endpoint ? 1 : 2; i < BPLIB_MAX_NUM_CONTACTS; ++i)
++        if (task == &BPNode_AppData.ClaInData[i].TaskData ||
++            task == &BPNode_AppData.ClaOutData[i].TaskData) return true;
++    return false;
++}
++#endif
++
+ /* Generic child task main function */
+ void BPNode_TaskMain(void)
+ {
+@@ -185,6 +208,13 @@
+ 
+     BPNode_Notif_t *Work = TaskData == &BPNode_AppData.MaintData.TaskData ?
+                            BPNode_MaintNotification() : &BPNode_AppData.ChildStartWorkNotif;
++#ifdef BPNODE_ENABLE_FIVE_NODE_DEMO
++    if (CrewUnusedTask(TaskData))
++    {
++        while (CFE_ES_RunLoop(&TaskData->RunStatus))
++            if (OS_TaskDelay(100) != OS_SUCCESS) break;
++    }
++#endif
+     /* General task runloop */
+     while(CFE_ES_RunLoop(&TaskData->RunStatus))
+     {
+--- a/rust/src/host_custody.rs
++++ b/rust/src/host_custody.rs
+@@ -1979,6 +1979,28 @@
+         Ok(())
+     }
+ 
++    /// Admit a validated noncustodial crew transit frame directly to the
++    /// durable handoff queue. The receipt trigger preserves its age baseline.
++    /// A replay must match the original digest and cannot stage another copy.
++    pub fn admit_crew_transit(&self, frame: &[u8]) -> io::Result<()> {
++        let _writer = self.writer()?;
++        // Reserve the writer before checking the receipt. A deferred WAL
++        // reader cannot upgrade after a concurrent handoff commits.
++        let tx = rusqlite::Transaction::new_unchecked(
++            &self.0,
++            rusqlite::TransactionBehavior::Immediate,
++        ).map_err(io::Error::other)?;
++        let known = self.receipt_time_ms(frame)?.is_some();
++        self.record_frame(frame, false)?;
++        if !known {
++            tx.prepare_cached("INSERT INTO report_handoff(frame) VALUES (?)")
++                .map_err(io::Error::other)?
++                .execute([frame])
++                .map_err(io::Error::other)?;
++        }
++        tx.commit().map_err(io::Error::other)
++    }
++
+     /// Stage an inbound expiration report and retire the subject atomically.
+     pub fn stage_report_handoff(&self, subject: &[u8], report: &[u8]) -> io::Result<()> {
+         id(report)?;

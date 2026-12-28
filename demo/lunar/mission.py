@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import five_node as f
 from test_ion import require
 
-from contact import EID, INDEPENDENT, SUITS, Switch, clock, downstream, span
+from contact import CUSTODY, EID, INDEPENDENT, SUITS, Switch, clock, downstream, span
 
 
 def path(k):
@@ -155,6 +155,15 @@ def boot(stack, work, nodes, i):
     role = 1 if i in SUITS else 5 if i == 11 else min(i, 4)
     cmd, env = f.node_command(work / "runtime", i, base + 10 * i - role)
     node = nodes[i]
+    env.pop("LAB_CREW_NO_CUSTODY", None)
+    if INDEPENDENT:
+        if not CUSTODY:
+            env["LAB_CREW_NO_CUSTODY"] = "1"
+        if i in (2, 10):
+            env["BPNODE_WORKER_SLEEP_MS"] = os.getenv("LUNAR_RUST_PACE_MS", "3")
+        else:
+            env["LAB_STATIC_CREW"] = "1"
+            env["BPNODE_WORKER_SLEEP_MS"] = "0"
     if i == 11 and os.getenv("LIVE_COSMOS"):
         shutil.copy2(path("T") / "moc.so", node / "cf/moc.so")
         with (node / "cf/cfe_es_startup.scr").open("a") as sf:
@@ -174,8 +183,8 @@ def boot(stack, work, nodes, i):
             shutil.copy2(nodes[11] / "sign.pub", node)
         env.update(
             RUST_BPNODE_SIGNED_SETUP="1",
-            RUST_BPNODE_ACCEPT_TRANSIT_CUSTODY="1",
-            RUST_BPNODE_TRANSIT_DUPLEX_CCS="1",
+            RUST_BPNODE_ACCEPT_TRANSIT_CUSTODY=str(int(CUSTODY)),
+            RUST_BPNODE_TRANSIT_DUPLEX_CCS=str(int(CUSTODY)),
             RUST_BPNODE_CCS_FORMAT="ccsds",
             RUST_BPNODE_LISTEN=ep(10 * i),
             RUST_BPNODE_PEER=ep(10 * i + 1),
@@ -242,7 +251,7 @@ def held(work, nodes, check=False):
                 sqlite3.connect((node / name).as_uri() + "?mode=ro", uri=True, timeout=0.15)
             ) as db:
                 total += db.execute(
-                    "SELECT COUNT(frame) FROM records"
+                    "SELECT COUNT(frame)+(SELECT count(*) FROM report_handoff) FROM records"
                     if rust
                     else "SELECT count(*) FROM bundle_data WHERE is_custodial=1"
                 ).fetchone()[0]
@@ -363,7 +372,7 @@ async def transfer(work, data, slot):
                 ):
                     group.add(value)
                 require(
-                    sw.links[2, i] and all(row[0] == "control" for row in sw.links[2, i]),
+                    not CUSTODY or (sw.links[2, i] and all(row[0] == "control" for row in sw.links[2, i])),
                     "missing return",
                 )
             require(
@@ -424,7 +433,7 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         if downstream(i, j):
             stats = links[f"{i}-{j}"]
             stats["efficiency_pct"] = (
-                100 * stats["useful_bytes"] / (stats["bp"] + links[f"{j}-{i}"]["bp"])
+                100 * stats["useful_bytes"] / (stats["bp"] + links.get(f"{j}-{i}", {}).get("bp", 0))
             )
             by_second = [0] * int(delivery + 1)
             for row in rows:
@@ -441,6 +450,9 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         intervals=len(samples) - 1,
         octets=len(data),
         records=count + 2 * len(SUITS),
+        custody=CUSTODY,
+        cte_mode="required" if CUSTODY else "forbidden",
+        reverse_bp_packets=sum(len(rows) for (i,j), rows in sw.links.items() if not downstream(i,j)),
         independent_sources=len(SUITS),
         selinux_types=domains,
         nodes_rss_mib=span([sum(x[1] for x in row.values()) / 1048576 for _, row in samples]),
@@ -465,6 +477,12 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         contacts=sw.log,
         cosmos=bool(os.getenv("LIVE_COSMOS")),
     )
+    if not CUSTODY:
+        require(result["reverse_bp_packets"] == 0, "unexpected reverse path")
+        require(not sw.events["unconfirmed_local"], "no-custody transfer unconfirmed")
+    if os.getenv("LUNAR_DROP_SUIT_CCS") == "1":
+        require(sw.events["dropped_suit_ccs"] == 1 and links["13-2"]["repeated_media"] > 0,
+                "missing suit recovery")
     if sw.orbital:
         result["orbital_custody"] = audit = sw.orbital.summary()
         result["drop_first_orbital_ccs"] = os.getenv("LUNAR_DROP_FIRST_ORBITAL_CCS") == "1"
