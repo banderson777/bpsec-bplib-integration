@@ -41,6 +41,35 @@ class Independent(unittest.TestCase):
         self.assertEqual(full["sha256"], PASS["sha256"])
         self.assertEqual([v["frames"] for v in full["crew"]["views"]], [3600] * 3)
 
+    def test_uhd(self):
+        """Check matched full-length delivery, dimensions, timing and channel bounds."""
+        evidence = Path(__file__).resolve().parents[3] / "docs/lunar13-uhd.json"
+        data = json.loads(evidence.read_text())
+        self.assertEqual(data["with_ct"]["sha256"], data["no_ct"]["sha256"])
+        for name in ("with_ct", "no_ct", "lower_rate"):
+            case = data[name]
+            self.assertEqual(case["custody"], name != "no_ct")
+            self.assertEqual(bool(case["reverse_bp_packets"]), case["custody"])
+            self.assertEqual(len(case["usage"]), 13)
+            self.assertEqual(set(case["final_pending"].values()), {0})
+            self.assertTrue(case["distinct_sessions_and_keys"])
+            self.assertEqual(case["storage_check"], "ok")
+            self.assertEqual(len(case["crew"]["views"]), 3)
+            for index, v in enumerate(case["crew"]["views"]):
+                m = v["measurements"]
+                self.assertEqual(v["frames"], 3600)
+                self.assertEqual(m["dimensions"], [512, 384] if index else [3840, 2160])
+                self.assertEqual(m["over_server_limit"], 0)
+                self.assertLess(m["preview_record_bytes"]["maximum"], 524288)
+                self.assertEqual(len(m["one_second_means_ms"]), 180)
+                self.assertEqual(len(m["ten_second_means_ms"]), 18)
+                self.assertAlmostEqual(
+                    m["source_to_preview_ms"]["mean"],
+                    m["rtp_complete_ms"]["mean"] + m["decode_after_marker_ms"]["mean"]
+                    + m["preview_after_decode_ms"]["mean"],
+                )
+                self.assertLess(v["first_picture_s"], v["source_end_s"])
+
     def test_modes(self):
         """Compare both network passes, the injected loss and the live viewer."""
         record = Path(__file__).resolve().parents[3] / "docs/lunar13-comparison.json"

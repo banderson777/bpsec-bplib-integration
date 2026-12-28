@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+import resource
 import socket
 import struct
 import subprocess
@@ -24,9 +25,21 @@ class View:
         self.i, self.work, self.t0 = i, work, t0
         self.frames = self.packets = 0
         self.first_packet = self.first_picture = None
+        self.trace = os.getenv("LUNAR_UHD") == "1"
+        self.ends, self.decoded, self.published = [], [], []
+        self.sizes = set()
+        self.jpeg_bytes = []
+        preview = ""
+        if self.trace and self.i == 1 and os.getenv("LUNAR_PREVIEW_HD") == "1":
+            preview = "videoscale ! video/x-raw,width=1920,height=1080 ! "
+        queue = 2097152 if self.trace and self.i == 1 else 262144
         self.pipe = Gst.parse_launch(
-            "appsrc name=inlet is-live=true format=time block=true max-bytes=262144 ! rtpvp9depay ! vp9dec threads=2 ! videoconvert ! jpegenc quality=82 ! appsink name=screen emit-signals=true sync=false async=false max-buffers=2"
+            f"appsrc name=inlet is-live=true format=time block=true max-bytes={queue} ! rtpvp9depay ! vp9dec name=decoder threads=2 !"
+            f" {preview}videoconvert ! jpegenc quality=82 ! appsink name=screen emit-signals=true sync=false async=false max-buffers=2"
         )
+        if self.trace:
+            pad = self.pipe.get_by_name("decoder").get_static_pad("src")
+            pad.add_probe(Gst.PadProbeType.BUFFER, self.raw)
         self.src = self.pipe.get_by_name("inlet")
         self.src.set_property(
             "caps",
@@ -38,12 +51,21 @@ class View:
         if self.pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             raise RuntimeError("decoder")
 
+    def raw(self, pad, info):
+        """Timestamp each decoded frame before the preview conversion."""
+        self.decoded.append(time.monotonic())
+        caps = pad.get_current_caps().get_structure(0)
+        self.sizes.add((caps.get_value("width"), caps.get_value("height")))
+        return Gst.PadProbeReturn.OK
+
     def push(self, pkt, seq, ts):
         """Detect gaps at the local UDP boundary."""
         if seq != (64000 + self.packets) % 65536:
             raise ValueError("Houston sequence")
         if not self.packets:
             self.first_packet = time.monotonic() - self.t0
+        if self.trace and pkt[1] & 128:
+            self.ends.append(time.monotonic())
         buf = Gst.Buffer.new_wrapped(pkt)
         buf.pts = buf.dts = ts * Gst.SECOND // 90000
         if self.src.emit("push-buffer", buf) != Gst.FlowReturn.OK:
@@ -63,6 +85,9 @@ class View:
             + buf.extract_dup(0, buf.get_size())
         )
         tmp.replace(self.work / f"view{self.i}")
+        if self.trace:
+            self.published.append(time.monotonic())
+            self.jpeg_bytes.append(buf.get_size() + 9)
         return Gst.FlowReturn.OK
 
     def finish(self):
@@ -74,6 +99,15 @@ class View:
         self.pipe.set_state(Gst.State.NULL)
         if not msg or msg.type != Gst.MessageType.EOS:
             raise ValueError("decoder EOS")
+        if self.trace:
+            expected = (3840, 2160) if self.i == 1 else (512, 384)
+            if self.sizes != {expected}:
+                raise ValueError(f"unexpected decoded sizes {self.sizes}")
+            (self.work / f"timing{self.i}.json").write_text(json.dumps(dict(
+                ends=self.ends, decoded=self.decoded, published=self.published,
+                jpeg_bytes=self.jpeg_bytes, size=expected, cpu_s=time.process_time(),
+                peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            )))
         return dict(
             frames=self.frames,
             packets=self.packets,
@@ -92,6 +126,8 @@ def main():
     digest = hashlib.sha256()
     out = work / f"runtime/node11/suit{9 + i}/output"
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        if view.trace:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 212992)
         sock.bind(("127.0.0.1", 46721 + 2 * i))
         sock.settimeout(0.1)
         with subprocess.Popen([t / "rtp_output"], cwd=out) as child:

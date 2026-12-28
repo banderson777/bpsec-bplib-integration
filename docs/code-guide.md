@@ -637,6 +637,9 @@ See [Live Video](live-video.md) for the COSMOS channel and measurements.
 `demo/lunar/crew/encode.sh` prepares distinct fixtures, `demo/lunar/crew/camera.py`
 paces each source, `demo/lunar/crew/channel.py` supervises capture and
 `demo/lunar/crew/receiver.py` decodes completed frames.
+The [4K streaming comparison](lunar13-uhd.md) uses `demo/lunar/crew/encode_uhd.sh`
+to prepare a UHD feed and `demo/lunar/crew/uhd_results.py` to reduce frame timestamps
+into [timing and deployment measurements](lunar13-uhd.json).
 `demo/lunar/crew/server.py` shares the live pictures and schedules
 `demo/lunar/crew/pass.sh`. `demo/lunar/crew/install.sh` installs
 `demo/lunar/crew/lunar-video.service`, `demo/lunar/crew/index.html`,

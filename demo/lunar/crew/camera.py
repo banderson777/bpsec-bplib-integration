@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Clock one simulated camera independently. Reuse short, keyframe-led work scenes."""
 
+import json
 import os
+import resource
 import struct
 import sys
 import time
@@ -13,14 +15,14 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Gst
 
 
-def read_ivf(path):
+def read_ivf(path, width=512, height=384):
     """Read the trusted, bounded 20 fps VP9 lab fixture."""
     with path.open("rb") as source:
         header = source.read(32)
         if (
             header[:4] != b"DKIF"
             or header[8:12] != b"VP90"
-            or struct.unpack_from("<HHII", header, 12) != (512, 384, 20, 1)
+            or struct.unpack_from("<HHII", header, 12) != (width, height, 20, 1)
         ):
             raise ValueError("camera format")
         frames = []
@@ -41,7 +43,10 @@ def main():
     """Pace previously encoded frames and preserve a continuous RTP clock across loops."""
     i = int(sys.argv[1])
     root = Path(os.environ["T"])
-    frames = read_ivf(root / "cameras" / f"{i}.ivf")
+    uhd = os.getenv("LUNAR_UHD") == "1"
+    width, height = (3840, 2160) if uhd and i == 1 else (512, 384)
+    frames = read_ivf(root / "cameras" / f"{i}.ivf", width, height)
+    times = []
     Gst.init(None)
     pipeline = Gst.parse_launch(
         f"appsrc name=cam is-live=true format=time block=true max-bytes=256000 "
@@ -50,7 +55,7 @@ def main():
     )
     cam = pipeline.get_by_name("cam")
     cam.set_property(
-        "caps", Gst.Caps.from_string("video/x-vp9,width=512,height=384,framerate=20/1")
+        "caps", Gst.Caps.from_string(f"video/x-vp9,width={width},height={height},framerate=20/1")
     )
     pipeline.set_state(Gst.State.PLAYING)
     start = time.monotonic()
@@ -62,6 +67,8 @@ def main():
         buf = Gst.Buffer.new_wrapped(frames[n % len(frames)])
         buf.pts = buf.dts = n * 50000000
         buf.duration = 50000000
+        if uhd:
+            times.append(time.monotonic())
         if cam.emit("push-buffer", buf) != Gst.FlowReturn.OK:
             raise RuntimeError("RTP input")
         n += 1
@@ -72,6 +79,11 @@ def main():
     pipeline.set_state(Gst.State.NULL)
     if not msg or msg.type != Gst.MessageType.EOS:
         raise RuntimeError("camera EOS")
+    if uhd:
+        (root / f"capture{i}.json").write_text(json.dumps(dict(
+            start=start, times=times, cpu_s=time.process_time(),
+            peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        )))
     (root / f"sent{i}").write_text(str(n))
 
 
