@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Decode ordered Houston RTP and publish the most recent picture per camera."""
 
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -172,12 +173,21 @@ def main():
     view = View(i, work, float((work / "release.time").read_text()))
     digest = hashlib.sha256()
     out = work / f"runtime/node11/suit{9 + i}/output"
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        if view.trace:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 212992)
-        sock.bind(("127.0.0.1", 46721 + 2 * i))
+    with ExitStack() as sockets:
+        writer = None
+        if os.getenv("LUNAR_LOCAL_RTP") == "1":
+            sock, writer = socket.socketpair(type=socket.SOCK_DGRAM)
+            sockets.enter_context(writer)
+            sockets.enter_context(sock)
+        else:
+            sock = sockets.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+            if view.trace:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 212992)
+            sock.bind(("127.0.0.1", 46721 + 2 * i))
         sock.settimeout(0.1)
-        with subprocess.Popen([t / "rtp_output"], cwd=out) as child:
+        with subprocess.Popen([t / "rtp_output"], cwd=out, stdin=writer) as child:
+            if writer:
+                writer.close()
             try:
                 while True:
                     try:

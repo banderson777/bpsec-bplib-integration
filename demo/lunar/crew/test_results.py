@@ -41,6 +41,31 @@ class Independent(unittest.TestCase):
         self.assertEqual(full["sha256"], PASS["sha256"])
         self.assertEqual([v["frames"] for v in full["crew"]["views"]], [3600] * 3)
 
+    def test_live_wall(self):
+        """Verify the installed wall's two browser epochs and whole-pass security results."""
+        docs = Path(__file__).resolve().parents[3] / "docs"
+        wall = json.loads((docs / "lunar-wall.json").read_text())
+        self.assertEqual((wall["fips"], wall["selinux"]), (1, "Enforcing"))
+        self.assertEqual(len(wall["passes"]), 2)
+        for index, run in enumerate(wall["passes"], 1):
+            self.assertEqual(len(run["usage"]), 13)
+            self.assertTrue(run["custody"] and run["distinct_sessions_and_keys"])
+            self.assertEqual(run["storage_check"], "ok")
+            self.assertEqual(set(run["final_pending"].values()), {0})
+            self.assertEqual(run["orbital_custody"]["accepted"], run["records"])
+            self.assertEqual(len(run["video"]), 3)
+            for view in run["video"]:
+                self.assertEqual((view["size"], view["fps"]), ([3840, 2160], 30))
+                self.assertGreater(view["published"], 0)
+            samples = [s for s in wall["browser"] if s["pass"] == index]
+            self.assertTrue(any(s["status"] == "3 / 3 LIVE" and s["lines"] and s["count"]
+                                for s in samples))
+            self.assertTrue(all(0 <= a < b for a, b in zip(samples[0]["frames"], samples[-1]["frames"])))
+            self.assertGreater(run["reports"], 0)
+        paths = {s["route"] for s in wall["browser"] if " → " in s["route"]}
+        self.assertEqual({p.split(" → ")[0] for p in paths}, {"Orbiter 1", "Orbiter 2", "Orbiter 3"})
+        self.assertEqual({p.split(" → ")[1] for p in paths}, {"Germany", "Spain", "Canberra", "White Sands"})
+
     def test_three_uhd(self):
         """Reconcile the two matched runs and retain the high-rate failure separately."""
         docs = Path(__file__).resolve().parents[3] / "docs"

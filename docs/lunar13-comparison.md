@@ -218,7 +218,7 @@ builds from the investigation. They are separate from the final matched runs.
 LUNAR_CUSTODY defaults to 1. Setting it to 0 is valid only for the independent crew lab.
 LUNAR_ROVER_RENEW_S accepts 1–105. LUNAR_RUST_PACE_MS defaults to 3. Keep the fault
 switches off for measurement. For the installed unit leave custody enabled. The local
-[Live Video tool](http://127.0.0.1:2900/tools/staticlivevideo/index.html) starts a new
-session when opened. Workspaces contain keys and clear imagery. Retain only reviewed
+[Live Video tool](http://127.0.0.1:2900/tools/staticlivevideo/index.html) now has a
+**Start simulation** button. See the [operator guide](lunar-wall.md). Workspaces contain keys and clear imagery. Retain only reviewed
 aggregates. New code and documentation are available under [Apache 2.0](../LICENSE).
 External footage, software and dependencies retain their own terms.

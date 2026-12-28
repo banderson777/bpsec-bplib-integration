@@ -58,6 +58,13 @@ class Pass:
             else:
                 result = json.loads((self.work / "metrics.json").read_text())
                 result["crew"] = json.loads((self.work / "crew.json").read_text())
+                if (self.work / "network.json").exists():
+                    result["network"] = json.loads((self.work / "network.json").read_text())
+                    result["video"] = []
+                    for i in (1, 2, 3):
+                        timing = json.loads((self.work / f"timing{i}.json").read_text())
+                        result["video"].append(dict(size=timing["size"], fps=timing["fps"],
+                                                    published=len(timing["published"])))
                 result["release"] = float((self.work / "release.time").read_text())
                 tmp = RUN / "last.tmp"
                 tmp.write_text(json.dumps(result, indent=2) + "\n")
@@ -126,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
         if (
             origin not in ("http://127.0.0.1:2900", "http://localhost:2900")
             or self.headers.get("Host") != f"127.0.0.1:{PORT}"
-            or self.path != "/channel"
+            or self.path != "/wall"
         ):
             self.send_error(403)
             return
@@ -149,15 +156,18 @@ class Handler(BaseHTTPRequestHandler):
             while True:
                 folder = channel.directory
                 if folder:
-                    for i in range(1, 4):
-                        path = folder / f"view{i}"
+                    # Tag zero carries network telemetry on the same subscription.
+                    for i in range(4):
+                        path = folder / (f"view{i}" if i else "network.json")
                         try:
-                            tag = path.stat().st_mtime_ns
+                            tag = folder, path.stat().st_mtime_ns
                             if tag == seen.get(i):
                                 continue
                             body = path.read_bytes()
                         except FileNotFoundError:
                             continue
+                        if not i:
+                            body = bytes(1) + body
                         if 9 < len(body) < 524288:
                             self.wfile.write(struct.pack("!I", len(body)) + body)
                             seen[i] = tag

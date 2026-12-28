@@ -70,6 +70,8 @@ follow the separate-terminal instructions below.
 
 [EPP for BP or LTP](docs/epp.md) and [LTP/UDP](docs/ltp.md) are disabled by default.
 
+[Start the COSMOS 4K30 simulation, watch three cameras and track bundles](docs/lunar-wall.md)
+
 [Three simultaneous 4K30 feeds across 13 lunar nodes with and without custody](docs/lunar13-triple.md)
 
 [Three-camera playback at 20 and 30 fps on AlmaLinux](docs/lunar13-fps.md)

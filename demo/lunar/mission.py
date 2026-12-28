@@ -302,6 +302,11 @@ async def transfer(work, data, slot):
             peak = held(work, nodes)
             print("release", len(procs), clock(), flush=True)
             t = sw.t0 = clock()
+            tracker = None
+            if os.getenv("LUNAR_TRACKER") == "1":
+                from crew.tracker import Tracker
+
+                tracker = Tracker()
             feedback = None
             guard = None
             if os.getenv("LUNAR_ADAPTIVE") == "1":
@@ -353,6 +358,8 @@ async def transfer(work, data, slot):
                         with (work / "monitor.jsonl").open("a") as log:
                             print(json.dumps([last_poll - t, (now - last_poll) * 1000, age, ages]), file=log)
                         feedback.sample(now, h[2], max(map(guard.pressure, ages)) if guard else 0)
+                    if tracker:
+                        tracker.sample(work, sw, clock(), h, feedback.rate if feedback else None)
                     for i in peak:
                         peak[i] = max(h[i], peak[i])
                     if len(samples) % 50 < 5:

@@ -46,6 +46,63 @@ class Media(unittest.TestCase):
                 if proc.poll() is None:
                     proc.kill()
 
+    def test_local_burst(self):
+        """Pause each local reader with a tiny queue and preserve every packet across wrap."""
+        packets = [rtp((65500+i) % 65536, 1002) + bytes(1120) for i in range(384)]
+        env = dict(os.environ, LUNAR_LOCAL_RTP="1", LUNAR_CREW="3", SUIT_INDEX="2")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "session").write_bytes(os.urandom(16))
+            q = root / "input"
+            q.mkdir()
+            a, b = socket.socketpair(type=socket.SOCK_DGRAM)
+            with a, b:
+                b.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
+                b.settimeout(3)
+                with sp.Popen([ROOT / "rtp_input"], cwd=root, env=env, stdin=a) as proc:
+                    try:
+                        for packet in packets:
+                            self.assertEqual(b.send(packet), len(packet))
+                        (q / "stop").touch()
+                        self.assertEqual(proc.wait(3), 0)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+            n = int((q / "eof").read_text())
+            for i in range(n):
+                (q / f"ground-{i:06}.ts").write_bytes((q / f"{i:08}.adu").read_bytes()[40:])
+            (q / "complete").write_bytes((q / f"{n:08}.adu").read_bytes())
+            a, b = socket.socketpair(type=socket.SOCK_DGRAM)
+            with a, b:
+                a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
+                b.settimeout(3)
+                with sp.Popen([ROOT / "rtp_output"], cwd=q, env=env, stdin=a) as child:
+                    try:
+                        time.sleep(.15)
+                        self.assertIsNone(child.poll())
+                        self.assertEqual([b.recv(1500) for _ in packets], packets)
+                        self.assertEqual(child.wait(3), 0)
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+
+    def test_local_gap(self):
+        """Backpressure does not allow skipping validation or changing camera."""
+        env = dict(os.environ, LUNAR_LOCAL_RTP="1", LUNAR_CREW="3", SUIT_INDEX="1")
+        for invalid in [rtp(2, 1002), rtp(3)]:
+            with tempfile.TemporaryDirectory() as d:
+                (Path(d) / "session").write_bytes(os.urandom(16))
+                q = Path(d) / "input"
+                q.mkdir()
+                a, b = socket.socketpair(type=socket.SOCK_DGRAM)
+                with a, b:
+                    b.send(rtp(1))
+                    b.send(invalid)
+                    result = sp.run([ROOT / "rtp_input"], cwd=d, stdin=a, env=env,
+                                    stderr=sp.PIPE, timeout=3)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse((q / "eof").exists())
+
     def test_loop(self):
         """Verify byte identity across RTP sequence rollover and an EOF."""
         self.round_trip([rtp(65535), rtp(0)])

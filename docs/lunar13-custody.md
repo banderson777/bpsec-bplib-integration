@@ -6,7 +6,7 @@ The [subsequent CPU and custody comparison](lunar13-comparison.md) covers rover 
 3,600 frames each. [Run data](lunar13-custody.json) include the 180-second pass, matched short
 tests, missing-report recovery and a separate signed-in COSMOS session on AlmaLinux 10.3.
 Open [Live Video](http://127.0.0.1:2900/tools/staticlivevideo/index.html) in the guest to view
-the three streams. The channel starts on demand.
+the three streams. Select **Start simulation** in the [current viewer](lunar-wall.md).
 
 | Three-minute result | Previous | Corrected |
 |---|---:|---:|

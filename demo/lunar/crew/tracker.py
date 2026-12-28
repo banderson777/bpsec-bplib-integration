@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Coalesce observed media receptions by directed link for the COSMOS display."""
+
+import base64
+import math
+from collections import defaultdict
+
+from crew.adaptive import atomic
+
+
+def sequence(numbers):
+    """Return the first sequence number and alternating included and missing lengths."""
+    iterator = iter(sorted(numbers))
+    first = previous = next(iterator)
+    runs = [1]
+    for current in iterator:
+        if current == previous + 1:
+            runs[-1] += 1
+        else:
+            runs.extend([current - previous - 1, 1])
+        previous = current
+    return first, runs
+
+
+def reception(rows):
+    """Encode local type-14 records for one switch queue, preserving source identity."""
+    import cbor2
+
+    streams = defaultdict(set)
+    for (source, stamp, number), _ in rows:
+        if source not in (10, 11, 12) or stamp != 0 or not 0 <= number < 2**64:
+            raise ValueError("unexpected lunar sequence")
+        streams[source].add(number)
+    entries = [[[2, [source, 0]], *sequence(values)] for source, values in sorted(streams.items())]
+    wire = cbor2.dumps([14, {0: entries}])
+    return base64.b64encode(wire).decode("ascii")
+
+
+class Tracker:
+    """Observe new switch entries once per scan without modifying the contact plan."""
+
+    def __init__(self):
+        """Keep a cursor per edge and only the most recent window of reports."""
+        self.offsets = {}
+        self.total = 0
+
+    def sample(self, work, switch, now, queues, rate):
+        """Export only aggregate telemetry and compact sequence reports, never media."""
+        from contact import OMEGA, SITES, downstream
+
+        elapsed = now - switch.t0
+        slot = int(elapsed / switch.slot)
+        if slot >= len(switch.calendar):
+            return
+        t, orb, site, _ = switch.calendar[slot]
+        epoch = t + elapsed % switch.slot
+        edges = []
+        for edge, rows in switch.links.items():
+            i, j = edge
+            media = switch.readings.get(edge, [])
+            previous, start = self.offsets.get(edge, (0, 0))
+            count = len(rows) - previous
+            if not count:
+                continue
+            self.offsets[edge] = len(rows), len(media)
+            report = reception(media[start:]) if len(media) > start else None
+            self.total += int(bool(report))
+            edges.append([i, j, count, downstream(i, j), report])
+        atomic(work / "network.json", dict(
+            pass_id=round(switch.t0 * 1000) % 2**32,
+            elapsed=round(elapsed, 2), epoch=round(epoch, 2), slot=slot,
+            orbiter=orb, station=site, sites=SITES,
+            phase=math.degrees(epoch * OMEGA) % 360,
+            edges=edges, reports=self.total, queues=queues, flight=switch.pending, rate=rate,
+        ))

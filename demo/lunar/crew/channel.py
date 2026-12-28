@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+import socket
 import subprocess as sp
 import sys
 import time
@@ -22,12 +23,21 @@ class Capture:
 
         self.work, self.start = work, start
         self.sources = {}
+        senders = {}
         for i, node in enumerate(SUITS, 1):
             env = dict(os.environ, SUIT_INDEX=str(i))
+            reader = None
+            if os.getenv("LUNAR_LOCAL_RTP") == "1":
+                reader, writer = socket.socketpair(type=socket.SOCK_DGRAM)
+                stack.callback(reader.close)
+                stack.callback(writer.close)
+                senders[i] = writer
             ingest = sp.Popen(
-                [self.root / "rtp_input", os.getenv("RTP_BATCH_MS", "15")], cwd=nodes[node], env=env
+                [self.root / "rtp_input", os.getenv("RTP_BATCH_MS", "15")], cwd=nodes[node], env=env, stdin=reader
             )
             stack.callback(stop, ingest)
+            if reader:
+                reader.close()
             rx = sp.Popen([sys.executable, "-m", "crew.receiver"], env=env)
             stack.callback(stop, rx)
             self.sources[i] = (node, nodes[node] / "input", ingest, rx)
@@ -39,7 +49,9 @@ class Capture:
         self.done = {}
         self.cameras = {}
         for i in self.sources:
-            child = sp.Popen([sys.executable, "-m", "crew.camera", str(i)])
+            child = sp.Popen([sys.executable, "-m", "crew.camera", str(i)], stdin=senders.get(i))
+            if i in senders:
+                senders[i].close()
             self.cameras[i] = child
             stack.callback(stop, child)
 

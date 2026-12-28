@@ -4,6 +4,7 @@
 import json
 import os
 import resource
+import socket
 import struct
 import sys
 import time
@@ -63,11 +64,30 @@ def main():
     decisions = []
     times = []
     Gst.init(None)
+    local = os.getenv("LUNAR_LOCAL_RTP") == "1"
+    sink = ("appsink name=link emit-signals=true max-buffers=2 sync=false async=false" if local
+            else f"udpsink host=127.0.0.1 port={46720 + 2 * i} sync=false async=false")
     pipeline = Gst.parse_launch(
         f"appsrc name=cam is-live=true format=time block=true max-bytes=256000 "
         f"! rtpvp9pay pt=96 mtu=1200 seqnum-offset=64000 timestamp-offset=0 ssrc={1000 + i} "
-        f"! identity sleep-time=180 ! udpsink host=127.0.0.1 port={46720 + 2 * i} sync=false async=false"
+        f"! identity sleep-time=180 ! {sink}"
     )
+    if local:
+        pair = socket.socket(fileno=os.dup(0))
+        pair.settimeout(5)
+
+        def send_packet(link):
+            """Block on this suit's bounded queue instead of silently losing RTP."""
+            buf = link.emit("pull-sample").get_buffer()
+            packet = buf.extract_dup(0, buf.get_size())
+            try:
+                if pair.send(packet) == len(packet):
+                    return Gst.FlowReturn.OK
+            except OSError:
+                pass
+            return Gst.FlowReturn.ERROR
+
+        pipeline.get_by_name("link").connect("new-sample", send_packet)
     cam = pipeline.get_by_name("cam")
     cam.set_property(
         "caps", Gst.Caps.from_string(f"video/x-vp9,width={width},height={height},framerate={fps}/1")
@@ -98,6 +118,8 @@ def main():
         3 * Gst.SECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS
     )
     pipeline.set_state(Gst.State.NULL)
+    if local:
+        pair.close()
     if not msg or msg.type != Gst.MessageType.EOS:
         raise RuntimeError("camera EOS")
     if uhd:

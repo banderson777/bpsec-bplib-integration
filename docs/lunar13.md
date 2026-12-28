@@ -9,7 +9,7 @@ all authenticated outputs completed by 181.724 s, and custody drained by 183.181
 [Measurements for both passes](lunar13.json) include all 13 node processes and every directed link.
 
 In the guest, open [COSMOS Live Video](http://127.0.0.1:2900/tools/staticlivevideo/index.html)
-or select **Live Video** in COSMOS. It starts on demand. Select a panel to enlarge it.
+or select **Live Video** in COSMOS. Choose **Start simulation**. See the [current controls](lunar-wall.md). Select a panel to enlarge it.
 The cameras replay separate simulated work scenes in real time at 512 × 384 and 20 fps.
 They are paced VP9/RTP sources using the existing private clips.
 

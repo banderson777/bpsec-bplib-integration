@@ -21,10 +21,12 @@ int main(void)
     const char *index = getenv("SUIT_INDEX");
     if (index && (strlen(index) != 1 || *index < '1' || *index > '3')) return 1;
     unsigned suit = index ? (unsigned)(*index - '0') : 0;
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    const char *transport = getenv("LUNAR_LOCAL_RTP");
+    int local = transport && !strcmp(transport, "1");
+    int fd = local ? STDIN_FILENO : socket(AF_INET, SOCK_DGRAM, 0);
     struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(46721 + 2 * suit),
                               .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
-    if (fd < 0 || connect(fd, (struct sockaddr *)&dst, sizeof(dst))) return 1;
+    if (fd < 0 || (!local && connect(fd, (struct sockaddr *)&dst, sizeof(dst)))) return 1;
     const char *mode = getenv("LUNAR_CREW");
     int crew = mode && !strcmp(mode, "3");
     unsigned count = 0, next[3] = {0}, seen[3] = {0}, packets = 0, idle = 0;

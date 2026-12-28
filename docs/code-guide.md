@@ -663,3 +663,8 @@ from the higher bitrate trials, including an incomplete run.
 `demo/lunar/crew/pass.sh`. `demo/lunar/crew/install.sh` installs
 `demo/lunar/crew/lunar-video.service`, `demo/lunar/crew/index.html`,
 `demo/lunar/crew/plugin.txt` and `demo/lunar/crew/openc3-cosmos-livevideo.gemspec`.
+
+The [COSMOS wall](lunar-wall.md) uses `demo/lunar/crew/tracker.py` to group
+switch observations by hop and source. `demo/lunar/crew/test_tracker.py`
+checks compact sequence ranges and `demo/lunar/crew/watch_wall.py` exercises
+the signed-in browser workflow in a separate Firefox profile.

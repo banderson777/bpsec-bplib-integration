@@ -1,12 +1,12 @@
 # Three simultaneous helmet cameras in COSMOS
 
 Open **Live Video** in the left menu of [COSMOS on AlmaLinux](http://127.0.0.1:2900/).
-Use Ctrl+Shift+R once if the menu is stale. The [direct channel](http://127.0.0.1:2900/tools/staticlivevideo/index.html)
-also works in guest Firefox. Opening the tool starts the shared pass. No terminal command or Play click is required.
-Select any view to enlarge it. The others keep running. **Disconnect** stops this viewer and **Connect** returns to the latest pictures.
-The channel marks a stale picture **Signal paused** after one second. The separate [Lunar Live](lunar-live.md) demonstration retains its single-stream controls.
+Choose **Start simulation**. If the menu or page still shows the old version, press Ctrl+Shift+R.
+The [direct channel](http://127.0.0.1:2900/tools/staticlivevideo/index.html) also runs in guest Firefox.
+See the [4K30 operator guide](lunar-wall.md) for the three 1080p panels, live path display,
+compressed reports, verification and limitations.
 
-## What is live
+## Historical 20 fps implementation
 
 Three independent simulated camera processes send distinct, repeating scenes from the supplied 30 s and 8 s clips at 20 fps, 512 × 384, VP9 video only.
 They show the habitat approach, surface sampling and rover operations. These are looped work scenes, not physical cameras.
@@ -24,7 +24,7 @@ A first picture requires enough packets to decode the first keyframe. Cold start
 
 ## Verification on AlmaLinux 10.3
 
-The [current measurements](lunar13-comparison.md) cover the independent sources, 180 seconds of video and a separate COSMOS browser run.
+The [earlier measurements](lunar13-comparison.md) cover the independent sources, 180 seconds of video and a separate COSMOS browser run.
 
 ### Historical eleven-node test with one shared C source
 
@@ -68,6 +68,11 @@ Generate the simulated sources on a host with FFmpeg and libvpx, from the reposi
 
 ```bash
 bash demo/lunar/crew/encode.sh demo/lunar/cameras
+for i in 1 2 3; do
+    for rate in 1600 2400; do
+        bash demo/lunar/crew/encode_uhd.sh "demo/lunar/cameras/$i-$rate.ivf" "$rate" 30 "$i"
+    done
+done
 ```
 
 Copy the resulting camera directory and the demo/lunar source directory to the guest, preserving that layout.
@@ -87,5 +92,5 @@ cc -Wall -Wextra -Werror -std=c11 -O2 rtp_output.c -o rtp_output
 python3 test_media.py
 ```
 
-The five tests include per-suit port and SSRC binding, single-stream compatibility, interleaving, sequence rollover, invalid source IDs, gaps and malformed records.
+The seven tests include per-suit port and SSRC binding, single-stream compatibility, interleaving, sequence rollover, invalid source IDs, gaps, malformed records and local datagram backpressure.
 New code is under [Apache 2.0](../LICENSE). The original footage and dependencies retain their own terms.

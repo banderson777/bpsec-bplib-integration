@@ -4,6 +4,7 @@
 use std::{
     fs, io,
     net::UdpSocket,
+    os::{fd::AsFd, unix::net::UnixDatagram},
     path::Path,
     time::{Duration, Instant},
 };
@@ -41,8 +42,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(std::env::VarError::NotPresent) => 0,
         _ => return Err("invalid suit".into()),
     };
-    let socket = UdpSocket::bind(("127.0.0.1", 46720 + 2 * suit))?;
-    socket.set_read_timeout(Some(Duration::from_millis(5)))?;
+    // A dedicated local pair provides backpressure across large keyframe bursts.
+    let timeout = Some(Duration::from_millis(5));
+    let local = std::env::var("LUNAR_LOCAL_RTP").as_deref() == Ok("1");
+    let (datagram, udp) = if local {
+        let socket = UnixDatagram::from(io::stdin().as_fd().try_clone_to_owned()?);
+        socket.peer_addr()?;
+        socket.set_read_timeout(timeout)?;
+        (Some(socket), None)
+    } else {
+        let socket = UdpSocket::bind(("127.0.0.1", 46720 + 2 * suit))?;
+        socket.set_read_timeout(timeout)?;
+        (None, Some(socket))
+    };
     let mut pkt = [0; 1501];
     let mut batch = Vec::with_capacity(7580);
     let crew = std::env::var("LUNAR_CREW").as_deref() == Ok("3");
@@ -54,7 +66,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::write("input/ready", [])?;
     loop {
         let mut end = false;
-        let len = match socket.recv_from(&mut pkt) {
+        let received = match (&datagram, &udp) {
+            (Some(pair), _) => pair.recv(&mut pkt).map(|size| (size, None)),
+            (_, Some(socket)) => socket
+                .recv_from(&mut pkt)
+                .map(|(size, addr)| (size, Some(addr))),
+            _ => unreachable!(),
+        };
+        let len = match received {
             Ok((size, addr)) => {
                 if !(13..=1500).contains(&size) || pkt[0] != 0x80 || pkt[1] & 127 != 96 {
                     return Err("unexpected RTP profile".into());
