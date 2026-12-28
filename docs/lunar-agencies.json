@@ -1,0 +1,225 @@
+{
+  "seconds": 3,
+  "routing": "hybrid",
+  "nodes": {
+    "1": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": [
+        "NASA"
+      ]
+    },
+    "12": {
+      "implementation": "c",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": [
+        "ESA"
+      ]
+    },
+    "13": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": [
+        "JAXA"
+      ]
+    },
+    "2": {
+      "implementation": "c",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": []
+    },
+    "3": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": []
+    },
+    "4": {
+      "implementation": "c",
+      "owner": "JAXA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": []
+    },
+    "5": {
+      "implementation": "rust",
+      "owner": "ESA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": []
+    },
+    "6": {
+      "implementation": "c",
+      "owner": "ESA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": []
+    },
+    "7": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": []
+    },
+    "8": {
+      "implementation": "c",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": []
+    },
+    "9": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": []
+    },
+    "10": {
+      "implementation": "c",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": []
+    },
+    "11": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": []
+    },
+    "14": {
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "c"
+    },
+    "15": {
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "rust"
+    },
+    "16": {
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "c"
+    },
+    "17": {
+      "owner": "ESA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "rust"
+    },
+    "18": {
+      "owner": "JAXA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "c"
+    }
+  }
+}

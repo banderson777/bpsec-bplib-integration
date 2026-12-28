@@ -139,7 +139,18 @@ static bool originate(Worker *w, Row *r, Byte *body, size_t len, Byte kind)
     if (!valid(&r->meta) || (read64(r->meta.id)>>48) != node) return false;
     Layout l = layout(r->wire, &r->meta, node, 0, len);
     r->size = l.size;
+#ifdef SCENARIO
+    // Distinct origin / MOC keys. Self telemetry is sealed and verified locally.
+    Byte dest = destination(&r->meta);
+    if (!crypt_body(l, w->config.data[dest], body, len, true)) return false;
+    if (node == dest) {
+        if (!crypt_body(l, w->config.data[node], body, len, false)) return false;
+        r->state = 1;
+    }
+    return commit(w, r);
+#else
     return crypt_body(l, w->config.data[node], body, len, true) && commit(w, r);
+#endif
 }
 
 static bool accept_data(Worker *w, Row *r, Byte peer, Byte *wire, size_t size, Byte *plain)
@@ -148,7 +159,7 @@ static bool accept_data(Worker *w, Row *r, Byte peer, Byte *wire, size_t size, B
     unsigned len = get16(r->meta.length);
     Layout l = layout(r->wire, &r->meta, peer, 0, len);
     if (!match_wire(r->wire, l, wire, size, len)) return false;
-    if (node == HOUSTON) {
+    if (node == destination(&r->meta)) {
         if (!crypt_body(l, w->config.data[src], plain, len, false)) return false;
         r->size = l.size;
         r->state = 1;

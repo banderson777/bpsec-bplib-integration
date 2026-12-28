@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 Gem::Specification.new do |s|
   s.name = 'openc3-cosmos-livevideo'
-  s.version = '1.5.0'
+  s.version = '1.6.0'
   s.authors = ['DTN Lab']
   s.summary = 'Three lunar helmet camera feeds for the local DTN lab'
   s.description = s.summary

@@ -183,6 +183,30 @@ class OrbitalCustody:
         )
 
 
+class FinalOrder:
+    """Reorder only a possible end marker in the independent 4K crew profile."""
+
+    def __init__(self):
+        self.next = 1  # sequence zero carries the key package
+        self.ahead = set()
+        self.progress = aio.Event()
+
+    def admit(self, number):
+        """Advance across contiguous arrivals without retaining the whole pass."""
+        if self.next <= number < self.next + 4096:
+            self.ahead.add(number)
+            while self.next in self.ahead:
+                self.ahead.remove(self.next)
+                self.next += 1
+            self.progress.set()
+
+    async def wait(self, number):
+        """Bound resequencing. A true gap still reaches the receiver for normal handling."""
+        while self.next < number:
+            self.progress.clear()
+            await self.progress.wait()
+
+
 class Switch:
     """Bridge native links without ever generating custody signals."""
 
@@ -192,6 +216,18 @@ class Switch:
         self.coverage = Counter()
         self.min_elevation = {}
         self.max_queue_ms = 0.0
+        self.local_ms = int(os.getenv("LUNAR_LOCAL_QUEUE_MS", "15"))
+        if not 1 <= self.local_ms <= 250:
+            raise ValueError("invalid local serializer budget")
+        self.credits = int(os.getenv("LUNAR_LOCAL_WINDOW", "48"))
+        if not 1 <= self.credits <= 512:
+            raise ValueError("invalid local transfer window")
+        self.windows = defaultdict(lambda: aio.BoundedSemaphore(self.credits))
+        self.local_peak = Counter()
+        self.offered = {}
+        self.final_order = defaultdict(FinalOrder)
+        self.repeat_ms = defaultdict(list)
+        self.local_wait = Counter()
         self.drop_suit_reply = os.getenv("LUNAR_DROP_SUIT_CCS") == "1"
         self.orbital = OrbitalCustody() if INDEPENDENT and CUSTODY else None
         self.calendar = passes()
@@ -258,10 +294,25 @@ class Switch:
         return (self.t0 is not None and rt.CONTINUOUS and not rt.DIRECT
                 and not rt.visible(self.advance(now)))
 
+    async def local_ready(self, i, j):
+        """Propagate serializer pressure through TCPCL before acknowledging a burst."""
+        if self.downlink:
+            start = clock()
+            if j in (3, 11):
+                await self.windows[j].acquire()
+            budget = self.local_ms / 1000
+            while (ahead := self.downlink.free[i,j] - clock()) > budget:
+                await aio.sleep(ahead - budget * .5)
+            self.local_wait[f"{i}-{j}"] += (clock() - start) * 1000
+        return clock()
+
     async def space_ready(self, i, wire):
         """Pace at the real sender so a queued burst cannot continue through a set."""
-        if not rt.CONTINUOUS or (i != 3 and i not in rt.RELAYS) or header(wire)[1] == "control":
+        if not rt.CONTINUOUS or header(wire)[1] == "control":
             return clock()
+        if i != 3 and i not in rt.RELAYS:
+            target = 2 if i in SUITS else 3 if i == 2 else 11
+            return await self.local_ready(i, target)
         source = cbor2.loads(wire)[0][4][1][-2]
         while True:
             now = clock()
@@ -273,7 +324,7 @@ class Switch:
                     return None
                 target = rt.choose(k, site, source-10, now, self.downlink.free if self.downlink else {})
             else:
-                if not rt.earth_clear(epoch, i):
+                if not all(rt.earth_clear(t, i) for t in (epoch, epoch + .030*rt.SCALE)):
                     return None
                 target = site
             if not self.downlink:
@@ -311,6 +362,14 @@ class Switch:
             print("contact", self.log[-1], flush=True)
         return orb, site, u / LIGHT, d / LIGHT, f / 200000
 
+    async def finish_offer(self, order, number, queue, item):
+        """Let earlier records enter the same FIFO before a small terminal offer."""
+        try:
+            await aio.wait_for(order.wait(number), .25)
+        except aio.TimeoutError:
+            self.events["marker_timeouts"] += 1
+        queue.put_nowait(item)
+
     def link(self, i, j, data, kind, sz, delay):
         """Schedule one-way propagation independently of subsequent packets."""
         require(self.pending < 8192, "flight queue exceeded")
@@ -320,6 +379,14 @@ class Switch:
         if self.downlink:
             serialization = self.downlink.reserve(i, j, len(data), ts)
             delay += serialization
+            edge = f"{i}-{j}"
+            if kind == "media" and rt.CONTINUOUS:
+                primary = cbor2.loads(data)[0]
+                key = (edge, primary[4][1][-2], *primary[6])
+                if key in self.offered:
+                    self.repeat_ms[edge].append(1000*(ts-self.offered[key]))
+                self.offered[key] = ts
+            self.local_peak[edge] = max(self.local_peak[edge], serialization * 1000)
             if rt.CONTINUOUS and kind != "control" and (i == 3 or i in rt.RELAYS):
                 self.max_queue_ms = max(self.max_queue_ms, serialization*1000)
                 for wall in (ts, ts+serialization):
@@ -342,6 +409,10 @@ class Switch:
                 self.readings[i, j].append(((primary[4][1][-2], *primary[6]), sz))
             self.links[i, j].append([kind, sz, len(data), delay, emitted - ts, ts - self.t0])
             try:
+                if j in self.ground and kind == "media" and INDEPENDENT and rt.CONTINUOUS:
+                    # All stations share one inbound sequence space across handovers.
+                    if primary[6][0] == 0:
+                        self.final_order[False, primary[4][1][-2]].admit(primary[6][1])
                 if j in self.ground and i != 11:
                     self.ground[j].put_nowait((i, data, kind, sz))
                 elif j in self.ground:
@@ -349,7 +420,17 @@ class Switch:
                     orb = next(n for n in EID if EID[n] == dst)
                     self.link(j, orb, data, kind, sz, self.legs[orb,j][0])
                 else:
-                    self.out[channel(j, downstream(i, j), EID.get(i))].put_nowait((data, i, ts))
+                    q = self.out[channel(j, downstream(i, j), EID.get(i))]
+                    if (j in (9, 10, 11) and kind == "media" and INDEPENDENT and rt.CONTINUOUS):
+                        order = self.final_order[j == 11, primary[4][1][-2]]
+                        stamp, number = primary[6]
+                        if stamp == 0 and sz == 0 and number > order.next:
+                            self.events[f"early_markers_{j}"] += 1
+                            self.task(self.finish_offer(order, number, q, (data,i,ts)))
+                            return
+                        if stamp == 0:
+                            order.admit(number)
+                    q.put_nowait((data, i, ts))
             except Exception as e:  # noqa: BLE001 - report callbacks to supervisor
                 self.errors.append(e)
 
@@ -369,6 +450,8 @@ class Switch:
                 "ground changed immutable blocks",
             )
             self.handled[j].append(1000 * (clock() - start))
+            if rt.CONTINUOUS:
+                await self.local_ready(j, 11)
             self.link(j, 11, result, kind, sz, self.legs[i,j][1])
 
     def remember(self, i, j, wire):
@@ -506,7 +589,7 @@ class Switch:
                     packet, origin, sent = self.unconfirmed[key]
                 else:
                     packet, origin, sent = await q.get()
-                    if rt.CONTINUOUS and i == 10 and forward:
+                    if rt.CONTINUOUS and i in (3, 10, 11) and forward:
                         # The Rust induct rotates peer sessions. Keep the exact offer
                         # across a close until a matching transfer ACK arrives.
                         self.unconfirmed[key] = packet, origin, sent
@@ -545,6 +628,9 @@ class Switch:
                         ack and flags == 3 and (tag, n) == ack[:2],
                         "transfer acknowledgment mismatch",
                     )
+                    if rt.CONTINUOUS and self.downlink and forward and i in (3, 11):
+                        require(not ack[2].is_set(), "duplicate transfer ACK")
+                        self.windows[i].release()
                     self.unconfirmed.pop(key, None)
                     ack[2].set()
                 elif frame == 1:

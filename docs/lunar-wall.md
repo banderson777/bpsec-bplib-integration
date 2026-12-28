@@ -1,5 +1,7 @@
 # Operator guide for the Houston video wall
 
+Use **Scenario console** in Live Video or [open the standalone launcher](http://127.0.0.1:46882/) on the VM to configure individual implementations, relay owners and agency recipients. [Custom runs](lunar-scenarios.md) use separate workers. The live wall keeps its flight profile. See the [single-relay recovery results](lunar-recovery.md).
+
 ## Start the simulation
 
 1. In Firefox **inside the AlmaLinux VM**, open [COSMOS](http://127.0.0.1:2900/), sign in and choose **Live Video**. The [direct viewer](http://127.0.0.1:2900/tools/staticlivevideo/index.html) opens the same panel. A hard refresh with Ctrl+Shift+R replaces a cached page. **Lunar Live** is the older single-camera tool.
@@ -27,7 +29,7 @@ See the [13-node telemetry investigation](lunar-telemetry.md) for measured laten
 
 ## Runtime and reproduction
 
-Live Video 1.5.0 uses the [shared 4K30 profile](lunar13-triple.md) on AlmaLinux 10.3. Pre-encoded VP9 scenes from cropped, upscaled source clips loop at 3840×2160, 30 fps. The three independent sources use separate signed key setups, endpoint encryption and persistent custody. The rover uses FIFO admission. Per-suit targets are 2.4 and 1.6 Mbps. Houston decodes UHD, publishes JPEG previews at 1080p and keeps the most recent picture per camera. The installed profile sends up to 18 previews per second per panel. Browser paint cadence depends on available CPU. The shared guest has four vCPUs.
+Live Video 1.6.0 uses the [shared 4K30 profile](lunar13-triple.md) on AlmaLinux 10.3. Pre-encoded VP9 scenes from cropped, upscaled source clips loop at 3840×2160, 30 fps. The three independent sources use separate signed key setups, endpoint encryption and persistent custody. The rover uses FIFO admission. Per-suit targets are 2.4 and 1.6 Mbps. Houston decodes UHD, publishes JPEG previews at 1080p and keeps the most recent picture per camera. The installed profile sends up to 18 previews per second per panel. Browser paint cadence depends on available CPU. The shared guest has four vCPUs.
 
 Follow the [installation instructions](live-video.md#operation-and-reproduction) on a matching fresh host. Use the Rust release module from `b9af18a` with the lab and independent-source patches plus the C multipath patch on this repository’s exported source and `software,pq,tcpcl,handoff-batching`. Keep the original three IVF inputs and add all six camera-specific shared fixtures. The installed service reads its settings from `~/.config/systemd/user/lunar-video.service`. The VM keeps the earlier runtime and its unit backup in `~/dtn-moc/live-video13-pre-uhd`. The previous 1.0.0 gem is in `~/dtn-moc/live-video/tool`. Restore matching client and service versions together during maintenance.
 
@@ -82,7 +84,7 @@ for action in validate load; do
     (cd "$M/cosmos" && docker-compose --env-file .env --env-file .env.local -p dtnmoc \
         -f compose.yaml -f compose.override.yaml run --rm -T --no-deps \
         -v "$tool:/openc3/local:z" -w /openc3/local openc3-cosmos-cmd-tlm-api \
-        ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.5.0.gem DEFAULT </dev/null)
+        ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.6.0.gem DEFAULT </dev/null)
 done
 curl -fsS http://127.0.0.1:2900/tools/staticlivevideo/index.html | cmp - demo/lunar/crew/index.html
 test -z "$(ss -Htn state established '( sport = :46881 )')"

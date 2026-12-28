@@ -134,7 +134,8 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
 
             cmd("NewSession")
             cmd("SetWindowRect",width=1450,height=1100)
-            cmd("Navigate", url="http://127.0.0.1:2900/")
+            panel = os.getenv("WALL_SCENARIO") == "1"
+            cmd("Navigate", url="http://127.0.0.1:46882/" if panel else "http://127.0.0.1:2900/")
 
             def js(code):
                 """Read the local player state."""
@@ -143,6 +144,29 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                 )["value"]
 
             time.sleep(4)
+
+            if panel:
+                assert js("return document.querySelectorAll('#rows tr').length") == 13
+                js("""
+                    const el=id=>document.getElementById(id);
+                    for(const [id,value] of [['suits',0],['relays',1],['seconds',1]]){
+                        el(id).value=value;
+                        el(id).dispatchEvent(new Event('change'));
+                    }
+                    document.querySelector('#mocs input[value=ESA]').click();
+                    document.querySelector('#mocs input[value=NASA]').click();
+                    el('launch').click();
+                """)
+                for _ in range(70):
+                    time.sleep(.5)
+                    if js("return document.querySelector('#stage').textContent") == "complete":
+                        if js("return document.querySelectorAll('#results tr').length") == 9:
+                            break
+                else:
+                    raise RuntimeError("Scenario did not complete the eight-node ESA run")
+                print("PASS scenario launch")
+                cmd("DeleteSession")
+                raise SystemExit(0)
 
             def elem(selector):
                 """Return the ID of a visible selector."""

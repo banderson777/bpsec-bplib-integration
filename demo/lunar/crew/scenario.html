@@ -1,0 +1,140 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lunar DTN · Scenario console</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091321;color:#e8f2fa;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:30px 4% 60px}h1{font-size:clamp(27px,3vw,38px);margin:6px 0 10px;letter-spacing:-.04em}
+h2{font-size:18px;margin:0 0 8px}small,p{color:#acc3d8}p{margin:5px 0 15px;max-width:93ch}
+.title{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.kicker{color:#5ee3c1;font-size:12px;letter-spacing:.16em;font-weight:700}a{color:#79dcef}
+.box{margin:18px 0;padding:18px;background:#101f30;border:1px solid #2b435a;border-radius:13px}
+.bar,.checks{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.bar{gap:18px;align-items:flex-end}
+button,select,input[type=number]{padding:8px 10px;color:inherit;background:#0b1826;border:1px solid #405870;font:inherit;border-radius:7px}
+.bar select,.bar input[type=number]{display:block;margin-top:6px}.bar>label,.bar>div{font-size:14px;color:#c7dcec}
+input[type=checkbox]{accent-color:#60e3c3;width:16px;height:16px;margin:0 4px 0 0;vertical-align:-3px}
+.checks label{white-space:nowrap}.checks{gap:6px 10px}button{cursor:pointer}button:disabled{opacity:.6;cursor:wait}
+button:hover,select:hover{border-color:#61d8c2}#launch{background:#66e7c5;color:#072b2b;font-weight:700;padding:11px 22px}
+.wrap{overflow:auto}table{border-collapse:collapse;text-align:left;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:9px 8px;border-bottom:1px solid #263d52}th{color:#97bfd9;font-weight:500}td:first-child{font-weight:600;white-space:nowrap}
+td select{font-size:14px}tr:last-child td{border-bottom:0}.tag{color:#6fe3ca;background:#143a39;padding:5px 12px;border-radius:18px}
+#error{color:#ffaf86;margin:12px 0}#progress{font-variant-numeric:tabular-nums}.dim{color:#7b98b2}
+details{margin-top:12px}summary{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #7ecaf7}
+</style></head>
+<body><main>
+<div class="kicker">LUNAR DTN &nbsp; / &nbsp; MISSION LAB</div>
+<div class="title"><h1>Scenario console</h1><a href="http://127.0.0.1:2900/tools/staticlivevideo/index.html" target="_blank" rel="noopener">COSMOS live video ↗</a></div>
+<p>Launch independent native TCPCL workers. Each node has its own process and persistent custody store. HDTN, ION and µD3TN forward protected records through a C custody companion. The COSMOS flight simulation runs separately.</p>
+<section class="box"><h2>Mission layout</h2>
+<div class="bar" id="controls">
+<label>Spacesuits<select id="suits"></select></label>
+<label>Orbital relays<select id="relays"></select></label>
+<label>Forwarding<select id="routing"><option value="hybrid">Parallel + direct</option><option value="multi">Parallel relays</option><option value="single">One relay at a time</option></select></label>
+<label>Source duration (s)<input type="number" min="1" max="60" value="10" id="seconds"></label>
+<div>Ground stations<div class="checks" id="sites"></div></div>
+<div>Mission operations centers<div class="checks" id="mocs"></div></div>
+</div></section>
+<div class="title"><h2 id="total">Network</h2><div class="checks"><button id="reset">Reset to C</button><button id="import">Import JSON</button><input type="file" hidden id="file" accept=".json"><button id="export">Save JSON</button></div></div>
+<p>Choose a worker, owner and recipients for each node. Ownership labels are independent of delivery. Telemetry samples run once per second. Science uses simulated surface instruments. Video sends 4K30 VP9 frame chunks for delivery verification.</p>
+<div class="box wrap"><table><thead><tr><th>Node</th><th>Worker</th><th>Owner</th><th>Telemetry to</th><th>Science to</th><th>Video to</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="title"><small>BPSec · TCPCLv4 · SQLite custody · accelerated contact geometry</small><button id="launch">Launch scenario</button></div>
+<div id="error" role="alert"></div>
+<section class="box" id="run"><div class="title"><h2>Latest run</h2><span id="stage" class="tag">Idle</span></div>
+<p id="progress" aria-live="polite">Launch a scenario to inspect worker processes and deliveries.</p>
+<div class="wrap" id="results"></div><details><summary>Delivery counts and latency by destination</summary><div class="wrap" id="delivery"></div></details>
+<button id="save" hidden>Save evidence</button></section>
+</main><script>
+'use strict';
+const $=id=>document.getElementById(id),names={1:'Suit 1',2:'Rover',3:'Moonbase',4:'Orbiter 1',5:'Orbiter 2',6:'Orbiter 3',7:'White Sands',8:'Germany',9:'Spain',10:'Canberra',11:'NASA MOC',12:'Suit 2',13:'Suit 3',14:'Orbiter 4',15:'Orbiter 5',16:'Orbiter 6',17:'ESA MOC',18:'JAXA MOC'};
+const moc={NASA:11,ESA:17,JAXA:18},agencies=Object.keys(moc),suits=[1,12,13],relays=[4,5,6,14,15,16],sites=[7,8,9,10];
+let data={},last=null,setup;
+function add(tag,parent,value){const e=document.createElement(tag);e.textContent=value??'';parent.append(e);return e}
+function check(parent,name,on,update){let label=add('label',parent),input=add('input',label);input.type='checkbox';input.checked=on;label.append(name);input.onchange=()=>update(input.checked,input);return input}
+function options(box,values){for(const v of values)box.add(new Option(v,v))}
+options($('suits'),[0,1,2,3]);options($('relays'),[1,2,3,4,5,6]);
+const selected=id=>[...$(id).querySelectorAll(':checked')].map(x=>x.value);
+const ids=()=>[...suits.slice(0,+$('suits').value),2,3,...relays.slice(0,+$('relays').value),...selected('sites').map(Number),...selected('mocs').map(a=>moc[a])];
+function load(c){
+ const nodes=c.nodes;
+ if(!nodes||!nodes[2]||!nodes[3]||!sites.some(n=>nodes[n])||!agencies.some(a=>nodes[moc[a]]))throw Error('Missing required nodes');
+ $('suits').value=suits.filter(n=>nodes[n]).length;$('relays').value=relays.filter(n=>nodes[n]).length;
+ $('seconds').value=c.seconds;$('routing').value=c.routing;
+ for(const [id,items] of [['sites',sites],['mocs',agencies]]){
+  $(id).replaceChildren();
+  for(const key of items){
+   let n=id==='sites'?key:moc[key];
+   let input=check($(id),id==='sites'?names[n]:key,!!nodes[n],(on,el)=>{if(!selected(id).length){el.checked=true;return}render()});input.value=key;
+  }
+ }
+ data=structuredClone(nodes);render()
+}
+function render(){
+ const body=$('rows'),dest=selected('mocs');body.replaceChildren();
+ $('total').textContent=ids().length+' active nodes';
+ for(const n of ids()){
+  const fixed=agencies.find(a=>moc[a]===n);
+  const row=data[n]??={implementation:'c',owner:fixed||dest[0],telemetry:[fixed||dest[0]],science:[],video:[]};
+  let tr=add('tr',body);add('td',tr,names[n]);
+  for(const field of ['implementation','owner']){
+   let sel=add('select',add('td',tr));sel.setAttribute('aria-label',names[n]+' '+field);
+   if(field==='owner'){options(sel,agencies);sel.disabled=!!fixed}
+   else{sel.add(new Option('C','c'));sel.add(new Option('Rust','rust'))
+    if([2,3,...relays,...sites].includes(n)){
+     for(const [v,label] of [['hdtn','HDTN'],['ion','ION'],['ud3tn','µD3TN']])sel.add(new Option(label+' + C',v))
+    }}
+   sel.value=row[field];sel.onchange=()=>row[field]=sel.value
+  }
+  for(const field of ['telemetry','science','video']){
+   let td=add('td',tr);
+   if(field==='science'&&![...suits,2,3].includes(n)||field==='video'&&!suits.includes(n)){td.textContent='—';td.className='dim';continue}
+   let group=add('div',td);group.className='checks';
+   row[field]=row[field].filter(a=>dest.includes(a));
+   if(field==='telemetry'&&!row[field].length)row[field]=[dest.includes(row.owner)?row.owner:dest[0]];
+   for(const a of dest){
+    const input=check(group,a,row[field].includes(a),(on,input)=>{
+     if(!on&&field==='telemetry'&&row[field].length===1){input.checked=true;return}
+     row[field]=on?[...row[field],a]:row[field].filter(k=>k!==a)
+    });input.setAttribute('aria-label',names[n]+' '+field+' '+a)
+   }
+  }
+ }
+}
+function config(){return {seconds:+$('seconds').value,routing:$('routing').value,nodes:Object.fromEntries(ids().map(i=>[i,data[i]]))}}
+function download(value,file){
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+ a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+$('suits').onchange=$('relays').onchange=render;
+$('reset').onclick=()=>load(setup);$('export').onclick=()=>download(config(),'lunar.json');
+$('save').onclick=()=>download(last,'lunar-result.json');
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{
+ const f=e.target.files[0];if(!f||f.size>16384)throw Error('Choose a small JSON scenario');
+ const c=JSON.parse(await f.text());const r=await fetch('/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(c)});
+ if(!r.ok)throw Error((await r.json()).error);load(c);$('error').textContent=''
+}catch(err){$('error').textContent=err.message}finally{e.target.value=''}};
+$('launch').onclick=async()=>{
+ $('error').textContent='';$('launch').disabled=true;
+ try{
+ const r=await fetch('/launch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config())});
+ if(!r.ok)throw Error((await r.json()).error);
+ $('run').scrollIntoView();await refresh()
+ }catch(err){$('error').textContent=err.message;$('launch').disabled=false}
+};
+function table(id,headers,rows){
+ const target=$(id);target.replaceChildren();const t=add('table',target),head=add('tr',t);
+ for(const h of headers)add('th',head,h);
+ for(const row of rows){const tr=add('tr',t);for(const cell of row)add('td',tr,cell)}
+}
+async function refresh(){
+ let status=await (await fetch('/status')).json();$('stage').textContent=status.state;$('launch').disabled=status.state==='running';
+ if(status.error)$('error').textContent=status.error;
+ $('save').hidden=status.state!=='complete';
+ if(!status.result){$('results').replaceChildren();$('delivery').replaceChildren();if(status.state!=='idle')$('progress').textContent=status.state;return}
+ const r=last=status.result,sum=x=>Object.values(x).reduce((a,b)=>a+b,0);
+ $('progress').textContent=r.elapsed+' s · '+sum(r.delivered)+' / '+sum(r.generated)+' delivered · '+r.confirmations+' custody releases'+(r.integrity?' · SQLite checks passed':'');
+ table('results',['Node','Owner','Worker','PID','CPU %','RSS MiB','Pending','Peak'],Object.entries(r.workers).map(([n,w])=>[names[n],status.config.nodes[n].owner,w.transit?w.transit+' → '+w.binary+' ('+w.forwarded+')':w.binary,w.pid,w.cpu_pct,(w.rss/1048576).toFixed(1),w.held,w.peak_held]));
+ table('delivery',['Node','MOC','Payload','Delivered','Generated','Min / mean / max ms'],Object.keys(r.generated).sort().map(k=>{const [n,a,kind]=k.split('/');return [names[n],a,kind,r.delivered[k]||0,r.generated[k],r.latency_ms?.[k]?.join(' / ')||'—']}));
+}
+(async()=>{setup=await(await fetch('/default')).json();load(setup);await refresh();setInterval(()=>refresh().catch(()=>$('stage').textContent='offline'),1200)})()
+</script></body></html>

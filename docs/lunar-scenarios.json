@@ -1,0 +1,2207 @@
+{
+  "allc": {
+    "elapsed": 11.71,
+    "workers": {
+      "1": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.09,
+        "rss": 9211904,
+        "peak_rss": 9211904,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "12": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.09,
+        "rss": 9248768,
+        "peak_rss": 9248768,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "13": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.17,
+        "rss": 9347072,
+        "peak_rss": 9347072,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "2": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.34,
+        "rss": 9232384,
+        "peak_rss": 9232384,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 8
+      },
+      "3": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.51,
+        "rss": 9265152,
+        "peak_rss": 9265152,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 16
+      },
+      "4": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.17,
+        "rss": 9216000,
+        "peak_rss": 9216000,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 18
+      },
+      "5": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.26,
+        "rss": 9228288,
+        "peak_rss": 9228288,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 18
+      },
+      "6": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.17,
+        "rss": 9265152,
+        "peak_rss": 9265152,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 13
+      },
+      "7": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.26,
+        "rss": 9326592,
+        "peak_rss": 9326592,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 26
+      },
+      "8": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9224192,
+        "peak_rss": 9224192,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "9": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.09,
+        "rss": 9322496,
+        "peak_rss": 9322496,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "10": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.43,
+        "rss": 9334784,
+        "peak_rss": 9334784,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 26
+      },
+      "11": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.34,
+        "rss": 9314304,
+        "peak_rss": 9314304,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 4
+      }
+    },
+    "generated": {
+      "1/NASA/telemetry": 10,
+      "1/NASA/science": 10,
+      "12/NASA/telemetry": 10,
+      "12/NASA/science": 10,
+      "13/NASA/telemetry": 10,
+      "13/NASA/science": 10,
+      "2/NASA/telemetry": 10,
+      "2/NASA/science": 10,
+      "3/NASA/telemetry": 10,
+      "3/NASA/science": 10,
+      "4/NASA/telemetry": 10,
+      "5/NASA/telemetry": 10,
+      "6/NASA/telemetry": 10,
+      "7/NASA/telemetry": 10,
+      "8/NASA/telemetry": 10,
+      "9/NASA/telemetry": 10,
+      "10/NASA/telemetry": 10,
+      "11/NASA/telemetry": 10
+    },
+    "delivered": {
+      "11/NASA/telemetry": 10,
+      "7/NASA/telemetry": 10,
+      "8/NASA/telemetry": 10,
+      "9/NASA/telemetry": 10,
+      "10/NASA/telemetry": 10,
+      "4/NASA/telemetry": 10,
+      "3/NASA/telemetry": 10,
+      "5/NASA/telemetry": 10,
+      "6/NASA/telemetry": 10,
+      "3/NASA/science": 10,
+      "2/NASA/telemetry": 10,
+      "2/NASA/science": 10,
+      "1/NASA/telemetry": 10,
+      "12/NASA/telemetry": 10,
+      "13/NASA/telemetry": 10,
+      "1/NASA/science": 10,
+      "12/NASA/science": 10,
+      "13/NASA/science": 10
+    },
+    "hop_bytes": {
+      "1-2": 13208,
+      "12-2": 13208,
+      "13-2": 13208,
+      "2-3": 52836,
+      "3-7": 3022,
+      "4-7": 18203,
+      "5-7": 6477,
+      "6-7": 614,
+      "7-11": 29859,
+      "8-11": 1538,
+      "9-11": 1538,
+      "10-11": 44047,
+      "2-1": 2580,
+      "2-12": 2580,
+      "2-13": 2580,
+      "3-2": 10480,
+      "11-7": 8214,
+      "11-8": 1330,
+      "11-9": 1330,
+      "11-10": 11656,
+      "3-4": 17589,
+      "4-3": 1983,
+      "7-4": 2515,
+      "7-3": 2644,
+      "7-5": 1193,
+      "7-6": 532,
+      "3-5": 29315,
+      "5-3": 3305,
+      "3-10": 4557,
+      "4-10": 924,
+      "5-10": 24376,
+      "6-10": 12650,
+      "10-5": 3442,
+      "10-3": 3966,
+      "10-4": 798,
+      "10-6": 2120,
+      "3-6": 11726,
+      "6-3": 1322
+    },
+    "confirmations": 490,
+    "integrity": "ok",
+    "video_frames_per_suit": 0,
+    "latency_ms": {
+      "11/NASA/telemetry": [
+        0,
+        0.0,
+        0
+      ],
+      "7/NASA/telemetry": [
+        47.141,
+        72.887,
+        104.381
+      ],
+      "8/NASA/telemetry": [
+        43.884,
+        71.89,
+        101.677
+      ],
+      "9/NASA/telemetry": [
+        44.975,
+        73.131,
+        103.031
+      ],
+      "10/NASA/telemetry": [
+        46.084,
+        75.068,
+        105.692
+      ],
+      "4/NASA/telemetry": [
+        1274.516,
+        1427.049,
+        2405.176
+      ],
+      "3/NASA/telemetry": [
+        1292.153,
+        1299.086,
+        1307.687
+      ],
+      "5/NASA/telemetry": [
+        1278.384,
+        1293.023,
+        1310.609
+      ],
+      "6/NASA/telemetry": [
+        1282.114,
+        1432.092,
+        2434.912
+      ],
+      "3/NASA/science": [
+        1353.977,
+        1376.124,
+        1395.626
+      ],
+      "2/NASA/telemetry": [
+        1364.182,
+        1384.977,
+        1411.659
+      ],
+      "2/NASA/science": [
+        1370.148,
+        1409.247,
+        1437.6
+      ],
+      "1/NASA/telemetry": [
+        1394.227,
+        1418.647,
+        1443.717
+      ],
+      "12/NASA/telemetry": [
+        1403.175,
+        1427.901,
+        1454.941
+      ],
+      "13/NASA/telemetry": [
+        1409.731,
+        1436.832,
+        1465.91
+      ],
+      "1/NASA/science": [
+        1420.449,
+        1452.894,
+        1478.97
+      ],
+      "12/NASA/science": [
+        1426.02,
+        1461.774,
+        1488.396
+      ],
+      "13/NASA/science": [
+        1438.161,
+        1468.585,
+        1492.976
+      ]
+    },
+    "config": {
+      "seconds": 10,
+      "routing": "hybrid",
+      "nodes": {
+        "1": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "12": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "13": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "2": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "3": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "4": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "5": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "6": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "7": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "8": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "9": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "10": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "11": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        }
+      }
+    }
+  },
+  "mixed18": {
+    "elapsed": 8.419,
+    "workers": {
+      "1": {
+        "binary": "scenario_rust",
+        "cpu_pct": 0.71,
+        "rss": 10481664,
+        "peak_rss": 10481664,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 27
+      },
+      "12": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.71,
+        "rss": 9801728,
+        "peak_rss": 9801728,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 19
+      },
+      "13": {
+        "binary": "scenario_rust",
+        "cpu_pct": 0.71,
+        "rss": 10498048,
+        "peak_rss": 10498048,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 27
+      },
+      "2": {
+        "binary": "scenario_c",
+        "cpu_pct": 2.26,
+        "rss": 11407360,
+        "peak_rss": 11407360,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 235
+      },
+      "3": {
+        "binary": "scenario_rust",
+        "cpu_pct": 2.38,
+        "rss": 12173312,
+        "peak_rss": 12173312,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 103
+      },
+      "4": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.36,
+        "rss": 9297920,
+        "peak_rss": 9297920,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 32
+      },
+      "5": {
+        "binary": "scenario_rust",
+        "cpu_pct": 0.83,
+        "rss": 10113024,
+        "peak_rss": 10113024,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 76
+      },
+      "6": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.83,
+        "rss": 9887744,
+        "peak_rss": 9887744,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 88
+      },
+      "7": {
+        "binary": "scenario_rust",
+        "cpu_pct": 1.19,
+        "rss": 10293248,
+        "peak_rss": 10293248,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 98
+      },
+      "8": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9330688,
+        "peak_rss": 9330688,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 3
+      },
+      "9": {
+        "binary": "scenario_rust",
+        "cpu_pct": 0.0,
+        "rss": 9682944,
+        "peak_rss": 9682944,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 3
+      },
+      "10": {
+        "binary": "scenario_c",
+        "cpu_pct": 1.66,
+        "rss": 11182080,
+        "peak_rss": 11182080,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 171
+      },
+      "11": {
+        "binary": "scenario_rust",
+        "cpu_pct": 0.48,
+        "rss": 10403840,
+        "peak_rss": 10403840,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 8
+      },
+      "14": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.36,
+        "rss": 9277440,
+        "peak_rss": 9277440,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 28
+      },
+      "15": {
+        "binary": "scenario_rust",
+        "cpu_pct": 0.0,
+        "rss": 9699328,
+        "peak_rss": 9699328,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 9
+      },
+      "16": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.12,
+        "rss": 9322496,
+        "peak_rss": 9322496,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 9
+      },
+      "17": {
+        "binary": "scenario_rust",
+        "cpu_pct": 0.48,
+        "rss": 10342400,
+        "peak_rss": 10342400,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 6
+      },
+      "18": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.59,
+        "rss": 9908224,
+        "peak_rss": 9908224,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 3
+      }
+    },
+    "generated": {
+      "1/NASA/telemetry": 3,
+      "1/ESA/telemetry": 3,
+      "1/JAXA/telemetry": 3,
+      "1/ESA/science": 3,
+      "1/JAXA/science": 3,
+      "12/NASA/telemetry": 3,
+      "12/ESA/telemetry": 3,
+      "12/JAXA/telemetry": 3,
+      "12/ESA/science": 3,
+      "12/JAXA/science": 3,
+      "13/NASA/telemetry": 3,
+      "13/ESA/telemetry": 3,
+      "13/JAXA/telemetry": 3,
+      "13/ESA/science": 3,
+      "13/JAXA/science": 3,
+      "2/NASA/telemetry": 3,
+      "2/ESA/telemetry": 3,
+      "2/JAXA/telemetry": 3,
+      "2/ESA/science": 3,
+      "2/JAXA/science": 3,
+      "3/NASA/telemetry": 3,
+      "3/ESA/telemetry": 3,
+      "3/JAXA/telemetry": 3,
+      "3/ESA/science": 3,
+      "3/JAXA/science": 3,
+      "4/NASA/telemetry": 3,
+      "4/ESA/telemetry": 3,
+      "4/JAXA/telemetry": 3,
+      "5/NASA/telemetry": 3,
+      "5/ESA/telemetry": 3,
+      "5/JAXA/telemetry": 3,
+      "6/NASA/telemetry": 3,
+      "6/ESA/telemetry": 3,
+      "6/JAXA/telemetry": 3,
+      "7/NASA/telemetry": 3,
+      "7/ESA/telemetry": 3,
+      "7/JAXA/telemetry": 3,
+      "8/NASA/telemetry": 3,
+      "8/ESA/telemetry": 3,
+      "8/JAXA/telemetry": 3,
+      "9/NASA/telemetry": 3,
+      "9/ESA/telemetry": 3,
+      "9/JAXA/telemetry": 3,
+      "10/NASA/telemetry": 3,
+      "10/ESA/telemetry": 3,
+      "10/JAXA/telemetry": 3,
+      "11/NASA/telemetry": 3,
+      "11/ESA/telemetry": 3,
+      "11/JAXA/telemetry": 3,
+      "14/NASA/telemetry": 3,
+      "14/ESA/telemetry": 3,
+      "14/JAXA/telemetry": 3,
+      "15/NASA/telemetry": 3,
+      "15/ESA/telemetry": 3,
+      "15/JAXA/telemetry": 3,
+      "16/NASA/telemetry": 3,
+      "16/ESA/telemetry": 3,
+      "16/JAXA/telemetry": 3,
+      "17/NASA/telemetry": 3,
+      "17/ESA/telemetry": 3,
+      "17/JAXA/telemetry": 3,
+      "18/NASA/telemetry": 3,
+      "18/ESA/telemetry": 3,
+      "18/JAXA/telemetry": 3,
+      "1/NASA/video": 105,
+      "12/ESA/video": 97,
+      "13/JAXA/video": 105
+    },
+    "delivered": {
+      "11/NASA/telemetry": 3,
+      "17/ESA/telemetry": 3,
+      "18/JAXA/telemetry": 3,
+      "7/NASA/telemetry": 3,
+      "8/NASA/telemetry": 3,
+      "9/NASA/telemetry": 3,
+      "10/NASA/telemetry": 3,
+      "11/ESA/telemetry": 3,
+      "17/NASA/telemetry": 3,
+      "18/NASA/telemetry": 3,
+      "7/ESA/telemetry": 3,
+      "8/ESA/telemetry": 3,
+      "9/ESA/telemetry": 3,
+      "10/ESA/telemetry": 3,
+      "17/JAXA/telemetry": 3,
+      "18/ESA/telemetry": 3,
+      "7/JAXA/telemetry": 3,
+      "8/JAXA/telemetry": 3,
+      "9/JAXA/telemetry": 3,
+      "10/JAXA/telemetry": 3,
+      "11/JAXA/telemetry": 3,
+      "4/NASA/telemetry": 3,
+      "5/NASA/telemetry": 3,
+      "16/NASA/telemetry": 3,
+      "6/NASA/telemetry": 3,
+      "15/NASA/telemetry": 3,
+      "4/ESA/telemetry": 3,
+      "5/ESA/telemetry": 3,
+      "16/ESA/telemetry": 3,
+      "3/ESA/telemetry": 3,
+      "6/ESA/telemetry": 3,
+      "15/ESA/telemetry": 3,
+      "4/JAXA/telemetry": 3,
+      "5/JAXA/telemetry": 3,
+      "16/JAXA/telemetry": 3,
+      "6/JAXA/telemetry": 3,
+      "15/JAXA/telemetry": 3,
+      "3/JAXA/telemetry": 3,
+      "3/NASA/telemetry": 3,
+      "3/ESA/science": 3,
+      "3/JAXA/science": 3,
+      "2/NASA/telemetry": 3,
+      "2/ESA/telemetry": 3,
+      "2/JAXA/telemetry": 3,
+      "2/ESA/science": 3,
+      "2/JAXA/science": 3,
+      "1/NASA/telemetry": 3,
+      "12/NASA/telemetry": 3,
+      "13/NASA/telemetry": 3,
+      "1/ESA/telemetry": 3,
+      "12/ESA/telemetry": 3,
+      "13/ESA/telemetry": 3,
+      "1/JAXA/telemetry": 3,
+      "12/JAXA/telemetry": 3,
+      "14/NASA/telemetry": 3,
+      "13/JAXA/telemetry": 3,
+      "1/ESA/science": 3,
+      "14/ESA/telemetry": 3,
+      "14/JAXA/telemetry": 3,
+      "12/ESA/science": 3,
+      "13/ESA/science": 3,
+      "1/JAXA/science": 3,
+      "12/JAXA/science": 3,
+      "13/JAXA/science": 3,
+      "1/NASA/video": 105,
+      "12/ESA/video": 97,
+      "13/JAXA/video": 105
+    },
+    "hop_bytes": {
+      "1-2": 697703,
+      "12-2": 631854,
+      "13-2": 678631,
+      "2-3": 2016570,
+      "3-5": 542722,
+      "4-7": 110471,
+      "5-7": 186763,
+      "6-7": 102948,
+      "7-11": 189626,
+      "8-11": 460,
+      "9-11": 460,
+      "10-11": 505766,
+      "11-17": 859,
+      "15-7": 1380,
+      "16-7": 1380,
+      "17-11": 859,
+      "18-11": 859,
+      "2-1": 15480,
+      "2-12": 14448,
+      "2-13": 15480,
+      "3-2": 48077,
+      "5-3": 13470,
+      "11-7": 7812,
+      "11-8": 399,
+      "11-9": 399,
+      "11-10": 11223,
+      "11-18": 859,
+      "3-7": 179851,
+      "7-17": 204248,
+      "8-17": 460,
+      "9-17": 460,
+      "10-17": 442876,
+      "17-18": 859,
+      "18-17": 859,
+      "17-7": 8871,
+      "17-8": 399,
+      "17-9": 399,
+      "17-10": 11091,
+      "3-4": 109088,
+      "7-18": 191685,
+      "8-18": 460,
+      "9-18": 460,
+      "10-18": 502224,
+      "4-3": 3171,
+      "18-7": 8871,
+      "18-8": 399,
+      "18-9": 399,
+      "18-10": 12147,
+      "14-7": 1380,
+      "7-4": 4368,
+      "7-5": 7143,
+      "7-16": 1197,
+      "7-6": 3442,
+      "7-15": 1197,
+      "7-3": 5813,
+      "7-14": 1197,
+      "3-6": 584005,
+      "6-3": 13333,
+      "5-10": 357342,
+      "3-10": 450587,
+      "6-10": 482437,
+      "10-5": 7524,
+      "10-6": 11088,
+      "10-3": 10956,
+      "3-14": 159120,
+      "14-3": 3696,
+      "14-10": 159120,
+      "10-14": 3696
+    },
+    "confirmations": 1900,
+    "integrity": "ok",
+    "video_frames_per_suit": 90,
+    "latency_ms": {
+      "11/NASA/telemetry": [
+        0,
+        0.0,
+        0
+      ],
+      "17/ESA/telemetry": [
+        0,
+        0.0,
+        0
+      ],
+      "18/JAXA/telemetry": [
+        0,
+        0.0,
+        0
+      ],
+      "7/NASA/telemetry": [
+        148.182,
+        350.31,
+        718.612
+      ],
+      "8/NASA/telemetry": [
+        129.542,
+        151.873,
+        185.416
+      ],
+      "9/NASA/telemetry": [
+        130.77,
+        153.111,
+        186.604
+      ],
+      "10/NASA/telemetry": [
+        131.99,
+        154.336,
+        187.798
+      ],
+      "11/ESA/telemetry": [
+        133.178,
+        155.559,
+        189.039
+      ],
+      "17/NASA/telemetry": [
+        134.471,
+        156.785,
+        190.222
+      ],
+      "18/NASA/telemetry": [
+        135.8,
+        158.095,
+        191.558
+      ],
+      "7/ESA/telemetry": [
+        212.623,
+        398.995,
+        746.358
+      ],
+      "8/ESA/telemetry": [
+        187.324,
+        210.849,
+        239.239
+      ],
+      "9/ESA/telemetry": [
+        188.629,
+        212.113,
+        240.388
+      ],
+      "10/ESA/telemetry": [
+        189.939,
+        213.365,
+        241.543
+      ],
+      "17/JAXA/telemetry": [
+        191.44,
+        214.657,
+        242.713
+      ],
+      "18/ESA/telemetry": [
+        192.631,
+        215.913,
+        243.964
+      ],
+      "7/JAXA/telemetry": [
+        261.055,
+        444.341,
+        785.312
+      ],
+      "8/JAXA/telemetry": [
+        248.795,
+        264.231,
+        287.812
+      ],
+      "9/JAXA/telemetry": [
+        250.004,
+        265.424,
+        289.0
+      ],
+      "10/JAXA/telemetry": [
+        251.123,
+        266.63,
+        290.231
+      ],
+      "11/JAXA/telemetry": [
+        252.458,
+        267.925,
+        291.532
+      ],
+      "4/NASA/telemetry": [
+        1316.688,
+        1824.683,
+        2344.13
+      ],
+      "5/NASA/telemetry": [
+        1344.183,
+        1747.515,
+        2091.656
+      ],
+      "16/NASA/telemetry": [
+        1395.532,
+        1788.279,
+        2128.252
+      ],
+      "6/NASA/telemetry": [
+        1421.423,
+        1801.632,
+        2150.629
+      ],
+      "15/NASA/telemetry": [
+        1445.095,
+        2021.714,
+        2435.855
+      ],
+      "4/ESA/telemetry": [
+        1488.062,
+        1950.919,
+        2481.324
+      ],
+      "5/ESA/telemetry": [
+        1519.991,
+        1880.052,
+        2244.729
+      ],
+      "16/ESA/telemetry": [
+        1548.981,
+        1905.596,
+        2261.763
+      ],
+      "3/ESA/telemetry": [
+        1590.875,
+        2078.088,
+        2582.377
+      ],
+      "6/ESA/telemetry": [
+        1618.169,
+        1931.993,
+        2284.123
+      ],
+      "15/ESA/telemetry": [
+        1642.297,
+        2137.75,
+        2468.117
+      ],
+      "4/JAXA/telemetry": [
+        1668.694,
+        2040.008,
+        2526.181
+      ],
+      "5/JAXA/telemetry": [
+        1690.344,
+        1989.77,
+        2361.369
+      ],
+      "16/JAXA/telemetry": [
+        1711.644,
+        2023.263,
+        2404.979
+      ],
+      "6/JAXA/telemetry": [
+        1779.209,
+        2048.102,
+        2425.142
+      ],
+      "15/JAXA/telemetry": [
+        1847.084,
+        2262.029,
+        2494.648
+      ],
+      "3/JAXA/telemetry": [
+        1854.63,
+        2175.023,
+        2600.232
+      ],
+      "3/NASA/telemetry": [
+        1884.693,
+        2171.59,
+        2571.447
+      ],
+      "3/ESA/science": [
+        1928.694,
+        2206.106,
+        2616.942
+      ],
+      "3/JAXA/science": [
+        1953.83,
+        2221.111,
+        2628.115
+      ],
+      "2/NASA/telemetry": [
+        1980.209,
+        3267.889,
+        3921.412
+      ],
+      "2/ESA/telemetry": [
+        2009.125,
+        3275.462,
+        3932.527
+      ],
+      "2/JAXA/telemetry": [
+        2027.962,
+        3286.526,
+        3938.967
+      ],
+      "2/ESA/science": [
+        2144.699,
+        3337.091,
+        3952.236
+      ],
+      "2/JAXA/science": [
+        2157.283,
+        3344.558,
+        3969.628
+      ],
+      "1/NASA/telemetry": [
+        2206.448,
+        3476.98,
+        4155.164
+      ],
+      "12/NASA/telemetry": [
+        2267.761,
+        3443.937,
+        4040.232
+      ],
+      "13/NASA/telemetry": [
+        2316.962,
+        3513.833,
+        4116.782
+      ],
+      "1/ESA/telemetry": [
+        2349.491,
+        3538.508,
+        4183.834
+      ],
+      "12/ESA/telemetry": [
+        2393.458,
+        3508.168,
+        4087.444
+      ],
+      "13/ESA/telemetry": [
+        2426.938,
+        3571.851,
+        4168.772
+      ],
+      "1/JAXA/telemetry": [
+        2455.351,
+        3586.212,
+        4204.706
+      ],
+      "12/JAXA/telemetry": [
+        2463.39,
+        3548.202,
+        4121.879
+      ],
+      "14/NASA/telemetry": [
+        1855.511,
+        2189.318,
+        2492.357
+      ],
+      "13/JAXA/telemetry": [
+        2543.426,
+        3626.341,
+        4192.98
+      ],
+      "1/ESA/science": [
+        2569.388,
+        3643.138,
+        4249.245
+      ],
+      "14/ESA/telemetry": [
+        1913.614,
+        2277.284,
+        2597.156
+      ],
+      "14/JAXA/telemetry": [
+        1960.263,
+        2348.921,
+        2623.733
+      ],
+      "12/ESA/science": [
+        2656.818,
+        3628.629,
+        4173.276
+      ],
+      "13/ESA/science": [
+        2664.501,
+        3681.566,
+        4231.436
+      ],
+      "1/JAXA/science": [
+        2707.34,
+        3706.186,
+        4287.721
+      ],
+      "12/JAXA/science": [
+        2819.77,
+        3704.036,
+        4225.934
+      ],
+      "13/JAXA/science": [
+        2849.847,
+        3759.571,
+        4262.808
+      ],
+      "1/NASA/video": [
+        2903.207,
+        4059.762,
+        4413.405
+      ],
+      "12/ESA/video": [
+        2936.031,
+        3915.699,
+        4296.934
+      ],
+      "13/JAXA/video": [
+        2995.097,
+        4052.246,
+        4419.154
+      ]
+    },
+    "config": {
+      "seconds": 3,
+      "routing": "hybrid",
+      "nodes": {
+        "1": {
+          "implementation": "rust",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [
+            "ESA",
+            "JAXA"
+          ],
+          "video": [
+            "NASA"
+          ]
+        },
+        "12": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [
+            "ESA",
+            "JAXA"
+          ],
+          "video": [
+            "ESA"
+          ]
+        },
+        "13": {
+          "implementation": "rust",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [
+            "ESA",
+            "JAXA"
+          ],
+          "video": [
+            "JAXA"
+          ]
+        },
+        "2": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [
+            "ESA",
+            "JAXA"
+          ],
+          "video": []
+        },
+        "3": {
+          "implementation": "rust",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [
+            "ESA",
+            "JAXA"
+          ],
+          "video": []
+        },
+        "4": {
+          "implementation": "c",
+          "owner": "JAXA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "5": {
+          "implementation": "rust",
+          "owner": "ESA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "6": {
+          "implementation": "c",
+          "owner": "ESA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "7": {
+          "implementation": "rust",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "8": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "9": {
+          "implementation": "rust",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "10": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "11": {
+          "implementation": "rust",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "14": {
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": [],
+          "implementation": "c"
+        },
+        "15": {
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": [],
+          "implementation": "rust"
+        },
+        "16": {
+          "owner": "NASA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": [],
+          "implementation": "c"
+        },
+        "17": {
+          "owner": "ESA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": [],
+          "implementation": "rust"
+        },
+        "18": {
+          "owner": "JAXA",
+          "telemetry": [
+            "NASA",
+            "ESA",
+            "JAXA"
+          ],
+          "science": [],
+          "video": [],
+          "implementation": "c"
+        }
+      }
+    }
+  },
+  "minimal": {
+    "elapsed": 3.567,
+    "workers": {
+      "2": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9347072,
+        "peak_rss": 9347072,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "3": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.28,
+        "rss": 9351168,
+        "peak_rss": 9351168,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 4
+      },
+      "4": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9334784,
+        "peak_rss": 9334784,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 6
+      },
+      "7": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.28,
+        "rss": 9232384,
+        "peak_rss": 9232384,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 10
+      },
+      "11": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9371648,
+        "peak_rss": 9371648,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      }
+    },
+    "generated": {
+      "2/NASA/telemetry": 2,
+      "2/NASA/science": 2,
+      "3/NASA/telemetry": 2,
+      "3/NASA/science": 2,
+      "4/NASA/telemetry": 2,
+      "7/NASA/telemetry": 2,
+      "11/NASA/telemetry": 2
+    },
+    "delivered": {
+      "11/NASA/telemetry": 2,
+      "7/NASA/telemetry": 2,
+      "4/NASA/telemetry": 2,
+      "3/NASA/telemetry": 2,
+      "3/NASA/science": 2,
+      "2/NASA/telemetry": 2,
+      "2/NASA/science": 2
+    },
+    "hop_bytes": {
+      "2-3": 2640,
+      "3-7": 606,
+      "4-7": 5000,
+      "7-11": 5912,
+      "3-2": 524,
+      "11-7": 1592,
+      "3-4": 4694,
+      "4-3": 530,
+      "7-4": 796,
+      "7-3": 530
+    },
+    "confirmations": 30,
+    "integrity": "ok",
+    "video_frames_per_suit": 0,
+    "latency_ms": {
+      "11/NASA/telemetry": [
+        0,
+        0.0,
+        0
+      ],
+      "7/NASA/telemetry": [
+        36.83,
+        37.696,
+        38.562
+      ],
+      "4/NASA/telemetry": [
+        1277.504,
+        1288.487,
+        1299.471
+      ],
+      "3/NASA/telemetry": [
+        1295.473,
+        1301.227,
+        1306.982
+      ],
+      "3/NASA/science": [
+        1330.452,
+        1334.296,
+        1338.14
+      ],
+      "2/NASA/telemetry": [
+        1337.893,
+        1341.907,
+        1345.921
+      ],
+      "2/NASA/science": [
+        1348.542,
+        1349.43,
+        1350.319
+      ]
+    },
+    "config": {
+      "seconds": 2,
+      "routing": "hybrid",
+      "nodes": {
+        "2": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "3": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "4": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "7": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "11": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        }
+      }
+    }
+  },
+  "esa": {
+    "elapsed": 2.676,
+    "workers": {
+      "2": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9379840,
+        "peak_rss": 9379840,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "3": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9363456,
+        "peak_rss": 9363456,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "4": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9207808,
+        "peak_rss": 9207808,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "7": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9330688,
+        "peak_rss": 9330688,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 3
+      },
+      "8": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9216000,
+        "peak_rss": 9216000,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "9": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9269248,
+        "peak_rss": 9269248,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "10": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9363456,
+        "peak_rss": 9363456,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "17": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.37,
+        "rss": 9232384,
+        "peak_rss": 9232384,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 4
+      }
+    },
+    "generated": {
+      "2/ESA/telemetry": 1,
+      "3/ESA/telemetry": 1,
+      "4/ESA/telemetry": 1,
+      "7/ESA/telemetry": 1,
+      "8/ESA/telemetry": 1,
+      "9/ESA/telemetry": 1,
+      "10/ESA/telemetry": 1,
+      "17/ESA/telemetry": 1
+    },
+    "delivered": {
+      "17/ESA/telemetry": 1,
+      "7/ESA/telemetry": 1,
+      "8/ESA/telemetry": 1,
+      "9/ESA/telemetry": 1,
+      "10/ESA/telemetry": 1,
+      "4/ESA/telemetry": 1,
+      "3/ESA/telemetry": 1,
+      "2/ESA/telemetry": 1
+    },
+    "hop_bytes": {
+      "2-3": 148,
+      "3-7": 301,
+      "4-7": 152,
+      "7-17": 605,
+      "8-17": 152,
+      "9-17": 152,
+      "10-17": 152,
+      "3-2": 131,
+      "17-7": 531,
+      "17-8": 133,
+      "17-9": 133,
+      "17-10": 133,
+      "7-4": 133,
+      "7-3": 265
+    },
+    "confirmations": 11,
+    "integrity": "ok",
+    "video_frames_per_suit": 0,
+    "latency_ms": {
+      "17/ESA/telemetry": [
+        0,
+        0.0,
+        0
+      ],
+      "7/ESA/telemetry": [
+        160.704,
+        160.704,
+        160.704
+      ],
+      "8/ESA/telemetry": [
+        162.835,
+        162.835,
+        162.835
+      ],
+      "9/ESA/telemetry": [
+        166.382,
+        166.382,
+        166.382
+      ],
+      "10/ESA/telemetry": [
+        172.145,
+        172.145,
+        172.145
+      ],
+      "4/ESA/telemetry": [
+        1278.686,
+        1278.686,
+        1278.686
+      ],
+      "3/ESA/telemetry": [
+        1301.669,
+        1301.669,
+        1301.669
+      ],
+      "2/ESA/telemetry": [
+        1445.384,
+        1445.384,
+        1445.384
+      ]
+    },
+    "config": {
+      "seconds": 1,
+      "routing": "hybrid",
+      "nodes": {
+        "2": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "ESA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "3": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "ESA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "4": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "ESA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "7": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "ESA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "8": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "ESA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "9": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "ESA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "10": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "ESA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "17": {
+          "implementation": "c",
+          "owner": "ESA",
+          "telemetry": [
+            "ESA"
+          ],
+          "science": [],
+          "video": []
+        }
+      }
+    }
+  },
+  "transit": {
+    "elapsed": 3.767,
+    "workers": {
+      "1": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.27,
+        "rss": 9289728,
+        "peak_rss": 9289728,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "12": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9330688,
+        "peak_rss": 9330688,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "13": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9248768,
+        "peak_rss": 9248768,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "2": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.27,
+        "rss": 8957952,
+        "peak_rss": 8957952,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 5,
+        "transit": "ion",
+        "forwarded": 16
+      },
+      "3": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.53,
+        "rss": 9125888,
+        "peak_rss": 9125888,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 13
+      },
+      "4": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.53,
+        "rss": 9191424,
+        "peak_rss": 9191424,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 12
+      },
+      "5": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9134080,
+        "peak_rss": 9134080,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "6": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9043968,
+        "peak_rss": 9043968,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 2
+      },
+      "7": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.53,
+        "rss": 9052160,
+        "peak_rss": 9052160,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 23,
+        "transit": "hdtn",
+        "forwarded": 28
+      },
+      "8": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9166848,
+        "peak_rss": 9166848,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1,
+        "transit": "ud3tn",
+        "forwarded": 2
+      },
+      "9": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9232384,
+        "peak_rss": 9232384,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "10": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.0,
+        "rss": 9297920,
+        "peak_rss": 9297920,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 1
+      },
+      "11": {
+        "binary": "scenario_c",
+        "cpu_pct": 0.53,
+        "rss": 9117696,
+        "peak_rss": 9117696,
+        "threads": 1,
+        "held": 0,
+        "peak_held": 4
+      }
+    },
+    "generated": {
+      "1/NASA/telemetry": 2,
+      "1/NASA/science": 2,
+      "12/NASA/telemetry": 2,
+      "12/NASA/science": 2,
+      "13/NASA/telemetry": 2,
+      "13/NASA/science": 2,
+      "2/NASA/telemetry": 2,
+      "2/NASA/science": 2,
+      "3/NASA/telemetry": 2,
+      "3/NASA/science": 2,
+      "4/NASA/telemetry": 2,
+      "5/NASA/telemetry": 2,
+      "6/NASA/telemetry": 2,
+      "7/NASA/telemetry": 2,
+      "8/NASA/telemetry": 2,
+      "9/NASA/telemetry": 2,
+      "10/NASA/telemetry": 2,
+      "11/NASA/telemetry": 2
+    },
+    "delivered": {
+      "11/NASA/telemetry": 2,
+      "7/NASA/telemetry": 2,
+      "8/NASA/telemetry": 2,
+      "9/NASA/telemetry": 2,
+      "10/NASA/telemetry": 2,
+      "4/NASA/telemetry": 2,
+      "3/NASA/telemetry": 2,
+      "5/NASA/telemetry": 2,
+      "6/NASA/telemetry": 2,
+      "3/NASA/science": 2,
+      "2/NASA/telemetry": 2,
+      "2/NASA/science": 2,
+      "1/NASA/telemetry": 2,
+      "12/NASA/telemetry": 2,
+      "13/NASA/telemetry": 2,
+      "1/NASA/science": 2,
+      "12/NASA/science": 2,
+      "13/NASA/science": 2
+    },
+    "hop_bytes": {
+      "1-2": 2640,
+      "12-2": 2640,
+      "13-2": 2640,
+      "2-3": 10560,
+      "3-7": 1506,
+      "4-7": 12032,
+      "5-7": 306,
+      "6-7": 306,
+      "7-11": 14456,
+      "8-11": 306,
+      "9-11": 306,
+      "10-11": 306,
+      "2-1": 516,
+      "2-12": 516,
+      "2-13": 516,
+      "3-2": 2096,
+      "11-7": 3708,
+      "11-8": 266,
+      "11-9": 266,
+      "11-10": 266,
+      "3-4": 11726,
+      "4-3": 1322,
+      "7-4": 1588,
+      "7-3": 1322,
+      "7-5": 266,
+      "7-6": 266
+    },
+    "confirmations": 98,
+    "integrity": "ok",
+    "video_frames_per_suit": 0,
+    "latency_ms": {
+      "11/NASA/telemetry": [
+        0,
+        0.0,
+        0
+      ],
+      "7/NASA/telemetry": [
+        87.239,
+        126.234,
+        165.229
+      ],
+      "8/NASA/telemetry": [
+        91.213,
+        130.087,
+        168.96
+      ],
+      "9/NASA/telemetry": [
+        92.823,
+        133.007,
+        173.191
+      ],
+      "10/NASA/telemetry": [
+        94.311,
+        135.064,
+        175.817
+      ],
+      "4/NASA/telemetry": [
+        1281.946,
+        1289.803,
+        1297.66
+      ],
+      "3/NASA/telemetry": [
+        1294.059,
+        1299.534,
+        1305.01
+      ],
+      "5/NASA/telemetry": [
+        1304.052,
+        1309.16,
+        1314.269
+      ],
+      "6/NASA/telemetry": [
+        1319.719,
+        1325.073,
+        1330.427
+      ],
+      "3/NASA/science": [
+        1389.848,
+        1429.47,
+        1469.092
+      ],
+      "2/NASA/telemetry": [
+        1400.971,
+        1442.392,
+        1483.814
+      ],
+      "2/NASA/science": [
+        1446.575,
+        1500.078,
+        1553.581
+      ],
+      "1/NASA/telemetry": [
+        1460.648,
+        1514.094,
+        1567.54
+      ],
+      "12/NASA/telemetry": [
+        1482.667,
+        1535.608,
+        1588.55
+      ],
+      "13/NASA/telemetry": [
+        1499.062,
+        1555.105,
+        1611.149
+      ],
+      "1/NASA/science": [
+        1525.151,
+        1573.265,
+        1621.38
+      ],
+      "12/NASA/science": [
+        1538.549,
+        1584.438,
+        1630.326
+      ],
+      "13/NASA/science": [
+        1551.649,
+        1597.405,
+        1643.161
+      ]
+    },
+    "config": {
+      "seconds": 2,
+      "routing": "hybrid",
+      "nodes": {
+        "1": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "12": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "13": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "2": {
+          "implementation": "ion",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "3": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [
+            "NASA"
+          ],
+          "video": []
+        },
+        "4": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "5": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "6": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "7": {
+          "implementation": "hdtn",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "8": {
+          "implementation": "ud3tn",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "9": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "10": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        },
+        "11": {
+          "implementation": "c",
+          "owner": "NASA",
+          "telemetry": [
+            "NASA"
+          ],
+          "science": [],
+          "video": []
+        }
+      }
+    }
+  }
+}

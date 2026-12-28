@@ -9,6 +9,7 @@ G=${MOC_STORE:-/var/tmp/dtn-moc-guest-28}
 test -x "$M/lunar-live/pass.sh"
 target="$M/live-video13"
 test ! -e "$HOME/.config/systemd/user/lunar-video.service"
+test ! -e "$HOME/.config/systemd/user/lunar-scenarios.service"
 for i in 1 2 3; do
     for rate in 1600 2400; do
         test -s "cameras/$i-$rate.ivf" || { echo "Missing cameras/$i-$rate.ivf" >&2; exit 1; }
@@ -25,7 +26,7 @@ build_tool(){
 }
 tool_cli(){
  local dir="$1" action="$2"
- dc run --rm -T --no-deps -v "$dir:/openc3/local:z" -w /openc3/local openc3-cosmos-cmd-tlm-api ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.5.0.gem DEFAULT
+ dc run --rm -T --no-deps -v "$dir:/openc3/local:z" -w /openc3/local openc3-cosmos-cmd-tlm-api ruby /openc3/bin/openc3cli "$action" /openc3/local/openc3-cosmos-livevideo-1.6.0.gem DEFAULT
 }
 
 mkdir -p "$target/tool/tools/staticlivevideo"
@@ -35,7 +36,7 @@ build_tool "$target/tool"
 tool_cli "$target/tool" validate </dev/null
 tool_cli "$target/tool" load </dev/null
 curl -fsS http://127.0.0.1:2900/tools/staticlivevideo/index.html | cmp - crew/index.html
-install -m 600 crew/lunar-video.service "$HOME/.config/systemd/user/"
+install -m 600 crew/{lunar-video,lunar-scenarios}.service "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
-systemctl --user enable --now lunar-video.service
-systemctl --user is-active lunar-video dtn-moc
+systemctl --user enable --now lunar-video.service lunar-scenarios.service
+systemctl --user is-active lunar-video lunar-scenarios dtn-moc

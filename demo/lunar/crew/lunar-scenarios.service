@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Local lunar DTN scenario editor and native workers
+
+[Service]
+Type=simple
+WorkingDirectory=%h/dtn-moc/live-video13
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=HDTN_ROOT=/var/tmp/cla85.ibbVg1Fv/core ION_ROOT=%h/dtn-8c1c832/ion-install
+Environment=ION_LIBS=%h/dtn-8c1c832/ion-bsl/lib64:%h/dtn-8c1c832/confined/lib
+Environment=PATH=%h/dtn-moc/live-video13/runtime/micro/build/posix:/usr/local/bin:/usr/sbin:/usr/bin:/bin
+Environment=PYTHONPATH=%h/dtn-moc/live-video13/runtime/micro/python-ud3tn-utils:%h/dtn-moc/live-video13/runtime/micro/pyd3tn:%h/dtn-moc/live-video13:%h/dtn-moc/live-video13/runtime/src/demo:%h/dtn-moc/live-video13/runtime/src/scripts:%h/dtn-moc/live-video13/runtime/pylib:%h/dtn-8c1c832/bpsec-bplib-integration/.venv/lib/python3.12/site-packages
+ExecStart=/usr/bin/python3 -B crew/scenario_server.py
+Restart=on-failure
+NoNewPrivileges=true
+UMask=0077
+TasksMax=512
+MemoryMax=1G
+
+[Install]
+WantedBy=default.target

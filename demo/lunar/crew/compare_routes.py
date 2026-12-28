@@ -15,6 +15,11 @@ def check(path):
     """Require active spacecraft, actual payload forwarding and verified custody."""
     os.environ.update(LUNAR_NATIVE_AUX="1", LUNAR_REQUIRE_AUX_CUSTODY="1")
     run = reduce_case(path / "both_1")
+    raw = json.loads((path / "both_1/pass/metrics.json").read_text())
+    run["events"] = raw["events"]
+    run["extra_media"] = sum(row["repeated_media"] for row in raw["links"].values())
+    if "serializer" in raw:
+        run["serializer"] = raw["serializer"]
     routes = run["routing"]
     relays = set(routes["relays"])
     engine, mode, count = path.name.split("-")[:3]

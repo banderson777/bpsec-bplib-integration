@@ -70,7 +70,7 @@ follow the separate-terminal instructions below.
 
 [EPP for BP or LTP](docs/epp.md) and [LTP/UDP](docs/ltp.md) are disabled by default.
 
-[Start the COSMOS 4K30 simulation, watch three cameras and track bundles](docs/lunar-wall.md) · [Native TCPCL, BPSec and durable lunar reporting](docs/lunar-secure.md) · [Compare 1–6 relays and direct Earth links](docs/lunar-multipath.md) · [Continuous orbital visibility and playback](docs/lunar-visibility.md)
+[Start the COSMOS 4K30 simulation, watch three cameras and track bundles](docs/lunar-wall.md) · [Native TCPCL, BPSec and durable lunar reporting](docs/lunar-secure.md) · [Compare 1–6 relays and direct Earth links](docs/lunar-multipath.md) · [Continuous orbital visibility and playback](docs/lunar-visibility.md) · [Single-relay recovery](docs/lunar-recovery.md) · [Configure and launch lunar missions](docs/lunar-scenarios.md)
 
 [Three simultaneous 4K30 feeds across 13 lunar nodes with and without custody](docs/lunar13-triple.md)
 

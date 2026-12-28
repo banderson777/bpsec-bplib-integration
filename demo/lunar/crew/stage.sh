@@ -23,6 +23,7 @@ cp src/build/native/integration/libbplib_bsl_security.so "$target/runtime/src/bu
 cp mission/target/rust_bpnode_app.so "$target/runtime/mission/target/"
 cd "$LAB"
 cp crew/{audit_custody,native,adaptive,camera,receiver,downlink,tracker,server,channel,uhd_results,compare_adaptive,compare_stalls,compare_fps,compare_downlink,compare_routes,compare_triple,diagnostics,test_adaptive}.py crew/pass.sh "$target/crew/"
+cp crew/{scenario.py,scenario_server.py,scenario_bridge.py,scenario.html,lunar-scenarios.service,compare_telemetry.py,watch_wall.py} "$target/crew/"
 bash crew/build_aux.sh "$target"
 cp -r cameras "$target/"
 cp mission.py routing.py contact.py rtp.py "$target/"

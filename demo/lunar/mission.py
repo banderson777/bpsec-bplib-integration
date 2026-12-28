@@ -575,6 +575,8 @@ def report(work, sw, data, samples, peak, delivery, drain, count, domains):
         links=links,
         events=sw.events,
         peak_flight=sw.peak,
+        serializer=dict(window=sw.credits, budget_ms=sw.local_ms, peak_ms=sw.local_peak,
+                        wait_ms=sw.local_wait, repeat_ms={k:span(v) for k,v in sw.repeat_ms.items()}),
         contacts=sw.log,
         routing=dict(mode=rt.MODE, engine=rt.ENGINE, relays=rt.RELAYS, radius_km=rt.RADIUS,
                      continuous=rt.CONTINUOUS, time_scale=rt.SCALE if rt.CONTINUOUS else None,

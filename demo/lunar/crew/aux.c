@@ -17,7 +17,7 @@
 
 enum { MAX_ROWS = 512, BODY = 12288 };
 typedef unsigned char Byte;
-static const Byte eid[] = {0,10,20,30,40,41,42,70,80,43,44,50,11,12,45,46,47};
+static const Byte eid[] = {0,10,20,30,40,41,42,70,80,43,44,50,11,12,45,46,47,51,52};
 
 static uint64_t read64(const Byte *p)
 {
@@ -184,15 +184,24 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
         out[META+2] = row.peer;
         return reply(fd, out, META+3);
     }
+#ifdef SCENARIO
+    if ((cmd == 'S' || cmd == 'M' || cmd == 'T') && n > 2 && n <= BODY+2) {
+        row.meta.destination = in[1];
+        if (cmd == 'M') cmd = 'V';
+        size_t len = (size_t)n-2;
+        if (cmd == 'T') len = lunar_record(out+META+3, BODY, local, cmd, in+2, len);
+        else memcpy(out+META+3, in+2, len);
+#else
     if ((cmd == 'R' || cmd == 'T') && local != HOUSTON) {
         size_t len = lunar_record(out+META+3, BODY, local, cmd, in+1, n-1);
+#endif
         if (!len || len > BODY) return false;
         if (w->held == get16(w->config.slots)) {
             memset(out, 0, META+3);
             out[0] = 'X';
         } else {
             if (!originate(w, &row, out+META+3, len, cmd)) return false;
-            out[0] = 'Q';
+            out[0] = row.state == 1 ? 'D' : 'Q';
             put16(out+1, row.size);
             memcpy(out+3, &row.meta, META);
         }
@@ -227,12 +236,21 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
             row.meta = m;
             memcpy(row.digest, digest, HASH);
             if (!accept_data(w, &row, peer, wire, size, out+5)) return false;
-            out[0] = local == HOUSTON ? 'D' : 'Q';
+            out[0] = local == destination(&m) ? 'D' : 'Q';
         }
         put16(out+1, row.size);
         put16(out+3, row.ack_size);
         return reply(fd, out, 5+(out[0] == 'D' ? get16(m.length) : 0));
     }
+#ifdef SCENARIO
+    // The transparent router receives only the sealed bundle. Require the
+    // returned encrypted bytes to match the durable, peer-pinned copy.
+    if (cmd == 'E' && n > 10) {
+        if (lookup(w, read64(in+2), &row, false) != 1 || row.state || row.peer != peer ||
+            n-10 != row.size || CRYPTO_memcmp(row.wire,in+10,row.size)) return false;
+        return transmit(link,in+10,row.size) && reply(fd,(Byte *)"K",1);
+    }
+#endif
     if (n != 10) return false;
     uint64_t id = read64(in+2);
     if (lookup(w, id, &row, false) != 1) return false;
@@ -240,6 +258,10 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
         if (!row.peer && !update(w, id, peer, false)) return false;
         return SHA256(row.wire, row.size, out) && reply(fd,out,HASH);
     }
+#ifdef SCENARIO
+    if (cmd == 'W' && row.state == 0 && row.peer == peer)
+        return reply(fd,row.wire,row.size);
+#endif
     if (cmd == 'F' && row.state == 0 && row.peer == peer)
         return transmit(link,row.wire,row.size) && reply(fd,(Byte *)"K",1);
     if (cmd == 'A' && row.upstream == peer && row.ack_size)

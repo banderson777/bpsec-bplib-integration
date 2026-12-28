@@ -52,9 +52,17 @@ static size_t receive_link(Link *link, Byte *p, size_t cap)
 }
 #endif
 
-enum { NODES = 17, HOUSTON = 11, META = 19, LIMIT = BODY+384, HASH = 32 };
+enum { HOUSTON = 11, LIMIT = BODY+384, HASH = 32 };
+#ifdef SCENARIO
+enum { NODES = 19, META = 20 };
+#else
+enum { NODES = 17, META = 19 };
+#endif
 typedef struct {
     Byte kind, stamp[8], id[8], length[2];
+#ifdef SCENARIO
+    Byte destination;
+#endif
 } Meta;
 _Static_assert(sizeof(Meta) == META, "unexpected ticket padding");
 
@@ -68,12 +76,28 @@ static uint64_t dtn_now(void)
     return (now.tv_sec-946684800ULL)*1000 + now.tv_nsec/1000000;
 }
 
+static Byte destination(const Meta *m)
+{
+#ifdef SCENARIO
+    return m->destination;
+#else
+    (void)m;
+    return HOUSTON;
+#endif
+}
+
 static bool valid(const Meta *m)
 {
     uint64_t stamp = read64(m->stamp), now = dtn_now();
     unsigned origin = read64(m->id) >> 48;
-    return origin && origin < NODES && origin != HOUSTON && stamp && stamp <= now &&
-           now-stamp < 600000 && (m->kind == 'R' || m->kind == 'T') &&
+#ifdef SCENARIO
+    Byte dest = destination(m);
+    if (dest != 11 && dest != 17 && dest != 18) return false;
+    if (m->kind != 'T' && m->kind != 'S' && m->kind != 'V') return false;
+#else
+    if (origin == HOUSTON || (m->kind != 'R' && m->kind != 'T')) return false;
+#endif
+    return origin && origin < NODES && stamp && stamp <= now && now-stamp < 600000 &&
            get16(m->length) && get16(m->length) <= BODY;
 }
 
@@ -83,6 +107,9 @@ static size_t primary(Byte *start, const Meta *m, Byte source, Byte dest, bool s
 {
     Byte *p = start;
     Byte service = !signal && m->kind == 'T' ? 2 : 0;
+#ifdef SCENARIO
+    if (!signal && m->kind != 'T') service = m->kind == 'S' ? 3 : 4;
+#endif
     *p++ = 0x89;
     *p++ = 7;
     *p++ = service ? 0 : 2;
@@ -132,7 +159,7 @@ static Layout layout(Byte *out, const Meta *m, Byte holder, Byte responder, size
     Byte *p = out, number = responder ? 2 : 3;
     Byte source = responder ? responder : read64(m->id) >> 48;
     *p++ = 0x9f;
-    size_t n = primary(p, m, source, responder ? holder : HOUSTON, responder != 0);
+    size_t n = primary(p, m, source, responder ? holder : destination(m), responder != 0);
     l.aad[0] = 7;
     memcpy(l.aad+1, p, n);
     Byte headers[] = {1,1,0,12,number,1};
