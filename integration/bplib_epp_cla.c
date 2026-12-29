@@ -54,6 +54,12 @@ size_t BP_EppOffset(const uint8_t *packet, size_t size, unsigned expected)
  * socket restricts the source IP and port. No length prefix or reply. */
 #ifdef BPNODE_ENABLE_SPP
 #include "bplib_spp_cla.h"
+#include <pthread.h>
+
+/* One sending application namespace per process. Keep the counter across
+ * contact teardown and serialize successful handoffs sharing an APID. */
+static pthread_mutex_t spp_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint16_t spp_sequence[2047];
 
 typedef struct
 {
@@ -64,7 +70,7 @@ typedef struct
 struct BP_EppLink
 {
 #ifdef BPNODE_ENABLE_SPP
-    unsigned spp, apid, type, sequence;
+    unsigned spp, apid, type;
     BP_SppSlot *queue;
     unsigned slots, head, pending;
 #endif
@@ -144,11 +150,14 @@ int BP_EppSend(BP_EppLink *link, const void *wire, size_t size)
     if (link && link->spp)
     {
         if (size > BP_EPP_LINK_MAX) return -1;
+        if (pthread_mutex_lock(&spp_lock)) return -1;
+        uint16_t *sequence = &spp_sequence[link->apid];
         size_t n = BP_SppEncode(link->packet, sizeof(link->packet), link->apid, link->type,
-                                link->sequence, wire, size);
-        if (!n || send(link->fd, link->packet, n, 0) != (ssize_t)n) return -1;
-        link->sequence = (link->sequence + 1) & 16383u;
-        return 0;
+                                *sequence, wire, size);
+        int ok = n && send(link->fd, link->packet, n, 0) == (ssize_t)n;
+        if (ok) *sequence = (*sequence + 1) & 16383u;
+        pthread_mutex_unlock(&spp_lock);
+        return ok ? 0 : -1;
     }
 #endif
     uint8_t header[8];

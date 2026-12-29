@@ -66,7 +66,20 @@ static int managed_link(void)
     CHECK(BP_SppPrefetch(link) == 1);
     CHECK(BP_EppPoll(link, output, 3) == 1 && output[0] == 2);
     CHECK(send(peer, packet, 7, 0) == 7 && BP_SppPrefetch(link) == 1);
+    uint16_t local = BP_EppPort(link);
     BP_EppClose(link);
+    /* The same application reopens its channel. A failed handoff and a
+     * packet from a different APID must not advance counter 123. */
+    CHECK(!getsockname(peer, (struct sockaddr *)&addr, &len));
+    for (unsigned i = 0; i < 2; ++i) {
+        link = BP_EppOpen("127.0.0.1", local, "127.0.0.1", ntohs(addr.sin_port));
+        CHECK(link && !BP_SppConfigure(link, i ? 123 : 124, 0));
+        CHECK(BP_EppSend(link, "adu", 0) < 0);
+        CHECK(!BP_EppSend(link, "adu", 3));
+        CHECK(recv(peer, packet, sizeof(packet), 0) == 9);
+        CHECK(packet[3] == (i ? 2 : 0));
+        BP_EppClose(link);
+    }
     close(peer);
     return 0;
 }

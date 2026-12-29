@@ -1,0 +1,30 @@
+PASS five
+PASS mixed-security
+PASS expiration
+PASS storage
+PASS disconnect
+PASS restart
+PASS sqlite
+PASS hdtn
+PASS network
+PASS direct
+PASS appended
+PASS udp
+PASS source-udp
+PASS sink-udp
+PASS loss-udp
+PASS epp
+PASS source-epp
+PASS sink-epp
+PASS loss-epp
+PASS client4-udp
+PASS client4-epp
+FINISHED
+PASS: Rust endpoints with C peers, signed custody, exact delivery and zero outstanding custody (LTP/epp)
+PASS: Rust relay with C peers, signed custody, exact delivery and zero outstanding custody (LTP/epp)
+PASS: Rust source with C peers, signed custody, exact delivery and zero outstanding custody (LTP/epp)
+PASS: Rust sink with C peers, signed custody, exact delivery and zero outstanding custody (LTP/epp)
+PASS: Rust endpoints with C peers, signed custody, exact delivery and zero outstanding custody (LTP/udp)
+PASS: Rust relay with C peers, signed custody, exact delivery and zero outstanding custody (LTP/udp)
+PASS: Rust source with C peers, signed custody, exact delivery and zero outstanding custody (LTP/udp)
+PASS: Rust sink with C peers, signed custody, exact delivery and zero outstanding custody (LTP/udp)

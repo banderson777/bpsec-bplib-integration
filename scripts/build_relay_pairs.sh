@@ -36,7 +36,7 @@ from pathlib import Path
 p=Path("integration/bplib_ltp_cla.c")
 s=p.read_text().replace('static int transmit(int fd,', '''static struct sockaddr_in ion_peer;
 static int transmit(int fd,''').replace('    struct msghdr msg = {.msg_iov = vec,', '''    if (!dest && ion_peer.sin_port) dest = &ion_peer;
-    struct msghdr msg = {.msg_iov = vec,''').replace('    return (id >> 1) + 1;', '''    return (id >> (getenv("LAB_ION_REPORT_PORT") ? 33 : 1)) + 1;''').replace('    if (bind(fd, (struct sockaddr *)&local, sizeof(local)) == 0 &&', '''    const char *report_port = getenv("LAB_ION_REPORT_PORT");
+    struct msghdr msg = {.msg_iov = vec,''').replace('initial(UINT32_MAX)', 'initial(getenv("LAB_ION_REPORT_PORT") ? INT32_MAX : UINT32_MAX)').replace('    if (bind(fd, (struct sockaddr *)&local, sizeof(local)) == 0 &&', '''    const char *report_port = getenv("LAB_ION_REPORT_PORT");
     if (report_port)
     {
         ion_peer = addr;
@@ -45,15 +45,14 @@ static int transmit(int fd,''').replace('    struct msghdr msg = {.msg_iov = vec
     if (bind(fd, (struct sockaddr *)&local, sizeof(local)) == 0 &&''')
 p.write_text(s)
 p=Path("rust/src/ltp.rs")
-s=p.read_text().replace('    Ok((u64::from_ne_bytes(bytes) >> 1) + 1)', '''    let shift = if std::env::var_os("LAB_ION_REPORT_PORT").is_some() { 33 } else { 1 };
-    Ok((u64::from_ne_bytes(bytes) >> shift) + 1)''')
+s=p.read_text().replace("initial(u32::MAX)?", 'initial(if std::env::var_os("LAB_ION_REPORT_PORT").is_some() {i32::MAX as u32} else {u32::MAX})?')
 # Bind/connect only on first use, but make the lab send adapter visible
 # for both new and reused sockets. Leave unrelated functions untouched.
 start=s.index('fn exchange(')
 end=s.index('struct Block {', start)
 body=s[start:end]
 connect='        socket.connect(peer)?;'
-ready='    let session = random_id()?;'
+ready='    let session = session_id()?;'
 assert body.count(connect)==body.count(ready)==1
 body=body.replace(connect, '''        let mut reports = peer;
         if let Ok(value) = std::env::var("LAB_ION_REPORT_PORT") {

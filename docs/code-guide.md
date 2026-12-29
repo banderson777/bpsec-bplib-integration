@@ -110,6 +110,8 @@ databases are outside this inventory.
 | `integration/bplib_ltp_cla.h` | Optional [LTP](ltp.md) induct lifecycle and sender API |
 | `integration/bplib_ltp_cla.c` | Bounded all-red UDP exchange, socket readiness, checkpoint replay and report matching |
 | `integration/ltp_test_peer.c` | Loopback C peer for the native Rust Software Bus test |
+| `scripts/check_packet_bindings.sh` | Build and run the [LTP and SPP checks](packet-profile.md), including service 4 and APID continuity |
+| `demo/test_ltp_requirements.py` | Independent LTP wire peer for reports, extensions, cancellation and multi-bundle admissions |
 | `demo/test_lunar_ltp.py` | [Delayed LTP](ltp-lunar.md) mixed transport supervisor and native duplex data/custody impairment link |
 | `integration/test_ltp.py` | Independent wire, admission, refusal, retry and size checks |
 | `integration/bplib_tcp_cla.h` | Protocol configuration, context lifetime, public transport API |

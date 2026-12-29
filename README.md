@@ -74,6 +74,8 @@ follow the separate-terminal instructions below.
 
 ## Further reading
 
+[LTP client services, SPP sequence counts and conformance limits](docs/packet-profile.md) · [AlmaLinux qualification and test results](docs/alma-packet-qualification.md)
+
 [Mixed C and Rust protected LTP tests](docs/ltp-interop.md) · [Lunar LTP timers, segmentation and outage tests](docs/ltp-lunar.md)
 
 [EPP for BP or LTP](docs/epp.md) and [LTP/UDP](docs/ltp.md) are disabled by default.

@@ -69,6 +69,10 @@ void BP_LtpFinish(BP_LtpRx *rx, int accepted);
  * On failure some frames may have arrived. Never release BP custody here. */
 #define BP_LTP_WINDOW_MAX 16u
 typedef struct { const void *wire; size_t size; } BP_LtpFrame;
+/** Service 4 only. Wrap 1..16 already serialized bundles as a CBOR sequence. */
+int BP_LtpTransferBundles(int epp, const char *ip, uint16_t port, uint64_t engine,
+                          const BP_LtpFrame *frames, unsigned count, const BP_LtpOptions *options,
+                          BP_LtpGate gate, void *context);
 int BP_LtpSendWindow(int epp, const char *ip, uint16_t port, uint64_t engine,
                      const BP_LtpFrame *frames, unsigned count, unsigned timeout_ms, unsigned *repeats);
 
