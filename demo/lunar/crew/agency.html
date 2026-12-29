@@ -12,43 +12,108 @@ figcaption,.meta{padding:10px 12px}canvas{width:100%;display:block;background:#0
 #network span{background:#152a3d;border:1px solid #29465a;border-radius:5px;font-size:12px;padding:6px 9px}
 #network span.rust{color:#ffc390}#network span.c{color:#99dcff}
 #progress,.meta{font-variant-numeric:tabular-nums}#progress{margin-top:10px}
+#routes{font-size:13px;line-height:1.7;color:#bad5e7;margin:10px 0}
+#routes strong,summary{color:#70e9cf}summary{cursor:pointer}
+details{margin-top:14px}#hops{max-height:17em;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{padding:5px 9px;text-align:right;border-bottom:1px solid #29465a}
+th{position:sticky;top:0;background:#132338}td:first-child,th:first-child{text-align:left}
 </style></head><body>
 <header><h2>Agency downlinks &nbsp; <span id="stage" role="status">Waiting</span></h2>
 <a href="/" target="_blank" rel="noopener">Configure &amp; launch ↗</a></header>
 <div id="progress">Choose a flight and select video destinations in the scenario console.</div>
-<section id="streams"></section><div id="network"></div>
+<section id="streams"></section><div id="routes"></div><div id="network"></div>
+<details id="counts"><summary>Confirmed transfers by hop</summary>
+<p>Running totals after each commit. A video frame can span multiple bundles. Custody signals travel in the reverse direction. Local deliveries have no hop.</p>
+<div id="hops"><table><thead><tr><th>From → To</th><th>Video</th><th>Science</th><th>Telemetry</th><th>Custody</th></tr></thead><tbody id="accepted"></tbody></table></div>
+</details>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), dest={NASA:11,ESA:17,JAXA:18}, sources=[1,12,13];
 let token, active=false;
 function add(parent,type,label){const e=document.createElement(type);e.textContent=label??'';parent.append(e);return e}
-async function view(run,key,suit,agency){
+function view(run,key,suit,agency){
  const panel=add($('streams'),'figure'),top=add(panel,'figcaption');
  add(top,'strong','Suit '+suit+' → '+agency);const state=add(top,'b','Acquiring');
  const canvas=add(panel,'canvas');canvas.width=1920;canvas.height=1080;
- const ctx=canvas.getContext('2d'),bottom=add(panel,'div');bottom.className='meta';
+ const ctx=canvas.getContext('2d',{alpha:false});
+ const bottom=add(panel,'div');bottom.className='meta';
  add(bottom,'small','4K30 · 1080p preview');const num=add(bottom,'small','Waiting');
- let frame=0,draws=0,last=0;
  panel.dataset.key=key;
- async function paint(){
-  if(run!==token)return;
-  const began=performance.now();
+ let frame=0,draws=0,last=0,drained=false,started=false;
+ const ready=[]; // At most three decoded images and one fetch per subscription.
+ function paint(){
+  if(run!==token){ready.forEach(x=>x.image.close());return}
+  const next=ready.shift();
+  if(next){
+   const {image,id,began,fetched,decoded}=next;
+   ctx.drawImage(image,0,0);image.close();
+   last=performance.now();
+   // Trace a finite campaign, without retaining any image or payload bytes.
+   (panel.trace??=[]).push([id,began,fetched,decoded,last]);
+   panel.dataset.frame=id;panel.dataset.draws=++draws;num.textContent='Frame '+id;
+  }
+  if(drained&&!ready.length){state.textContent='Ended';return}
+  const label=!last?'Acquiring':performance.now()-last>300?'Buffering':'Live';
+  if(state.textContent!==label)state.textContent=label;
+  setTimeout(paint,next?Math.max(1,55-(performance.now()-last)):8);
+ }
+ async function read(){
+  if(run!==token||drained)return;
+  if(ready.length>=3){setTimeout(read,15);return}
+  const began=performance.now(),ending=!active;
+  let delay=10, image;
   try{
    const r=await fetch('/frame/'+run+'/'+key+'/'+frame);
    if(r.status===200){
-    const image=await createImageBitmap(await r.blob());
+    const blob=await r.blob(),fetched=performance.now();
+    image=await createImageBitmap(blob);
     if(run!==token){image.close();return}
-    ctx.drawImage(image,0,0);image.close();
-    frame=Number(r.headers.get('X-Frame'));last=performance.now();
-    panel.dataset.frame=frame;panel.dataset.draws=++draws;num.textContent='Frame '+frame;
-   }
-   state.textContent=!active?'Ended':!frame?'Acquiring':performance.now()-last>600?'Buffering':'Live';
-   if(!active&&frame&&r.status===204)return;
-  }catch(e){state.textContent='Reconnecting'}
-  // Include fetch and bitmap decode in the preview interval. Never overlap requests.
-  setTimeout(paint,active?Math.max(1,50-(performance.now()-began)):600);
+    frame=Number(r.headers.get('X-Frame'));
+    ready.push({image,id:frame,began,fetched,decoded:performance.now()});
+    // Prime once while the next two previews are fetched. Never replay frames.
+    if(!started){started=true;setTimeout(paint,140)}
+    delay=Math.max(1,(ready.length>=2?50:34)-(performance.now()-began));
+   }else if(r.status===204&&ending){drained=true;return}
+   else if(!r.ok){state.textContent='Reconnecting';delay=200}
+   else if(!frame)delay=75;
+  }catch(e){if(image)image.close();state.textContent='Reconnecting';delay=100}
+  setTimeout(read,delay);
  }
- setTimeout(paint,(suit-1)*16);
+ setTimeout(read,(suit-1)*16);
+}
+const names={1:'Suit 1',2:'Rover',3:'Moonbase',4:'Orbiter 1',5:'Orbiter 2',6:'Orbiter 3',
+ 7:'White Sands',8:'Germany',9:'Spain',10:'Canberra',11:'NASA',12:'Suit 2',13:'Suit 3',
+ 14:'Orbiter 4',15:'Orbiter 5',16:'Orbiter 6',17:'ESA',18:'JAXA'};
+let receipts={},routeText='';
+const hopRows=new Map(),byNode=new Intl.Collator('en',{numeric:true});
+function showCounts(){
+ if(!$('counts').open)return;
+ let changed=false;
+ for(const edge of Object.keys(receipts)){
+  if(!hopRows.has(edge)){
+   const tr=document.createElement('tr');
+   add(tr,'td',edge.split('-').map(n=>names[n]).join(' → '));
+   for(let i=0;i<4;i++)add(tr,'td','0');
+   hopRows.set(edge,tr);changed=true;
+  }
+  const tr=hopRows.get(edge);
+  ['video','science','telemetry','custody'].forEach((key,i)=>{
+   const cell=tr.cells[i+1],value=String(receipts[edge][key]||0);
+   if(cell.textContent!==value)cell.textContent=value;
+  });
+ }
+ if(changed)$('accepted').replaceChildren(...[...hopRows.keys()].sort(byNode.compare).map(k=>hopRows.get(k)));
+}
+$('counts').ontoggle=showCounts;
+function showRoutes(r){
+ const routes=Object.values(r.latest_video||{}).map(path=>path.map(n=>names[n]).join(' → ')).sort();
+ receipts=r.receipts||{};showCounts();
+ if(routeText===routes.join('|'))return;
+ routeText=routes.join('|');
+ $('routes').replaceChildren();
+ if(routes.length)add($('routes'),'strong','Latest delivered video bundle per feed');
+ for(const route of routes)add($('routes'),'div',route);
 }
 async function poll(){
  try{
@@ -56,7 +121,7 @@ async function poll(){
   active=status.state==='running';
   $('stage').textContent=status.flight?status.state:status.state==='failed'?'failed':'awaiting flight';
   if(status.run!==token){
-   token=status.run;$('streams').replaceChildren();$('network').replaceChildren();
+   token=status.run;hopRows.clear();$('accepted').replaceChildren();showRoutes({});$('streams').replaceChildren();$('network').replaceChildren();
    if(status.flight){
     for(const [n,row] of Object.entries(status.config.nodes)){
      for(const a of row.video)view(token,n+'-'+dest[a],sources.indexOf(+n)+1,a);
@@ -68,6 +133,7 @@ async function poll(){
   if(!status.flight)$('progress').textContent=status.error||'Choose a flight and select video destinations in the scenario console.';
   else if(!r)$('progress').textContent='Starting flight applications…';
   else{
+   showRoutes(r);
    const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
    $('progress').textContent=Object.keys(r.workers).length+' nodes · '+r.elapsed+' s · '+sum(r.delivered)+' / '+sum(r.generated)+' received · '+r.confirmations+' custody releases';
    for(const [n,w] of Object.entries(r.workers))$('n'+n).title=w.binary+' · CPU '+w.cpu_pct+'% · '+w.held+' held';

@@ -22,6 +22,14 @@ payloads, and BPNode runs inside NASA's core Flight System (cFS).
 Use the five-node lab to see how data moves from a source through three
 relays to a destination when links come and go.
 
+## Choose a lab
+
+**[User guide and setup checklist](docs/user-guide.md)** · [Configure a mission](docs/lunar-scenarios.md) · [Read the Firefox measurements](docs/lunar-firefox.md)
+
+- **First transfer on a new machine** — follow the five-node quick start below.
+- **Installed AlmaLinux lab** — open [COSMOS](http://127.0.0.1:2900/) inside the VM, select **Live Video → Agency video → Configure & launch**, then [run the 18-node mission](docs/user-guide.md#run-the-18-node-mission).
+- **Without COSMOS** — use the [scenario console](http://127.0.0.1:46882/) and [agency viewer](http://127.0.0.1:46882/video) on the staged guest.
+
 ## What the C version supports
 
 - **Protected transfers.** The source protects the payload and the destination

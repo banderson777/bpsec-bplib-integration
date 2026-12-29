@@ -242,9 +242,24 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                         raise RuntimeError("Agency run failed")
                     if row["state"]=="running" or rows:
                         rows.append(row)
-                    if rows and row["state"]=="complete":
+                    if rows and row["state"]=="complete" and js("""
+                        return [...document.querySelectorAll('figure b')].every(x=>x.textContent==='Ended')
+                    """):
                         break
                 rows[-1]['draws']=js("return window.drawStats")
+                rows[-1]['trace']=js("return Object.fromEntries([...document.querySelectorAll('figure')].map(p=>[p.dataset.key,p.trace]))")
+                js("document.querySelector('#counts').open=true")
+                time.sleep(.2)
+                rows[-1]["display"]=js("""
+                    return {images:[...document.querySelectorAll('figure canvas')].map(i=>[
+                                 !!i.getContext('2d'),i.width,i.height]),
+                            routes:[...document.querySelectorAll('#routes div')].map(i=>i.textContent),
+                            totals:[1,2,3,4].map(i=>[...document.querySelectorAll('#accepted tr')]
+                                 .reduce((n,tr)=>n+Number(tr.cells[i].textContent),0))}
+                """)
+                assert rows[-1]["display"]["images"]==[[True,1920,1080]]*3
+                assert len(rows[-1]["display"]["routes"])==3
+                assert sum(rows[-1]["display"]["totals"][:3])==rows[-1]["display"]["totals"][3]>0
                 pathlib.Path(os.environ["T"],"agency-wall.json").write_text(json.dumps(rows,indent=2)+"\n")
                 assert rows and rows[-1]["state"]=="complete"
                 assert {x[0] for x in rows[-1]["panels"]}=={"1-11","12-17","13-18"}

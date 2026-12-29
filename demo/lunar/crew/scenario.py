@@ -214,6 +214,46 @@ def playback_target(config, video, nodes, radio):
     return 2500 if rates and offered>0.9*min(rates) else 2250
 
 
+class Receipts:
+    """Follow accepted data by record identity, separately from link reservations."""
+
+    def __init__(self):
+        self.active = {}
+        self.links = defaultdict(Counter)
+        self.routes = Counter()
+        self.latest = {}
+
+    def accept(self, ticket, sender, receiver, delivered):
+        """Advance a chain only after the receiving application accepts the record."""
+        path = self.active.pop(ticket.identity, (ticket.source,))
+        if path[-1]!=sender or receiver in path or delivered!=(receiver==ticket.meta[19]):
+            raise RuntimeError("Discontinuous bundle route")
+        path += (receiver,)
+        kind = KINDS[ticket.kind]
+        self.links[f"{sender}-{receiver}"][kind] += 1
+        if not delivered:
+            self.active[ticket.identity] = path
+            return
+        route = "-".join(map(str,path))
+        self.routes[kind+"/"+route] += 1
+        if ticket.kind=="V":
+            self.latest[f"{ticket.source}-{receiver}"] = path
+
+    def release(self, sender, receiver):
+        """Count the return only when the prior holder authenticates it."""
+        self.links[f"{sender}-{receiver}"]["custody"] += 1
+
+    def check(self, edges, records):
+        """Reconcile complete routes, actual exchanges and reverse custody totals."""
+        if self.active or sum(self.routes.values())!=records or set(self.links)!=set(edges):
+            raise RuntimeError("Incomplete hop receipts")
+        for edge,row in self.links.items():
+            a,b=edge.split("-")
+            if (edges[edge]["count"]!=sum(row.values()) or
+                    sum(row.values())-row["custody"]!=self.links[f"{b}-{a}"]["custody"]):
+                raise RuntimeError("Inconsistent reverse custody counts")
+
+
 class Network:
     """Keep plaintext out of the relays and use the pass clock for propagation."""
 
@@ -269,6 +309,7 @@ class Network:
         self.dirty = set()
         self.commits = []
         self.hops = defaultdict(list)
+        self.receipts = Receipts()
         self.useful = Counter()
         self.sent = Counter()
         self.samples = defaultdict(list)
@@ -452,6 +493,7 @@ class Network:
                 if r!=b"K":
                     raise RuntimeError("Rejected custody signal")
                 self.used[j]-=1
+                self.receipts.release(i,j)
                 self.confirmed+=1
                 continue
             state,size,ack=struct.unpack(">cHH",r[:5])
@@ -468,6 +510,7 @@ class Network:
                 self.pending[j].append(t._replace(size=size))
             else:
                 raise RuntimeError("Invalid native handoff")
+            self.receipts.accept(t,i,j,state==b"D")
             self.traffic[f"{j}-{i}"]+=ack
             finish=self.radio.book(j,i,ack,self.radio.quote(j,i,ack,now))
             self.sent[j,i,t.identity,False]=now
@@ -495,6 +538,7 @@ class Network:
         for i,router in self.forwarders.items():
             nodes[i].update(transit=router.name,forwarded=router.count)
         return dict(elapsed=round(elapsed,3),workers=nodes,generated=self.generated,delivered=self.delivered,
+                    receipts=self.receipts.links,latest_video=self.receipts.latest,
                     bands=self.radio.stats,hop_bytes=self.traffic,confirmations=self.confirmed)
 
     def run(self, seconds, progress):
@@ -568,6 +612,9 @@ class Network:
                                  delay_ms=span(self.hops[edge]),count=len(self.hops[edge]),
                                  efficiency_pct=round(self.useful[edge]*100/
                                      (self.traffic[edge]+self.traffic[rev]),3))
+        local=sum(self.delivered[f"{i}/{name}/telemetry"] for name,i in MOC.items())
+        self.receipts.check(edges,sum(self.delivered.values())-local)
+        result["routes"]=self.receipts.routes
         if self.sent or self.dirty or sum(map(len,self.hops.values()))!=2*self.confirmed:
             raise RuntimeError("Incomplete hop accounting")
         if self.full:

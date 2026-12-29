@@ -1,5 +1,7 @@
 # Lunar scenario console
 
+[Lab user guide](user-guide.md) · [Agency hop counts and Firefox timing](lunar-firefox.md)
+
 SPDX-License-Identifier: Apache-2.0
 
 ## Run a mission

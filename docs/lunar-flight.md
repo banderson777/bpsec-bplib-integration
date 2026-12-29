@@ -1,5 +1,7 @@
 # Three agency downlinks on AlmaLinux
 
+[Lab user guide](user-guide.md) · [Agency hop counts and Firefox timing](lunar-firefox.md)
+
 SPDX-License-Identifier: Apache-2.0
 
 For current mixed-link operation, see the [5 Mbps playback fix, results and reproduction steps](lunar-playback.md). The measurements below predate the fix.

@@ -56,11 +56,18 @@ def launch(config, full, run):
 class Handler(BaseHTTPRequestHandler):
     """Reject cross-origin launches, arbitrary file paths and overlapping campaigns."""
 
+    # Keep same-origin frame polling on reusable loopback connections.
+    protocol_version="HTTP/1.1"
+    disable_nagle_algorithm=True
+    timeout=5
+
     def reply(self, code, value):
         """Return a bounded local response and prevent stale status."""
+        self.close_connection=True
         html = isinstance(value,bytes)
         body = value if html else json.dumps(value).encode()
         self.send_response(code)
+        self.send_header("Connection","close")
         self.send_header("Content-Type",("text/html" if html else "application/json")+"; charset=utf-8")
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
@@ -96,7 +103,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type","image/jpeg")
             self.send_header("X-Frame",str(frame))
             self.send_header("Cache-Control","no-store")
-            self.send_header("Content-Length",str(len(image)-4 if fresh else 0))
+            if fresh:
+                self.send_header("Content-Length",str(len(image)-4))
             self.end_headers()
             if fresh:
                 try:

@@ -1,5 +1,7 @@
 # Operator guide for the Houston video wall
 
+[Lab user guide](user-guide.md) · [Agency hop counts and Firefox timing](lunar-firefox.md)
+
 Use **Scenario console** in Live Video or [open the standalone launcher](http://127.0.0.1:46882/) on the VM to configure individual implementations, relay owners and agency recipients. For [custom runs](lunar-scenarios.md), choose **Agency video** and follow the [three-agency instructions](lunar-flight.md). The Houston wall below keeps its separate flight profile. See the [single-relay recovery results](lunar-recovery.md).
 
 ## Start the simulation

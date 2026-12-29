@@ -1,5 +1,7 @@
 # Live 4K30 playback at a 5 Mbps station limit
 
+[Lab user guide](user-guide.md) · [Agency hop counts and Firefox timing](lunar-firefox.md)
+
 SPDX-License-Identifier: Apache-2.0
 
 **Worst server gap fell from 367.2 ms in the matched baseline to 80.3 and 116.4 ms in the final runs.** Only two of the 5,394 final intervals exceeded 100 ms. The original 309 ms interruption did not recur in either run. Playback began at 2.50 s instead of 2.25 s. Average video chunk latency fell from 5.50 s to 1.55–1.60 s. Network goodput rose 22.6% to 5.05 Mbps.

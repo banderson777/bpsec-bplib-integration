@@ -200,3 +200,36 @@ class Downlinks(unittest.TestCase):
                 wait.assert_called_with(0)
                 self.assertEqual(path.read_bytes(),struct.pack(">I",32)+b"late")
                 self.assertFalse(path.with_suffix(".tmp").exists())
+
+class ChainTests(unittest.TestCase):
+    """Only application responses can advance a route and its reverse release counts."""
+
+    def setUp(self):
+        """One data bundle, a rover and a receiving MOC."""
+        from crew.scenario import Receipts
+        from crew.native import Ticket
+        self.audit=Receipts()
+        self.packet=Ticket(bytes(19)+bytes([11]),1,"V",0,128)
+        self.edges={k:{"count":1} for k in ("1-2","2-11","2-1","11-2")}
+
+    def test_receiver_chain(self):
+        """Reconcile hops even if the first custody reply is the last to return."""
+        a=self.audit
+        a.accept(self.packet,1,2,False)
+        self.assertFalse(a.latest)
+        a.accept(self.packet,2,11,True)
+        a.release(11,2)
+        with self.assertRaises(RuntimeError):
+            a.check(self.edges,1)
+        a.release(2,1)
+        a.check(self.edges,1)
+        self.assertEqual(a.latest["1-11"],(1,2,11))
+        self.assertEqual(a.routes,{"video/1-2-11":1})
+        self.assertEqual(a.links["11-2"],{"custody":1})
+
+    def test_discontinuity(self):
+        """Reject a skipped hop, a loop or delivery at the wrong destination."""
+        for i,j,done in [(1,11,True),(2,1,False),(2,3,True),(2,11,False)]:
+            self.audit.accept(self.packet,1,2,False)
+            with self.assertRaises(RuntimeError):
+                self.audit.accept(self.packet,i,j,done)
