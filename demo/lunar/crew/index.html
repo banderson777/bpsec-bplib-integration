@@ -73,8 +73,10 @@ a{color:var(--mint)}.hint{font-size:13px;margin:10px 0}
 <div><small>HOUSTON MOC &nbsp; / &nbsp; LUNAR EVA</small><h1>Live Video</h1></div>
 <div class="controls"><span id="summary" class="status" role="status">Ready to start</span>
 <a href="http://127.0.0.1:46882/" target="_blank" rel="noopener" style="color:var(--mint)">Scenario console ↗</a>
+<button id="agency" aria-pressed="false">Agency video</button>
 <button id="toggle" aria-pressed="false">Start simulation</button></div>
 </header>
+<iframe id="agencyPanel" title="NASA, ESA and JAXA live downlinks" hidden style="width:100%;height:83vh;border:0"></iframe>
 <div class="launch" role="group" aria-label="Moonbase configuration">
 <label>Orbital relays <select id="relays"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label>
 <label>Routing <select id="routing">
@@ -552,5 +554,16 @@ toggle.onclick=()=>{
   }
 };
 window.addEventListener('pagehide',()=>{active=false;generation++;controller?.abort()});
+$('agency').onclick=()=>{
+ const panel=$('agencyPanel'),show=panel.hidden;
+ if(show&&toggle.getAttribute('aria-pressed')==='true')toggle.click();
+ for(let s=panel.nextElementSibling;s;s=s.nextElementSibling)s.style.display=show?'none':'';
+ panel.hidden=!show;
+ panel.src=show?'http://127.0.0.1:46882/video':'about:blank';
+ $('agency').setAttribute('aria-pressed',String(show));
+ $('agency').textContent=show?'Houston video':'Agency video';
+ toggle.hidden=show;summary.hidden=show;
+ document.querySelector('header small').textContent=show?'MULTI-AGENCY MOC  /  LUNAR EVA':'HOUSTON MOC  /  LUNAR EVA';
+};
 </script>
 </html>

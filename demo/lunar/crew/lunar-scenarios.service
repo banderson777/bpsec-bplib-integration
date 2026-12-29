@@ -14,8 +14,8 @@ ExecStart=/usr/bin/python3 -B crew/scenario_server.py
 Restart=on-failure
 NoNewPrivileges=true
 UMask=0077
-TasksMax=512
-MemoryMax=1G
+TasksMax=1024
+MemoryMax=2G
 
 [Install]
 WantedBy=default.target

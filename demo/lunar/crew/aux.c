@@ -129,6 +129,9 @@ static Byte *ipn(Byte *p, Byte id, Byte service)
 }
 
 #include "wire.h"
+#ifdef SCENARIO
+#include "agency_transport.h"
+#endif
 #include "custody.h"
 
 static int reply(int fd, const Byte *p, size_t len)
@@ -166,6 +169,17 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
     Row row = {0};
     Byte out[LIMIT], wire[LIMIT];
     Byte cmd = in[0], local = w->config.node;
+#ifdef FLIGHT
+    // The scheduler cannot send a newly pinned offer or its custody signal
+    // until every participant has returned a successful FULL commit barrier.
+    if (cmd == 'G' && n == 1) {
+        if (!sqlite3_get_autocommit(w->db) &&
+            sqlite3_exec(w->db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK) return false;
+        return reply(fd, (Byte *)"K", 1);
+    }
+    if (strchr("SMTIPV", cmd) && sqlite3_get_autocommit(w->db) &&
+        sqlite3_exec(w->db, "BEGIN IMMEDIATE", NULL, NULL, NULL) != SQLITE_OK) return false;
+#endif
     if (cmd == 'U' && n == 1) {
         struct timespec cpu;
         if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu)) return false;
@@ -216,15 +230,50 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
         w->links[peer] = connect_link(tcp, eid[local], eid[peer], local < peer);
         return w->links[peer] && reply(fd, (Byte *)"K", 1);
     }
+#ifdef SCENARIO
+    if (cmd=='Z' && n==6 && in[2]<=1 && in[3]>0 && in[3]<=LTP_EPP) {
+        AgencyLink *a = &w->paths[peer][in[2]];
+        if (a->kind) return false;
+        a->kind=in[3];
+        if (a->kind>=LTP) {
+            if (!in[2]) {
+                a->engine=eid[local];
+                a->port=get16(in+4);
+                return a->port && reply(fd,(Byte *)"K",1);
+            }
+            a->rx = a->kind==LTP ? BP_LtpOpen("127.0.0.1",0,"127.0.0.1",eid[peer]) :
+                                  BP_LtpOpenEpp("127.0.0.1",0,"127.0.0.1",eid[peer]);
+            if (!a->rx) return false;
+            put16(out,BP_LtpPort(a->rx));
+            return reply(fd,out,2);
+        }
+        a->fd=take_socket(fd);
+        struct timeval timeout = {2,0};
+        return a->fd>=0 &&
+               !setsockopt(a->fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout) &&
+               !setsockopt(a->fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout) &&
+               reply(fd,(Byte *)"K",1);
+    }
+    if (!link && !(w->paths[peer][0].kind && w->paths[peer][1].kind)) return false;
+#define SEND_OFFER(p, size) agency_send(&w->paths[peer][0],link,p,size)
+#define READ_OFFER() agency_recv(&w->paths[peer][1],link,wire,sizeof wire)
+#else
     if (!link) return false;
+#define SEND_OFFER(p, size) transmit(link,p,size)
+#define READ_OFFER() receive_link(link,wire,sizeof wire)
+#endif
     if (cmd == 'I' && n == 2+META+HASH) {
         Meta m;
         memcpy(&m, in+2, META);
         if (!valid(&m)) return false;
-        size_t size = receive_link(link, wire, sizeof wire);
+        size_t size = READ_OFFER();
         Byte digest[HASH];
         if (!size || !SHA256(wire, size, digest) ||
             CRYPTO_memcmp(digest, in+2+META, HASH)) return false;
+#ifdef FLIGHT
+        extern bool Agency_Check(Byte *, size_t, unsigned, unsigned);
+        if (!Agency_Check(wire, size, eid[read64(m.id)>>48], eid[destination(&m)])) return false;
+#endif
         int found = lookup(w, read64(m.id), &row, false);
         if (found < 0) return false;
         if (found) {
@@ -248,7 +297,7 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
     if (cmd == 'E' && n > 10) {
         if (lookup(w, read64(in+2), &row, false) != 1 || row.state || row.peer != peer ||
             n-10 != row.size || CRYPTO_memcmp(row.wire,in+10,row.size)) return false;
-        return transmit(link,in+10,row.size) && reply(fd,(Byte *)"K",1);
+        return SEND_OFFER(in+10,row.size) && reply(fd,(Byte *)"K",1);
     }
 #endif
     if (n != 10) return false;
@@ -263,11 +312,11 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
         return reply(fd,row.wire,row.size);
 #endif
     if (cmd == 'F' && row.state == 0 && row.peer == peer)
-        return transmit(link,row.wire,row.size) && reply(fd,(Byte *)"K",1);
+        return SEND_OFFER(row.wire,row.size) && reply(fd,(Byte *)"K",1);
     if (cmd == 'A' && row.upstream == peer && row.ack_size)
-        return transmit(link,row.ack,row.ack_size) && reply(fd,(Byte *)"K",1);
+        return SEND_OFFER(row.ack,row.ack_size) && reply(fd,(Byte *)"K",1);
     if (cmd == 'V') {
-        size_t size = receive_link(link, wire, sizeof wire);
+        size_t size = READ_OFFER();
         return size && release_data(w, &row, peer, wire, size) && reply(fd,(Byte *)"K",1);
     }
     return false;
@@ -286,6 +335,21 @@ static int serve(int fd)
     const char *path = (char *)in + sizeof w.config;
     if (!w.config.node || w.config.node >= NODES || get16(w.config.slots) < 1 ||
         get16(w.config.slots) > 2048 || *path != '/' || !open_store(&w,path)) goto done;
+#ifdef SCENARIO
+    const char *capacity = getenv("AGENCY_STORAGE_MIB");
+    if (capacity) {
+        unsigned long mib = strtoul(capacity,NULL,10);
+        if (!mib || mib>1048576) goto done;
+        char sql[96];
+        snprintf(sql,sizeof sql,"PRAGMA max_page_count=%lu",mib*256);
+        sqlite3_stmt *limit = NULL;
+        bool set = sqlite3_prepare_v2(w.db,sql,-1,&limit,NULL)==SQLITE_OK &&
+                   sqlite3_step(limit)==SQLITE_ROW &&
+                   sqlite3_column_int64(limit,0)==(sqlite3_int64)(mib*256);
+        sqlite3_finalize(limit);
+        if (!set) goto done;
+    }
+#endif
     // Never raise the inherited priority. Keep workers below video without
     // making a synchronous chain of low-weight peers wait behind every decode.
     const char *setting = getenv("LUNAR_AUX_NICE");
@@ -305,7 +369,14 @@ static int serve(int fd)
 #else
     const Byte ready = 'K';
 #endif
+#ifdef FLIGHT
+    const char *identity = getenv("AGENCY_EID");
+    if (!identity || strtoul(identity, NULL, 10) != eid[w.config.node]) goto done;
+    const Byte flight[] = {'F',ready,eid[w.config.node]};
+    if (!reply(fd, flight, sizeof flight)) goto done;
+#else
     if (!reply(fd, &ready, 1)) goto done;
+#endif
     while ((size = request(fd, in, LIMIT)) > 0) {
         if (!command(&w,fd,in,size)) {
             fprintf(stderr, "auxiliary node %u rejected command %02x (%s)\n",
@@ -316,6 +387,10 @@ static int serve(int fd)
     error = 0;
 done:
     for (int i=1; i<NODES; ++i) if (w.links[i]) close_link(w.links[i]);
+#ifdef SCENARIO
+    for (int i=1;i<NODES;++i)
+        for (int dir=0;dir<2;++dir) agency_close(&w.paths[i][dir]);
+#endif
     if (w.db) sqlite3_close(w.db);
     OPENSSL_cleanse(&w, sizeof w);
     OPENSSL_cleanse(in, sizeof in);

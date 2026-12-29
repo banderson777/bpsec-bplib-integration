@@ -76,3 +76,50 @@ class Receiver(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(sw.finish_offer(order, 5, q, "gap"), 1)
         self.assertEqual(q.get_nowait(), "gap")
         self.assertEqual(sw.events["marker_timeouts"], 1)
+
+
+class Interfaces(unittest.TestCase):
+    """Contact negotiation, rate accounting and visibility-independent failures."""
+
+    def test_slow_receiver(self):
+        """Faster Ka transmission cannot bypass the receiver's S-band ceiling."""
+        from crew.radio import DEFAULT, Radio
+        src = dict(DEFAULT,tx={"Ka-band":500,"S-band":10},rx={"X-band":50})
+        dst = dict(DEFAULT,tx={"X-band":80},rx={"S-band":5})
+        radio = Radio({4:dict(radio=src), 7:dict(radio=dst)})
+        self.assertTrue(radio.duplex(4,7))
+        slot = radio.quote(4,7,625000,0)
+        self.assertEqual(slot,(1,0,"S-band"))
+        self.assertEqual(radio.book(4,7,625000,slot),1)
+        self.assertEqual(radio.quote(7,4,625000,0),(.1,0,"X-band"))
+
+    def test_share(self):
+        """Serialize common interfaces but permit genuinely different bands in parallel."""
+        from crew.radio import DEFAULT, Radio
+        radio = Radio({n:dict(radio=dict(DEFAULT,tx={"S-band":10,"X-band":5},
+                                                 rx={"S-band":10,"X-band":5}))
+                       for n in (4,5,7,8)})
+        radio.book(4,7,1250000,radio.quote(4,7,1250000,0))
+        for pair in ((4,8),(5,7)):
+            self.assertEqual(radio.quote(*pair,62500,0),(.1,0,"X-band"))
+        self.assertEqual(radio.quote(5,8,62500,0),(.05,0,"S-band"))
+
+    def test_invalid(self):
+        """Reject incompatible mandatory paths, invalid quotas and nonfinite rates."""
+        from crew.radio import DEFAULT
+        for bad in [dict(storage_mib=0),dict(storage_mib=True),dict(storage_mib=1.2),
+                    dict(tx={}),dict(rx={"S-band":.0001}),dict(send=["bad"]),
+                    dict(rx={"S-band":float("nan")}),dict(send=["UDPCL"]),
+                    dict(tx={"Ka-band":500}),dict(receive=["SPP"])]:
+            c=default()
+            c["nodes"]["2"]["radio"]=dict(DEFAULT,**bad)
+            with self.assertRaises(ValueError):
+                validate(c)
+
+    def test_directional(self):
+        """Sender preference can select a different CLA from the custody direction."""
+        from crew.radio import DEFAULT, Radio
+        r = Radio({2:dict(radio=dict(DEFAULT,send=["EPP","SPP"],receive=["MTCP"])),
+                   3:dict(radio=dict(DEFAULT,send=["MTCP"],receive=["SPP"]))})
+        self.assertEqual(r.links[2,3][0],"SPP")
+        self.assertEqual(r.links[3,2][0],"MTCP")

@@ -155,6 +155,14 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                     }
                     document.querySelector('#mocs input[value=ESA]').click();
                     document.querySelector('#mocs input[value=NASA]').click();
+                    document.querySelector('#rows tr button').click();
+                    el('quota').value=8;
+                    el('every').click();
+                    document.querySelector('#clas input[name=send][value=UDPCL]').click();
+                    document.querySelector('#clas input[name=send][value=TCPCLv4]').click();
+                    document.querySelector('#clas input[name=receive][value=UDPCL]').click();
+                    document.querySelector('#rates input[name=rx][data-band="S-band"]').value=5;
+                    el('apply').click();
                     el('launch').click();
                 """)
                 for _ in range(70):
@@ -164,6 +172,9 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                             break
                 else:
                     raise RuntimeError("Scenario did not complete the eight-node ESA run")
+                js("document.querySelector('#used').closest('details').open=true")
+                assert js("return document.querySelector('#used').textContent.includes('UDPCL')")
+                assert js("return document.querySelector('#results').innerText.includes(' / 8')")
                 print("PASS scenario launch")
                 cmd("DeleteSession")
                 raise SystemExit(0)
@@ -199,6 +210,36 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
             cmd("SwitchToFrame", element=frame)
             print("Live Video in COSMOS", flush=True)
             assert js("return document.querySelector('#toggle').textContent") == "Start simulation"
+            if os.getenv("WALL_AGENCY") == "1":
+                cmd("ElementClick",id=elem("#agency"))
+                frame = cmd("FindElement",using="css selector",value="#agencyPanel")["value"]
+                cmd("SwitchToFrame",element=frame)
+                time.sleep(1)
+                assert js("return document.querySelector('#stage') !== null")
+                print("Agency ready",flush=True)
+                rows = []
+                for _ in range(240):
+                    time.sleep(.35)
+                    row = js("""
+                        return {state:document.querySelector('#stage').textContent,
+                          status:document.querySelector('#progress').textContent,
+                          panels:[...document.querySelectorAll('figure')].map(p=>[
+                              p.dataset.key,Number(p.dataset.frame||0),Number(p.dataset.draws||0)])}
+                    """)
+                    if row["state"] == "failed":
+                        raise RuntimeError("Agency run failed")
+                    if row["state"]=="running" or rows:
+                        rows.append(row)
+                    if rows and row["state"]=="complete":
+                        break
+                pathlib.Path(os.environ["T"],"agency-wall.json").write_text(json.dumps(rows,indent=2)+"\n")
+                assert rows and rows[-1]["state"]=="complete"
+                assert {x[0] for x in rows[-1]["panels"]}=={"1-11","12-17","13-18"}
+                assert any(r["state"]=="running" and len(r["panels"])==3 and
+                           all(x[2]>3 for x in r["panels"]) for r in rows)
+                print("PASS agency video",rows[-1],flush=True)
+                cmd("DeleteSession")
+                raise SystemExit(0)
             for count in range(1,7):
                 visible = js("let r=document.querySelector('#relays');r.value='"+str(count)+"';"
                              "r.dispatchEvent(new Event('change'));return document.querySelectorAll('#nodes > g').length")

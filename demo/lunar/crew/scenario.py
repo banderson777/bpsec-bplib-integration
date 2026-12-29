@@ -3,6 +3,9 @@
 
 import argparse
 import sys
+from crew import flight
+from crew.radio import Radio, profile
+from crew.agency_video import View, span
 from collections import Counter, defaultdict, deque
 from contextlib import ExitStack, closing
 import hashlib
@@ -62,7 +65,7 @@ def validate(config):
             raise ValueError("Use contiguous suits and at least one relay")
     for key,row in nodes.items():
         i = int(key)
-        if type(row) != dict or set(row) != {"implementation","owner","telemetry","science","video"}:
+        if type(row) != dict or set(row) - {"radio"} != {"implementation","owner","telemetry","science","video"}:
             raise ValueError("Invalid fields at "+NAMES[i])
         choices = ("c","rust","hdtn","ion","ud3tn") if i in (2,3,*SITES,*RELAYS) else ("c","rust")
         if row["implementation"] not in choices:
@@ -77,7 +80,35 @@ def validate(config):
                 raise ValueError("Invalid or inactive recipient at "+NAMES[i])
         if not row["telemetry"] or (row["science"] and i not in SURFACE) or (row["video"] and i not in SUITS):
             raise ValueError("Each node needs telemetry. Only surface nodes send science and suits send video.")
-    return {int(k):v for k,v in nodes.items()}
+    active = {int(k):v for k,v in nodes.items()}
+    links = Radio(active)
+    def require(a,b):
+        """Reject impossible data or return links before starting any process."""
+        for x,y in ((a,b),(b,a)):
+            if (x,y) not in links.links:
+                raise ValueError(f"No common CLA and band from {NAMES[x]} to {NAMES[y]}")
+    for i in ids.intersection(SUITS):
+        require(i,2)
+    require(2,3)
+    for i in ids:
+        for a in agencies:
+            j = MOC[a]
+            if (i in MOC.values() and i!=j and a in active[i]["telemetry"]):
+                require(i,j)
+            if i in SITES and a in active[i]["telemetry"]:
+                require(i,j)
+            if not any(a in active[i][field] for field in KINDS.values()):
+                continue
+            usable = [s for s in ids.intersection(SITES) if links.duplex(s,j)]
+            if i in RELAYS and not any(links.duplex(i,s) for s in usable):
+                raise ValueError(f"No two-way path from {NAMES[i]} through a station to {a}")
+            if i in SURFACE:
+                via = any(links.duplex(3,r) and links.duplex(r,s)
+                          for r in ids.intersection(RELAYS) for s in usable)
+                direct = config["routing"]=="hybrid" and any(links.duplex(3,s) for s in usable)
+                if not via and not direct:
+                    raise ValueError(f"No data and custody path from Moonbase to {a}")
+    return active
 
 
 def read_process(process):
@@ -89,27 +120,45 @@ def read_process(process):
             int(raw[21])*os.sysconf("SC_PAGE_SIZE"),int(raw[17]))
 
 
-def start_workers(stack, folder, nodes):
+def start_workers(stack, folder, nodes, full):
     """Start one process and one private FULL-sync SQLite store per selected node."""
     from crew.native import rpc
     data = {(i,j):os.urandom(32) for i in nodes for j in MOC.values() if j in nodes}
     signals = {(i,j):os.urandom(32) for i in nodes for j in nodes if i<j}
     processes, channels = {}, {}
+    if full:
+        flight.prepare(folder, nodes)
     for i,row in nodes.items():
         local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
         engine = "rust" if row["implementation"] == "rust" else "c"
         with peer:
-            process = stack.enter_context(subprocess.Popen(
-                [ROOT/("scenario_"+engine)], stdin=peer, cwd=folder))
+            process = flight.boot(stack,folder,i,peer,profile(row)['storage_mib']) if full else stack.enter_context(subprocess.Popen(
+                [ROOT/("scenario_"+engine)], stdin=peer, cwd=folder,
+                env=dict(os.environ,AGENCY_STORAGE_MIB=str(profile(row)["storage_mib"]))))
         stack.callback(local.close)
         local.settimeout(5)
         processes[i], channels[i] = process,local
+    for i,row in nodes.items():
+        local = channels[i]
         # Keys for traffic between two MOCs must agree in either direction.
         keys = [data.get((min(i,j),max(i,j)) if i in MOC.values() and j in MOC.values()
                          else (i,j) if j in MOC.values() else (j,i),bytes(32)) for j in range(19)]
         keys += [signals.get(tuple(sorted((i,j))),bytes(32)) for j in range(19)]
         request = struct.pack(">BH",i,2048)+b"".join(keys)+os.fsencode(folder/f"node{i}.db")
-        if rpc(local,request) != (b"S" if row["implementation"]=="rust" else b"K"):
+        expected = b"S" if row["implementation"]=="rust" else b"K"
+        if full:
+            expected = b"F"+expected+bytes([flight.EIDS[i]])
+            local.settimeout(25)
+        try:
+            ready = rpc(local,request)
+        except Exception:
+            if full:
+                print((folder/f"node{i}.log").read_text(errors="replace")[-1500:],file=sys.stderr)
+            raise
+        if full:
+            local.settimeout(5)
+            flight.verify(processes[i],row["implementation"])
+        if ready != expected:
             raise RuntimeError("Worker identity mismatch")
     return processes,channels
 
@@ -151,7 +200,8 @@ class Forwarder:
 class Network:
     """Keep plaintext out of the relays and use the pass clock for propagation."""
 
-    def __init__(self, config, folder, stack):
+    def __init__(self, config, folder, stack, full=False):
+        self.full = full
         self.nodes = validate(config)
         self.folder = folder
         self.relays = [i for i in RELAYS if i in self.nodes]
@@ -168,12 +218,12 @@ class Network:
             raise ValueError("Start each campaign in a fresh process")
         self.forwarders={i:Forwarder(stack,folder/f"router{i}",row["implementation"])
                          for i,row in self.nodes.items() if row["implementation"] not in ("c","rust")}
-        self.processes,self.sockets = start_workers(stack,folder,self.nodes)
+        self.processes,self.sockets = start_workers(stack,folder,self.nodes,full)
         self.sessions = set()
         self.pending = defaultdict(deque)
         self.events = []
         self.counter = itertools.count()
-        self.free = defaultdict(float)
+        self.radio = Radio(self.nodes)
         self.used = Counter()
         self.generated,self.delivered,self.traffic = Counter(),Counter(),Counter()
         self.received = {}
@@ -187,7 +237,42 @@ class Network:
             if row["video"]:
                 from crew.camera import read_ivf
                 self.video[i] = read_ivf(ROOT / "cameras" / f"{SUITS.index(i)+1}-1600.ivf",3840,2160,30)
+        self.views = {}
+        self.publications = []
+        self.dirty = set()
+        self.commits = []
+        self.hops = defaultdict(list)
+        self.useful = Counter()
+        self.sent = Counter()
+        self.samples = defaultdict(list)
+        self.process_samples = defaultdict(list)
+        self.source_lag = []
+        self.offer_bytes = 0
+        self.load = os.getloadavg()
+        self.cpu_start = time.process_time()
         self.start = time.monotonic()
+        self.previous = self.start,self.initial
+        if full:
+            for i,frames in self.video.items():
+                for agency in self.nodes[i]["video"]:
+                    dest = MOC[agency]
+                    directory = Path(os.environ.get("AGENCY_VIDEO",str(folder)))
+                    self.views[i,dest] = View(stack,directory/f"{i}-{dest}.frame",frames)
+
+    def flush(self):
+        """Commit each touched node in parallel before exposing data or ACKs."""
+        if self.full and self.dirty:
+            before = time.monotonic()
+            for node in self.dirty:
+                self.sockets[node].sendall(b"G")
+            for node in self.dirty:
+                if self.sockets[node].recv(8) != b"K":
+                    raise RuntimeError("Flight commit failed")
+            self.commits.append(1000*(time.monotonic()-before))
+        self.dirty.clear()
+        for view,record in self.publications:
+            view.receive(record,self.start)
+        self.publications.clear()
 
     def create(self, i, kind, payload, now):
         """The selected worker seals one destination-specific copy per subscribed MOC."""
@@ -206,6 +291,7 @@ class Network:
                     raise RuntimeError("Telemetry encoding mismatch")
             elif payload!=body:
                 raise RuntimeError("Source byte mismatch")
+            self.dirty.add(i)
             self.generated[key]+=1
             if i==j:
                 self.delivered[key]+=1
@@ -213,6 +299,7 @@ class Network:
                 continue
             ticket=self.Ticket(meta,i,kind,now,int.from_bytes(result[1:3],"big"))
             self.received[ticket.identity]=(key,hashlib.sha256(body).digest())
+            self.offer_bytes += len(body)
             self.pending[i].append(ticket)
             self.used[i]+=1
 
@@ -229,51 +316,71 @@ class Network:
         k=int((now-self.start)/rt.TICK)
         epoch=(now-self.start)*rt.SCALE
         if i==3:
-            choices=list(rt.visible(k))
-            if self.mode=="hybrid" and self.station(epoch):
-                choices.append(self.station(epoch))
+            choices=[r for r in rt.visible(k) if self.radio.duplex(i,r) and
+                     any(self.radio.duplex(r,s) and self.radio.duplex(s,dest) for s in self.sites)]
+            direct=self.station(epoch,i,dest)
+            if self.mode=="hybrid" and direct:
+                choices.append(direct)
             if not choices:
                 return None
             choice=choices[int.from_bytes(t.identity,"big")%len(choices)]
             if choice in SITES:
                 return choice,rt.direct_delay(epoch,choice)
             return choice,self.geometry(epoch,choice,self.sites[0])[2]/299792.458
-        site=self.station(epoch)
+        site=self.station(epoch,i,dest)
         if not site or not all(rt.earth_clear(e,i) for e in (epoch,epoch+20)):
             return None
         return site,self.geometry(epoch,i,site)[3]/299792.458
 
-    def station(self, epoch):
+    def station(self, epoch, origin, dest):
         """Check the selected ground subset independently of the four-site preset."""
         def height(s):
             return min(self.geometry(e,4,s)[1] for e in (epoch,epoch+20))
-        best=max(self.sites,key=height)
+        valid=[s for s in self.sites if self.radio.duplex(origin,s) and self.radio.duplex(s,dest)]
+        if not valid:
+            return None
+        best=max(valid,key=height)
         return best if height(best)>=10 else None
 
     def schedule(self, now):
         """Bound outstanding work, serialize each directed link and pin the exact peer."""
-        for i in self.nodes:
-            q=self.pending[i]
-            if not q:
-                continue
-            t=q[0]
-            route=self.next_hop(i,t,now)
-            if not route:
-                continue
-            j,delay=route
-            if self.free[i,j]>now or self.used[j]>=2000 or self.used[i]>2048:
-                continue
-            if tuple(sorted((i,j))) not in self.sessions:
-                self.pair(self.sockets,i,j)
-                self.sessions.add(tuple(sorted((i,j))))
-            digest=self.rpc(self.sockets[i],b"P"+bytes([j])+t.identity)
-            if len(digest)!=32:
-                raise RuntimeError("Missing committed payload")
-            q.popleft()
-            self.used[j]+=1
-            self.free[i,j]=now+t.size*8e-6/20
-            self.traffic[f"{i}-{j}"]+=t.size
-            heapq.heappush(self.events,(self.free[i,j]+delay,next(self.counter),i,j,t,digest,delay))
+        # A shared receiver must not always serve the first relay in the
+        # configuration. Offer oldest records first, one per sender per round.
+        candidates = [i for i in self.nodes if self.pending[i]]
+        for _ in range(16 if self.full else 1):
+            candidates.sort(key=lambda i:self.pending[i][0].created)
+            candidates = [i for i in candidates if self.reserve(i,now) and self.pending[i]]
+            if not candidates:
+                break
+
+    def reserve(self, i, now):
+        """Bound the work reserved in one contact tick."""
+        q=self.pending[i]
+        if not q:
+            return False
+        t=q[0]
+        route=self.next_hop(i,t,now)
+        if not route:
+            return False
+        j,delay=route
+        window=self.radio.quote(i,j,t.size,now)
+        if window[1]>now+(.024 if self.full else 0) or self.used[j]>=2000 or self.used[i]>2048:
+            return False
+        if tuple(sorted((i,j))) not in self.sessions:
+            self.radio.attach(self.sockets,i,j,self.pair)
+            self.sessions.add(tuple(sorted((i,j))))
+        digest=self.rpc(self.sockets[i],b"P"+bytes([j])+t.identity)
+        if len(digest)!=32:
+            raise RuntimeError("Missing committed payload")
+        q.popleft()
+        self.used[j]+=1
+        self.dirty.add(i)
+        finish=self.radio.book(i,j,t.size,window)
+        self.useful[f"{i}-{j}"]+=int.from_bytes(t.meta[17:19],"big")
+        self.sent[i,j,t.identity,True]=now
+        self.traffic[f"{i}-{j}"]+=t.size
+        heapq.heappush(self.events,(finish+delay,next(self.counter),i,j,t,digest,delay))
+        return True
 
     def receive(self, now):
         """Forward native TCPCL data and return only authenticated durable custody signals."""
@@ -285,6 +392,9 @@ class Network:
                 r=self.forwarders[i].send(self,i,j,t,digest)
             else:
                 r=self.exchange(self.sockets,i,j,t,digest)
+            self.dirty.add(j)
+            start=self.sent.pop((i,j,t.identity,digest is not None))
+            self.hops[f"{i}-{j}"].append((time.monotonic()-start)*1000)
             if digest is None:
                 if r!=b"K":
                     raise RuntimeError("Rejected custody signal")
@@ -296,6 +406,8 @@ class Network:
                 key,expected=self.received.pop(t.identity)
                 if hashlib.sha256(r[5:]).digest()!=expected:
                     raise RuntimeError("MOC byte mismatch")
+                if self.full and t.kind=="V":
+                    self.publications.append((self.views[t.source,j],r[5:]))
                 self.delivered[key]+=1
                 self.latency[key].append(round((time.monotonic()-t.created)*1000,3))
                 self.used[j]-=1
@@ -304,23 +416,33 @@ class Network:
             else:
                 raise RuntimeError("Invalid native handoff")
             self.traffic[f"{j}-{i}"]+=ack
-            self.free[j,i]=max(now,self.free[j,i])+ack*8e-6/20
-            heapq.heappush(self.events,(self.free[j,i]+delay,next(self.counter),j,i,t,None,delay))
+            finish=self.radio.book(j,i,ack,self.radio.quote(j,i,ack,now))
+            self.sent[j,i,t.identity,False]=now
+            heapq.heappush(self.events,(finish+delay,next(self.counter),j,i,t,None,delay))
 
     def stats(self):
         """Collect actual worker resource counters and MOC delivery progress."""
         elapsed=time.monotonic()-self.start
         nodes={}
+        stamp,prev = self.previous
+        sample = {i:read_process(p) for i,p in self.processes.items()}
+        now = time.monotonic()
         for i,p in self.processes.items():
-            cpu,rss,threads=read_process(p)
+            cpu,rss,threads=sample[i]
+            if now-stamp>=.1:
+                self.process_samples[i].append([(cpu-prev[i][0])*.1/(now-stamp),rss/1048576])
             self.peak[i]=max(rss,self.peak[i])
             self.high[i]=max(self.high[i],self.used[i])
-            nodes[i]=dict(pid=p.pid,binary=p.args[0].name,cpu_pct=round((cpu-self.initial[i][0])*.1/max(.001,elapsed),2),
+            nodes[i]=dict(pid=p.pid,binary=flight.verify(p,self.nodes[i]['implementation']) if self.full else p.args[0].name,cpu_pct=round((cpu-self.initial[i][0])*.1/max(.001,elapsed),2),
                           rss=rss,peak_rss=self.peak[i],threads=threads,held=self.used[i],peak_held=self.high[i])
+        if now-stamp>=.1:
+            self.previous = now,sample
+            for k,name in enumerate(("cpu_pct","rss_mib")):
+                self.samples[name].append(sum(x[-1][k] for x in self.process_samples.values()))
         for i,router in self.forwarders.items():
             nodes[i].update(transit=router.name,forwarded=router.count)
         return dict(elapsed=round(elapsed,3),workers=nodes,generated=self.generated,delivered=self.delivered,
-                    hop_bytes=self.traffic,confirmations=self.confirmed)
+                    bands=self.radio.stats,hop_bytes=self.traffic,confirmations=self.confirmed)
 
     def run(self, seconds, progress):
         """Issue 1 Hz samples and optional 30 Hz video, then require complete drain."""
@@ -340,19 +462,22 @@ class Network:
                         # Simulated instrument sample with timestamp and calibrated test ramp.
                         self.create(i,"S",struct.pack(">II",i,tick)+bytes(range(256))*4,now)
                 tick+=1
-            if self.video and frame<seconds*30 and elapsed>=frame/30:
+            end = min(frame+4,seconds*30)
+            while self.video and frame<end and elapsed>=frame/30:
+                self.source_lag.append(1000*(elapsed-frame/30))
                 for i,frames in self.video.items():
                     data=frames[frame%len(frames)]
-                    for pos in range(0,len(data),12000):
-                        self.create(i,"V",struct.pack(">III",frame,pos,len(data))+data[pos:pos+12000],now)
+                    for pos in range(0,len(data),7000):
+                        self.create(i,"V",struct.pack(">III",frame,pos,len(data))+data[pos:pos+7000],now)
                 frame+=1
             self.schedule(now)
+            self.flush()
             if elapsed>=report:
                 progress(self.stats())
                 report=elapsed+.4
             if elapsed>=seconds and tick==seconds and (not self.video or frame==seconds*30) and not self.events and not any(self.pending.values()):
                 break
-            time.sleep(.0004 if self.video else .003)
+            time.sleep(.001 if self.full else .0004 if self.video else .003)
         if any(not r.count for r in self.forwarders.values()):
             raise RuntimeError("Unused transit router")
         if self.received or any(self.used.values()) or self.delivered!=self.generated:
@@ -369,13 +494,46 @@ class Network:
                 receipts+=done or 0
         if count!=self.confirmed or receipts!=sum(self.delivered.values()):
             raise RuntimeError("Disposition mismatch")
-        return dict(self.stats(),integrity="ok",video_frames_per_suit=frame,
+        result=self.stats()
+        for i,w in result["workers"].items():
+            with closing(sqlite3.connect(f"file:{self.folder}/node{i}.db?mode=ro",uri=True)) as db:
+                size=db.execute("pragma page_count").fetchone()[0]*db.execute("pragma page_size").fetchone()[0]
+            limit=profile(self.nodes[i])["storage_mib"]
+            if size>limit*1048576:
+                raise RuntimeError("Custody store quota violation")
+            w.update(storage_mib=limit,db_bytes=size)
+        elapsed=result["elapsed"]
+        for i,rows in self.process_samples.items():
+            result["workers"][i].update(cpu_samples=span([v[0] for v in rows]),
+                                        rss_mib=span([v[1] for v in rows]))
+        playback={f"{i}-{j}":v.finish(frame) for (i,j),v in self.views.items()}
+        edges={}
+        for (i,j) in self.sessions:
+            for a,b in ((i,j),(j,i)):
+                edge,rev=f"{a}-{b}",f"{b}-{a}"
+                edges[edge]=dict(bp_bytes=self.traffic[edge],payload=self.useful[edge],
+                                 delay_ms=span(self.hops[edge]),count=len(self.hops[edge]),
+                                 efficiency_pct=round(self.useful[edge]*100/
+                                     (self.traffic[edge]+self.traffic[rev]),3))
+        if self.sent or self.dirty or sum(map(len,self.hops.values()))!=2*self.confirmed:
+            raise RuntimeError("Incomplete hop accounting")
+        if self.full:
+            result["flight_check"] = flight.check(self.folder,self.processes)
+        return dict(result,views=playback,source_lag_ms=span(self.source_lag),commits_ms=span(self.commits),edges=edges,
+                    controller_cpu_s=time.process_time()-self.cpu_start,
+                    mbps=self.offer_bytes*8e-6/elapsed,offered_bytes=self.offer_bytes,
+                    efficiency_pct=sum(self.useful.values())*100/sum(self.traffic.values()),
+                    cpu_pct=span(self.samples["cpu_pct"]),rss_mib=span(self.samples["rss_mib"]),
+                    load=[self.load,os.getloadavg()],
+                    database_bytes=sum(p.stat().st_size for p in self.folder.glob("node*.db*")),
+                    integrity="ok",video_frames_per_suit=frame,
                     latency_ms={k:[min(v),round(sum(v)/len(v),3),max(v)] for k,v in self.latency.items()})
 
 
 def main():
     """Read JSON from disk or stdin. Emit machine-readable progress and final totals."""
     parser=argparse.ArgumentParser()
+    parser.add_argument("--flight",action="store_true")
     parser.add_argument("path",nargs="?",type=argparse.FileType("r"))
     args=parser.parse_args()
     if args.path is None:
@@ -387,11 +545,13 @@ def main():
     def emit(state):
         print(json.dumps(state),flush=True)
     with tempfile.TemporaryDirectory(prefix="lunar-scenario-") as tmp,ExitStack() as stack:
-        network=Network(config,Path(tmp),stack)
+        if args.flight:
+            flight.isolate()
+        network=Network(config,Path(tmp),stack,args.flight)
         result=network.run(config["seconds"],emit)
     if any(r.process.returncode for r in network.forwarders.values()):
         raise RuntimeError("Transit router failed during shutdown")
-    emit(dict(result,config=config))
+    emit(dict(result,config=config,flight=args.flight))
 
 
 if __name__=="__main__":

@@ -20,28 +20,47 @@ td,th{padding:9px 8px;border-bottom:1px solid #263d52}th{color:#97bfd9;font-weig
 td select{font-size:14px}tr:last-child td{border-bottom:0}.tag{color:#6fe3ca;background:#143a39;padding:5px 12px;border-radius:18px}
 #error{color:#ffaf86;margin:12px 0}#progress{font-variant-numeric:tabular-nums}.dim{color:#7b98b2}
 details{margin-top:12px}summary{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #7ecaf7}
+dialog.box{inset:0;margin:auto;color:#e6f0fe;width:min(830px,96vw);max-height:92vh;overflow:auto}
+dialog::backdrop{background:#020910cb}dialog h2{margin:12px 0}dialog th,dialog td{padding:5px}
+#rates input[type=number]{width:116px;margin-left:6px}#issue{color:#ffb885}
+#apply{color:#072b2b;background:#66e7c5}#clas label{white-space:nowrap;font-size:12px}
+#rows button{white-space:nowrap;font-size:12px;line-height:1.45}
+#rates input:disabled{opacity:.38}details{padding:10px 0}
 </style></head>
-<body><main>
+<body><dialog id="radios" class="box">
+<div class="title"><h2 id="nodeTitle"></h2><button id="dismiss" aria-label="Close settings">Cancel</button></div>
+<label>Custody database limit (MiB) <input id="quota" type="number" min="1" max="1048576" step="1"></label>
+<p>Allocation covers SQLite database pages. Reserve additional space for WAL, logs and playback.</p>
+<h2>Convergence layers</h2><p>The sender uses the first checked CLA supported by the receiver, from left to right.</p>
+<div class="wrap"><table id="clas"></table></div>
+<h2>Simultaneous interfaces</h2>
+<p>Set a maximum in Mbps for each direction. A link runs at the lower of the two endpoint limits. Other peers on the same interface share capacity.</p>
+<table id="rates"><thead><tr><th>Band</th><th>Transmit · Mbps</th><th>Receive · Mbps</th></tr></thead><tbody></tbody></table>
+<p id="issue" role="alert"></p>
+<div class="title"><label><input id="every" type="checkbox"> Apply to all active nodes</label><button id="apply">Save interfaces</button></div>
+</dialog><main>
 <div class="kicker">LUNAR DTN &nbsp; / &nbsp; MISSION LAB</div>
 <div class="title"><h1>Scenario console</h1><a href="http://127.0.0.1:2900/tools/staticlivevideo/index.html" target="_blank" rel="noopener">COSMOS live video ↗</a></div>
-<p>Launch independent native TCPCL workers. Each node has its own process and persistent custody store. HDTN, ION and µD3TN forward protected records through a C custody companion. The COSMOS flight simulation runs separately.</p>
+<p>Flight launches one cFE host and the selected BPNode application per node. Component runs use the standalone TCPCL workers. HDTN, ION and µD3TN forward protected records through a C custody companion. Open <a href="/video" target="_blank" rel="noopener">Agency video ↗</a> here or in COSMOS before launch.</p>
 <section class="box"><h2>Mission layout</h2>
 <div class="bar" id="controls">
-<label>Spacesuits<select id="suits"></select></label>
+<label>Runtime<select id="runtime"><option value="flight">cFS flight</option><option value="launch">Components</option></select></label><label>Spacesuits<select id="suits"></select></label>
 <label>Orbital relays<select id="relays"></select></label>
 <label>Forwarding<select id="routing"><option value="hybrid">Parallel + direct</option><option value="multi">Parallel relays</option><option value="single">One relay at a time</option></select></label>
 <label>Source duration (s)<input type="number" min="1" max="60" value="10" id="seconds"></label>
 <div>Ground stations<div class="checks" id="sites"></div></div>
 <div>Mission operations centers<div class="checks" id="mocs"></div></div>
 </div></section>
-<div class="title"><h2 id="total">Network</h2><div class="checks"><button id="reset">Reset to C</button><button id="import">Import JSON</button><input type="file" hidden id="file" accept=".json"><button id="export">Save JSON</button></div></div>
-<p>Choose a worker, owner and recipients for each node. Ownership labels are independent of delivery. Telemetry samples run once per second. Science uses simulated surface instruments. Video sends 4K30 VP9 frame chunks for delivery verification.</p>
-<div class="box wrap"><table><thead><tr><th>Node</th><th>Worker</th><th>Owner</th><th>Telemetry to</th><th>Science to</th><th>Video to</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div class="title"><small>BPSec · TCPCLv4 · SQLite custody · accelerated contact geometry</small><button id="launch">Launch scenario</button></div>
+<div class="title"><h2 id="total">Network</h2><div class="checks"><button id="agencies">NASA · ESA · JAXA</button><button id="reset">Reset to C</button><button id="import">Import JSON</button><input type="file" hidden id="file" accept=".json"><button id="export">Save JSON</button></div></div>
+<p>Choose a worker, owner and recipients. Select the button under Links &amp; storage to set per-node interfaces and capacity. Ownership labels are independent of delivery. Telemetry samples run once per second. Science uses simulated surface instruments. Video sends 4K30 VP9 frame chunks for verified playback during flight. The three-agency preset uses all 18 nodes. Increase its duration to 30 seconds for sustained viewing.</p>
+<div class="box wrap"><table><thead><tr><th>Node</th><th>Worker</th><th>Owner</th><th>Telemetry to</th><th>Science to</th><th>Video to</th><th>Links &amp; storage</th></tr></thead><tbody id="rows"></tbody></table></div>
+<details><summary>Check interface compatibility</summary><p>Inspect one direction at a time. Active routes also depend on visibility, destination and a compatible return path for custody.</p><label>From <select id="inspect"></select></label><div id="matches" class="wrap"></div></details>
+<div class="title"><small>BPSec · negotiated links · SQLite custody · accelerated contact geometry</small><button id="launch">Launch scenario</button></div>
 <div id="error" role="alert"></div>
 <section class="box" id="run"><div class="title"><h2>Latest run</h2><span id="stage" class="tag">Idle</span></div>
 <p id="progress" aria-live="polite">Launch a scenario to inspect worker processes and deliveries.</p>
 <div class="wrap" id="results"></div><details><summary>Delivery counts and latency by destination</summary><div class="wrap" id="delivery"></div></details>
+<details><summary>Actual links and negotiated limits</summary><div id="used" class="wrap"></div></details>
 <button id="save" hidden>Save evidence</button></section>
 </main><script>
 'use strict';
@@ -68,6 +87,61 @@ function load(c){
  }
  data=structuredClone(nodes);render()
 }
+const bands=['WiFi','S-band','X-band','Ka-band','Optical/Laser','Fiber'];
+const clas=['TCPCLv4','UDPCL','STCP','MTCP','SPP','EPP','LTP/UDP','LTP/EPP'];
+const initial={tx:{'S-band':20},rx:{'S-band':20},send:['TCPCLv4'],receive:['TCPCLv4'],storage_mib:256};
+function configure(n){
+ const r=structuredClone(data[n].radio||initial);
+ $('issue').textContent='';$('every').checked=false;$('quota').value=r.storage_mib;
+ $('nodeTitle').textContent=names[n]+' · Links & storage';
+ const c=$('clas');c.replaceChildren();
+ for(const dir of ['send','receive']){
+  const row=add('tr',c);add('th',row,dir==='send'?'Send':'Receive');
+  for(const option of clas){
+   const el=check(add('td',row),option,r[dir].includes(option),()=>{});
+   el.name=dir;el.value=option;el.setAttribute('aria-label',dir+' '+option);
+  }
+ }
+ const body=$('rates').tBodies[0];body.replaceChildren();
+ for(const band of bands){
+  const row=add('tr',body);add('td',row,band);
+  for(const dir of ['tx','rx']){
+   const cell=add('td',row), box=add('input',cell), rate=add('input',cell);
+   box.type='checkbox';box.checked=band in r[dir];box.setAttribute('aria-label',dir+' '+band);
+   rate.type='number';rate.min=.001;rate.max=1000000;rate.step='any';
+   rate.value=r[dir][band]??20;rate.required=true;rate.dataset.band=band;rate.name=dir;
+   rate.disabled=!box.checked;rate.setAttribute('aria-label',dir+' '+band+' Mbps');
+   box.onchange=()=>{rate.disabled=!box.checked;if(box.checked)rate.focus()};
+  }
+ }
+ $('apply').onclick=()=>{
+  for(const el of $('radios').querySelectorAll('input[type=number]:enabled')){
+   if(!el.value||!el.reportValidity()){$('issue').textContent='Check the storage and rate limits.';return}
+  }
+  r.storage_mib=+$('quota').value;
+  for(const dir of ['send','receive'])r[dir]=[...c.querySelectorAll('input[name='+dir+']:checked')].map(e=>e.value);
+  for(const dir of ['tx','rx'])r[dir]=Object.fromEntries([...body.querySelectorAll('input[name='+dir+']:enabled')].map(e=>[e.dataset.band,+e.value]));
+  if(!r.send.length||!r.receive.length||!Object.keys(r.tx).length||!Object.keys(r.rx).length){
+   $('issue').textContent='Select at least one transmit and receive band and CLA. Custody needs a return path.';return;
+  }
+  for(const i of ($('every').checked?ids():[n]))data[i].radio=structuredClone(r);
+  $('radios').close();render();
+ };
+ $('radios').showModal()
+}
+$('dismiss').onclick=()=>$('radios').close();
+function inspect(){
+ const matches=[];
+ for(const i of ids())for(const j of ids()){
+  if(i===j)continue;
+  const a=data[i].radio||initial,b=data[j].radio||initial;
+  const kind=a.send.find(c=>b.receive.includes(c));
+  const common=bands.filter(k=>a.tx[k]&&b.rx[k]).map(k=>k+' '+Math.min(a.tx[k],b.rx[k]));
+  if(i===$('inspect').value*1)matches.push([names[i],names[j],kind||'No shared CLA',common.join(' · ')||'No shared band']);
+ }
+ table('matches',['From','To','Selected CLA','Compatible limits · Mbps'],matches)
+}
+$('inspect').onchange=inspect;
 function render(){
  const body=$('rows'),dest=selected('mocs');body.replaceChildren();
  $('total').textContent=ids().length+' active nodes';
@@ -97,7 +171,14 @@ function render(){
     });input.setAttribute('aria-label',names[n]+' '+field+' '+a)
    }
   }
+  const r=row.radio||initial;
+  const edit=add('button',add('td',tr),r.send[0]+' · '+r.storage_mib+' MiB');
+  edit.setAttribute('aria-label',names[n]+' links and storage');edit.onclick=()=>configure(n)
  }
+ const chosen=+$('inspect').value;$('inspect').replaceChildren();
+ for(const i of ids())$('inspect').add(new Option(names[i],i));
+ if(ids().includes(chosen))$('inspect').value=chosen;
+ inspect()
 }
 function config(){return {seconds:+$('seconds').value,routing:$('routing').value,nodes:Object.fromEntries(ids().map(i=>[i,data[i]]))}}
 function download(value,file){
@@ -105,6 +186,7 @@ function download(value,file){
  a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
 }
 $('suits').onchange=$('relays').onchange=render;
+$('agencies').onclick=async()=>{load(await(await fetch('/agencies')).json());$('runtime').value='flight'};
 $('reset').onclick=()=>load(setup);$('export').onclick=()=>download(config(),'lunar.json');
 $('save').onclick=()=>download(last,'lunar-result.json');
 $('import').onclick=()=>$('file').click();
@@ -116,7 +198,7 @@ $('file').onchange=async e=>{try{
 $('launch').onclick=async()=>{
  $('error').textContent='';$('launch').disabled=true;
  try{
- const r=await fetch('/launch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config())});
+ const r=await fetch('/'+$('runtime').value,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config())});
  if(!r.ok)throw Error((await r.json()).error);
  $('run').scrollIntoView();await refresh()
  }catch(err){$('error').textContent=err.message;$('launch').disabled=false}
@@ -130,10 +212,11 @@ async function refresh(){
  let status=await (await fetch('/status')).json();$('stage').textContent=status.state;$('launch').disabled=status.state==='running';
  if(status.error)$('error').textContent=status.error;
  $('save').hidden=status.state!=='complete';
- if(!status.result){$('results').replaceChildren();$('delivery').replaceChildren();if(status.state!=='idle')$('progress').textContent=status.state;return}
+ if(!status.result){$('results').replaceChildren();$('delivery').replaceChildren();$('used').replaceChildren();if(status.state!=='idle')$('progress').textContent=status.state;return}
  const r=last=status.result,sum=x=>Object.values(x).reduce((a,b)=>a+b,0);
  $('progress').textContent=r.elapsed+' s · '+sum(r.delivered)+' / '+sum(r.generated)+' delivered · '+r.confirmations+' custody releases'+(r.integrity?' · SQLite checks passed':'');
- table('results',['Node','Owner','Worker','PID','CPU %','RSS MiB','Pending','Peak'],Object.entries(r.workers).map(([n,w])=>[names[n],status.config.nodes[n].owner,w.transit?w.transit+' → '+w.binary+' ('+w.forwarded+')':w.binary,w.pid,w.cpu_pct,(w.rss/1048576).toFixed(1),w.held,w.peak_held]));
+ table('results',['Node','Owner','Worker','PID','CPU %','RSS MiB','Pending','Peak','DB MiB / quota'],Object.entries(r.workers).map(([n,w])=>[names[n],status.config.nodes[n].owner,w.transit?w.transit+' → '+w.binary+' ('+w.forwarded+')':w.binary,w.pid,w.cpu_pct,(w.rss/1048576).toFixed(1),w.held,w.peak_held,w.db_bytes?(w.db_bytes/1048576).toFixed(2)+' / '+w.storage_mib:'—']));
+ table('used',['From','To','CLA','Band','Mbps limit','Bundles','BP bytes'],Object.entries(r.bands||{}).flatMap(([link,used])=>Object.entries(used).map(([band,m])=>[...link.split('-').map(i=>names[i]),m.cla,band,m.mbps,m.count,m.bp_bytes])));
  table('delivery',['Node','MOC','Payload','Delivered','Generated','Min / mean / max ms'],Object.keys(r.generated).sort().map(k=>{const [n,a,kind]=k.split('/');return [names[n],a,kind,r.delivered[k]||0,r.generated[k],r.latency_ms?.[k]?.join(' / ')||'—']}));
 }
 (async()=>{setup=await(await fetch('/default')).json();load(setup);await refresh();setInterval(()=>refresh().catch(()=>$('stage').textContent='offline'),1200)})()

@@ -1,0 +1,639 @@
+{
+  "seconds": 3,
+  "routing": "hybrid",
+  "nodes": {
+    "1": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": [
+        "NASA"
+      ],
+      "radio": {
+        "tx": {
+          "WiFi": 50
+        },
+        "rx": {
+          "S-band": 10
+        },
+        "send": [
+          "UDPCL"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "2": {
+      "implementation": "c",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": [],
+      "radio": {
+        "tx": {
+          "S-band": 10,
+          "X-band": 50
+        },
+        "rx": {
+          "WiFi": 50,
+          "S-band": 10
+        },
+        "send": [
+          "EPP"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "3": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": [],
+      "radio": {
+        "tx": {
+          "X-band": 50,
+          "S-band": 10
+        },
+        "rx": {
+          "X-band": 50,
+          "S-band": 10
+        },
+        "send": [
+          "TCPCLv4"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "4": {
+      "implementation": "c",
+      "owner": "JAXA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "radio": {
+        "tx": {
+          "Ka-band": 500,
+          "S-band": 10
+        },
+        "rx": {
+          "X-band": 50
+        },
+        "send": [
+          "LTP/UDP"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "5": {
+      "implementation": "rust",
+      "owner": "ESA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "radio": {
+        "tx": {
+          "Ka-band": 500,
+          "S-band": 10
+        },
+        "rx": {
+          "X-band": 50
+        },
+        "send": [
+          "MTCP"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "6": {
+      "implementation": "c",
+      "owner": "ESA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "radio": {
+        "tx": {
+          "Ka-band": 500,
+          "S-band": 10
+        },
+        "rx": {
+          "X-band": 50
+        },
+        "send": [
+          "LTP/EPP"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "7": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "radio": {
+        "tx": {
+          "X-band": 50,
+          "Fiber": 100
+        },
+        "rx": {
+          "S-band": 5,
+          "Fiber": 100
+        },
+        "send": [
+          "TCPCLv4"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "8": {
+      "implementation": "c",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "radio": {
+        "tx": {
+          "X-band": 50,
+          "Fiber": 100
+        },
+        "rx": {
+          "S-band": 5,
+          "Fiber": 100
+        },
+        "send": [
+          "TCPCLv4"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "9": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "radio": {
+        "tx": {
+          "X-band": 50,
+          "Fiber": 100
+        },
+        "rx": {
+          "S-band": 5,
+          "Fiber": 100
+        },
+        "send": [
+          "TCPCLv4"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "10": {
+      "implementation": "c",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "radio": {
+        "tx": {
+          "X-band": 50,
+          "Fiber": 100
+        },
+        "rx": {
+          "S-band": 5,
+          "Fiber": 100
+        },
+        "send": [
+          "TCPCLv4"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "11": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "radio": {
+        "tx": {
+          "Fiber": 100
+        },
+        "rx": {
+          "Fiber": 100
+        },
+        "send": [
+          "UDPCL"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "12": {
+      "implementation": "c",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": [
+        "ESA"
+      ],
+      "radio": {
+        "tx": {
+          "WiFi": 50
+        },
+        "rx": {
+          "S-band": 10
+        },
+        "send": [
+          "STCP"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "13": {
+      "implementation": "rust",
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [
+        "ESA",
+        "JAXA"
+      ],
+      "video": [
+        "JAXA"
+      ],
+      "radio": {
+        "tx": {
+          "WiFi": 50
+        },
+        "rx": {
+          "S-band": 10
+        },
+        "send": [
+          "SPP"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "14": {
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "c",
+      "radio": {
+        "tx": {
+          "Ka-band": 500,
+          "S-band": 10
+        },
+        "rx": {
+          "X-band": 50
+        },
+        "send": [
+          "SPP"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "15": {
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "rust",
+      "radio": {
+        "tx": {
+          "Ka-band": 500,
+          "S-band": 10
+        },
+        "rx": {
+          "X-band": 50
+        },
+        "send": [
+          "UDPCL"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "16": {
+      "owner": "NASA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "c",
+      "radio": {
+        "tx": {
+          "Ka-band": 500,
+          "S-band": 10
+        },
+        "rx": {
+          "X-band": 50
+        },
+        "send": [
+          "STCP"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "17": {
+      "owner": "ESA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "rust",
+      "radio": {
+        "tx": {
+          "Fiber": 100
+        },
+        "rx": {
+          "Fiber": 100
+        },
+        "send": [
+          "UDPCL"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    },
+    "18": {
+      "owner": "JAXA",
+      "telemetry": [
+        "NASA",
+        "ESA",
+        "JAXA"
+      ],
+      "science": [],
+      "video": [],
+      "implementation": "c",
+      "radio": {
+        "tx": {
+          "Fiber": 100
+        },
+        "rx": {
+          "Fiber": 100
+        },
+        "send": [
+          "UDPCL"
+        ],
+        "receive": [
+          "TCPCLv4",
+          "UDPCL",
+          "STCP",
+          "MTCP",
+          "SPP",
+          "EPP",
+          "LTP/UDP",
+          "LTP/EPP"
+        ],
+        "storage_mib": 64
+      }
+    }
+  }
+}

@@ -7,6 +7,9 @@ typedef struct {
 
 typedef struct {
     Config config;
+#ifdef SCENARIO
+    AgencyLink paths[NODES][2];
+#endif
     Link *links[NODES];
     sqlite3 *db;
     uint64_t next;
@@ -71,7 +74,7 @@ static bool open_store(Worker *w, const char *path)
     return ok && w->held <= get16(w->config.slots);
 }
 
-// Each INSERT is one FULL auto-commit transaction. No CCS leaves before DONE.
+// Standalone INSERTs auto-commit. Flight groups INSERTs behind a FULL barrier.
 static bool commit(Worker *w, const Row *r)
 {
     sqlite3_stmt *s = prepare(w, "INSERT INTO bundles(id,meta,wire,ack,digest,upstream,state)"

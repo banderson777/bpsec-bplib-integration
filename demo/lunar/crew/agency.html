@@ -1,0 +1,76 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Agency downlinks</title><style>
+*{box-sizing:border-box}body{background:#0a1422;color:#e8f2fb;font:15px/1.4 system-ui,sans-serif;margin:0;padding:12px}
+header,figcaption,.meta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h2{margin:0;font-size:18px}a,b{color:#64e5c6}small,#progress{color:#afc9de}
+#streams{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:16px}
+figure{margin:0;border-radius:10px;overflow:hidden;background:#112339;border:1px solid #2b4561}
+figcaption,.meta{padding:10px 12px}canvas{width:100%;display:block;background:#07101c;aspect-ratio:16/9}
+#stage{color:#79dbf8;font-weight:600}#network{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+#network span{background:#152a3d;border:1px solid #29465a;border-radius:5px;font-size:12px;padding:6px 9px}
+#network span.rust{color:#ffc390}#network span.c{color:#99dcff}
+#progress,.meta{font-variant-numeric:tabular-nums}#progress{margin-top:10px}
+</style></head><body>
+<header><h2>Agency downlinks &nbsp; <span id="stage" role="status">Waiting</span></h2>
+<a href="/" target="_blank" rel="noopener">Configure &amp; launch ↗</a></header>
+<div id="progress">Choose a flight and select video destinations in the scenario console.</div>
+<section id="streams"></section><div id="network"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), dest={NASA:11,ESA:17,JAXA:18}, sources=[1,12,13];
+let token, active=false;
+function add(parent,type,label){const e=document.createElement(type);e.textContent=label??'';parent.append(e);return e}
+async function view(run,key,suit,agency){
+ const panel=add($('streams'),'figure'),top=add(panel,'figcaption');
+ add(top,'strong','Suit '+suit+' → '+agency);const state=add(top,'b','Acquiring');
+ const canvas=add(panel,'canvas');canvas.width=1920;canvas.height=1080;
+ const ctx=canvas.getContext('2d'),bottom=add(panel,'div');bottom.className='meta';
+ add(bottom,'small','4K30 · 1080p preview');const num=add(bottom,'small','Waiting');
+ let frame=0,draws=0,last=0;
+ panel.dataset.key=key;
+ async function paint(){
+  if(run!==token)return;
+  try{
+   const r=await fetch('/frame/'+run+'/'+key+'/'+frame);
+   if(r.status===200){
+    const image=await createImageBitmap(await r.blob());
+    ctx.drawImage(image,0,0);image.close();
+    frame=Number(r.headers.get('X-Frame'));last=performance.now();
+    panel.dataset.frame=frame;panel.dataset.draws=++draws;num.textContent='Frame '+frame;
+   }
+   state.textContent=!active?'Ended':!frame?'Acquiring':performance.now()-last>600?'Buffering':'Live';
+   if(!active&&frame&&r.status===204)return;
+  }catch(e){state.textContent='Reconnecting'}
+  setTimeout(paint,active?45:600);
+ }
+ paint();
+}
+async function poll(){
+ try{
+  const status=await(await fetch('/status')).json(),r=status.result;
+  active=status.state==='running';
+  $('stage').textContent=status.flight?status.state:status.state==='failed'?'failed':'awaiting flight';
+  if(status.run!==token){
+   token=status.run;$('streams').replaceChildren();$('network').replaceChildren();
+   if(status.flight){
+    for(const [n,row] of Object.entries(status.config.nodes)){
+     for(const a of row.video)view(token,n+'-'+dest[a],sources.indexOf(+n)+1,a);
+     const label=add($('network'),'span',n+' · '+row.owner+' / '+row.implementation.toUpperCase());
+     label.className=row.implementation;label.id='n'+n;
+    }
+   }
+  }
+  if(!status.flight)$('progress').textContent=status.error||'Choose a flight and select video destinations in the scenario console.';
+  else if(!r)$('progress').textContent='Starting flight applications…';
+  else{
+   const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+   $('progress').textContent=Object.keys(r.workers).length+' nodes · '+r.elapsed+' s · '+sum(r.delivered)+' / '+sum(r.generated)+' received · '+r.confirmations+' custody releases';
+   for(const [n,w] of Object.entries(r.workers))$('n'+n).title=w.binary+' · CPU '+w.cpu_pct+'% · '+w.held+' held';
+  }
+ }catch(e){$('stage').textContent='offline'}
+ setTimeout(poll,500);
+}
+poll();
+</script></body></html>
