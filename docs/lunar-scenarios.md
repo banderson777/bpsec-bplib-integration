@@ -14,6 +14,8 @@ Open [Scenario console](http://127.0.0.1:46882/) **inside AlmaLinux**. You can a
 
 Choose **NASA · ESA · JAXA** to load [the six-orbiter example](lunar-agencies.json). With **cFS flight** selected, open **Agency video** in COSMOS or the [standalone viewer](http://127.0.0.1:46882/video) before launch. Orbiter 1 belongs to JAXA, 2–3 to ESA and 4–6 to NASA. Three independent suit feeds go to NASA, ESA and JAXA respectively. Every node sends telemetry to all three centers and all five surface nodes send science to ESA and JAXA. Switch workers to compare the same layout with a different implementation mix.
 
+**Playback target (ms)** sets the source-to-preview delay in flight mode. Leave it blank for automatic selection. Three feeds on the mixed profile use 2,500 ms. The reference uses 2,250 ms. The optional JSON field `playout_ms` accepts an integer from 1,500 to 5,500. See [the 5 Mbps playback experiment](lunar-playback.md) for timing, resource costs and CPU placement.
+
 ## Configure links and storage
 
 Click a node's button under **Links & storage**. Choose transmit and receive CLAs separately. Each direction uses the first sender choice accepted at the receiver. The editor lists TCPCLv4, UDPCL, STCP, MTCP, SPP, EPP, LTP/UDP and LTP/EPP in preference order. Use a single outgoing choice to force a CLA. Check the reverse direction for custody. The scheduler excludes incompatible paths. No compatible return path means the contact is unusable.

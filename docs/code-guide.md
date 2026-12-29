@@ -689,7 +689,7 @@ cover `demo/lunar/routing.py`, the matching selectors
 
 The [continuous visibility and playback tests](lunar-visibility.md) cover Moonbase contact gating in `demo/lunar/contact.py`, the orbital clock in `demo/lunar/routing.py` and Houston scheduling in `demo/lunar/crew/receiver.py`.
 
-The [agency flight profile](lunar-flight.md) uses `flight.py` to boot cFE, `radio.py` to reserve shared bands and `agency_video.py` to publish verified frames. The [scenario console](lunar-scenarios.md) uses `demo/lunar/crew/scenario.py` to launch native workers and `scenario_bridge.py` to isolate external transit routers. The [recovery tests](lunar-recovery.md) cover shared TCPCL receive limits, final record ordering and custody under load.
+The [5 Mbps playback experiment](lunar-playback.md) uses `audit_agency.py` to check directed bandwidth, custody and live browser evidence. The [agency flight profile](lunar-flight.md) uses `flight.py` to boot cFE, `radio.py` to reserve shared bands and `agency_video.py` to publish verified frames. The [scenario console](lunar-scenarios.md) uses `demo/lunar/crew/scenario.py` to launch native workers and `scenario_bridge.py` to isolate external transit routers. The [recovery tests](lunar-recovery.md) cover shared TCPCL receive limits, final record ordering and custody under load.
 
 The [telemetry latency investigation](lunar-telemetry.md) covers the independent worker pipeline, [finite timings](lunar-telemetry.json), [diagnostic probes](lunar-telemetry-probes.json) and two live verifications with `demo/lunar/crew/compare_telemetry.py`.
 

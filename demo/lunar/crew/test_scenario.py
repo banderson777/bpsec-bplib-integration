@@ -123,3 +123,80 @@ class Interfaces(unittest.TestCase):
                    3:dict(radio=dict(DEFAULT,send=["MTCP"],receive=["SPP"]))})
         self.assertEqual(r.links[2,3][0],"SPP")
         self.assertEqual(r.links[3,2][0],"MTCP")
+
+class Downlinks(unittest.TestCase):
+    """Prevent avoidable head-of-line stalls with independent receiving antennas."""
+
+    def setUp(self):
+        """Two visible sites, two relay senders and a shared MOC."""
+        from collections import Counter
+        from types import SimpleNamespace
+        from crew.scenario import Network
+        from crew.radio import DEFAULT, Radio
+        n = self.net = Network.__new__(Network)
+        n.rt = SimpleNamespace(SCALE=3600,earth_clear=lambda e,i:True)
+        n.start = 0
+        n.used = Counter()
+        n.sites = [7,8]
+        n.geometry = lambda e,i,j:(0,40 if j==7 else 15)
+        n.radio = Radio({i:dict(radio=dict(DEFAULT,rx={"S-band":5}))
+                         for i in (4,5,7,8,11)})
+
+    def test_free_receiver(self):
+        """Prefer high elevation on ties, then use the idle visible receiver."""
+        n = self.net
+        self.assertEqual(n.station(0,4,11,6250),7)
+        self.assertAlmostEqual(n.radio.book(4,7,6250,n.radio.quote(4,7,6250,0)),.01)
+        self.assertEqual(n.station(0,5,11,6250),8)
+        self.assertEqual(n.station(.01,5,11,6250),7)
+        n.used[8]=2000
+        self.assertEqual(n.station(0,5,11,6250),7)
+        n.used[7]=2000
+        self.assertIsNone(n.station(0,5,11,6250))
+
+    def test_setting_station(self):
+        """Skip contacts that close during serialization or lack a return path."""
+        n = self.net
+        n.geometry = lambda e,i,j:(0,8 if e>=30 and j==7 else 30)
+        self.assertEqual(n.station(0,4,11,6250),8)
+        del n.radio.links[8,4]
+        self.assertIsNone(n.station(0,4,11,6250))
+        self.assertEqual(n.station(0,4,11,1250),7)
+        n.rt.earth_clear = lambda e,i:False
+        self.assertIsNone(n.station(0,4,11,1250))
+
+    def test_target(self):
+        """Account for each copy of the same video and validate the optional override."""
+        from crew.scenario import playback_target
+        c = default()
+        for value in (0,1499,5501,False,1700.25,"2250"):
+            with self.assertRaises(ValueError):
+                validate(dict(c,playout_ms=value))
+        for value in (1500,5500):
+            validate(dict(c,playout_ms=value))
+        videos = {1:[bytes(7000)]}
+        nodes = {1:dict(video=["NASA"])}
+        options = (videos,nodes,self.net.radio)
+        self.assertEqual(playback_target(c,*options),2250)
+        nodes[1]["video"] += ["ESA","JAXA"]
+        self.assertEqual(playback_target(c,*options),2500)
+        self.assertEqual(playback_target(dict(c,playout_ms=3100),*options),3100)
+
+    def test_clocked_publication(self):
+        """Never publish early and retain exact bytes and sequence on late frames."""
+        import struct
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from crew.agency_video import publish
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"camera.frame"
+            with patch("crew.agency_video.time.monotonic",side_effect=[10,13.5,14,14]), \
+                    patch("crew.agency_video.time.sleep") as wait:
+                self.assertEqual(publish(path,30,b"first",10,2.5),(3.5,2500))
+                wait.assert_called_once_with(3.5)
+                self.assertEqual(path.read_bytes(),struct.pack(">I",31)+b"first")
+                publish(path,31,b"late",10,2.5)
+                wait.assert_called_with(0)
+                self.assertEqual(path.read_bytes(),struct.pack(">I",32)+b"late")
+                self.assertFalse(path.with_suffix(".tmp").exists())

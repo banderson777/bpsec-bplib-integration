@@ -46,8 +46,10 @@ def default():
 
 def validate(config):
     """Accept only a bounded topology and a fixed executable allowlist."""
-    if type(config) != dict or set(config) != {"seconds","routing","nodes"}:
+    if type(config) != dict or set(config) - {"playout_ms"} != {"seconds","routing","nodes"}:
         raise ValueError("Expected seconds, routing and nodes")
+    if "playout_ms" in config and (type(config["playout_ms"])!=int or not 1500<=config["playout_ms"]<=5500):
+        raise ValueError("Choose Auto or a playback target of 1500 to 5500 ms")
     if type(config["seconds"]) != int or not 1 <= config["seconds"] <= 60:
         raise ValueError("Duration must be 1 to 60 seconds")
     if config["routing"] not in ("single","multi","hybrid"):
@@ -197,6 +199,21 @@ class Forwarder:
         return dst.recv(16384)
 
 
+def playback_target(config, video, nodes, radio):
+    """Use the constrained profile if a single visible station may saturate."""
+    if "playout_ms" in config:
+        return config["playout_ms"]
+    # Measured fixture rate per subscription. Reserve 10% for BP and ancillary data.
+    offered=sum(sum(map(len,frames))*8e-6*30/len(frames)*len(nodes[i]["video"])
+                for i,frames in video.items())
+    sources=set(RELAYS)
+    if config["routing"]=="hybrid":
+        sources.add(3)
+    rates=[max(bands.values()) for (i,j),(_,bands) in radio.links.items()
+           if i in sources and j in SITES and radio.duplex(i,j)]
+    return 2500 if rates and offered>0.9*min(rates) else 2250
+
+
 class Network:
     """Keep plaintext out of the relays and use the pass clock for propagation."""
 
@@ -218,12 +235,22 @@ class Network:
             raise ValueError("Start each campaign in a fresh process")
         self.forwarders={i:Forwarder(stack,folder/f"router{i}",row["implementation"])
                          for i,row in self.nodes.items() if row["implementation"] not in ("c","rust")}
+        # Keep the synchronous controller and its cFE peers on one permitted
+        # CPU. Avoid migrating on every request while three decoders compete.
+        self.contact_cpu = None
+        if full and any(n["video"] for n in self.nodes.values()):
+            allowed = os.sched_getaffinity(0)
+            if len(allowed)>=4 and os.getenv("AGENCY_AFFINITY","auto")!="off":
+                self.contact_cpu = max(allowed)
+                os.sched_setaffinity(0,{self.contact_cpu})
+                stack.callback(os.sched_setaffinity,0,allowed)
         self.processes,self.sockets = start_workers(stack,folder,self.nodes,full)
         self.sessions = set()
         self.pending = defaultdict(deque)
         self.events = []
         self.counter = itertools.count()
         self.radio = Radio(self.nodes)
+        self.downlinks = Counter()
         self.used = Counter()
         self.generated,self.delivered,self.traffic = Counter(),Counter(),Counter()
         self.received = {}
@@ -253,11 +280,17 @@ class Network:
         self.start = time.monotonic()
         self.previous = self.start,self.initial
         if full:
+            if self.contact_cpu is not None:
+                os.sched_setaffinity(0,allowed-{self.contact_cpu})
+            target = playback_target(config,self.video,self.nodes,self.radio)
             for i,frames in self.video.items():
                 for agency in self.nodes[i]["video"]:
                     dest = MOC[agency]
                     directory = Path(os.environ.get("AGENCY_VIDEO",str(folder)))
-                    self.views[i,dest] = View(stack,directory/f"{i}-{dest}.frame",frames)
+                    self.views[i,dest] = View(stack,directory/f"{i}-{dest}.frame",frames,target,self.contact_cpu)
+
+            if self.contact_cpu is not None:
+                os.sched_setaffinity(0,{self.contact_cpu})
 
     def flush(self):
         """Commit each touched node in parallel before exposing data or ACKs."""
@@ -318,8 +351,8 @@ class Network:
         if i==3:
             choices=[r for r in rt.visible(k) if self.radio.duplex(i,r) and
                      any(self.radio.duplex(r,s) and self.radio.duplex(s,dest) for s in self.sites)]
-            direct=self.station(epoch,i,dest)
-            if self.mode=="hybrid" and direct:
+            direct=self.station(now,i,dest,t.size) if self.mode=="hybrid" else None
+            if direct:
                 choices.append(direct)
             if not choices:
                 return None
@@ -327,20 +360,31 @@ class Network:
             if choice in SITES:
                 return choice,rt.direct_delay(epoch,choice)
             return choice,self.geometry(epoch,choice,self.sites[0])[2]/299792.458
-        site=self.station(epoch,i,dest)
-        if not site or not all(rt.earth_clear(e,i) for e in (epoch,epoch+20)):
+        site=self.station(now,i,dest,t.size)
+        if not site:
             return None
         return site,self.geometry(epoch,i,site)[3]/299792.458
 
-    def station(self, epoch, origin, dest):
-        """Check the selected ground subset independently of the four-site preset."""
-        def height(s):
-            return min(self.geometry(e,4,s)[1] for e in (epoch,epoch+20))
-        valid=[s for s in self.sites if self.radio.duplex(origin,s) and self.radio.duplex(s,dest)]
-        if not valid:
+    def station(self, now, origin, dest, size):
+        """Compare legal receive windows without reserving the unselected antennas."""
+        options=[]
+        epoch=(now-self.start)*self.rt.SCALE
+        for site in self.sites:
+            if (self.used[site]>=2000 or not self.radio.duplex(origin,site)
+                    or not self.radio.duplex(site,dest)):
+                continue
+            finish,_,_=self.radio.quote(origin,site,size,now)
+            # Require visibility through serialization, including any queued time.
+            end=max(epoch+20,(finish-self.start)*self.rt.SCALE)
+            height=min(self.geometry(e,4,site)[1] for e in (epoch,end))
+            if height<10:
+                continue
+            if origin!=3 and not all(self.rt.earth_clear(e,origin) for e in (epoch,end)):
+                continue
+            options.append((finish,-height,site))
+        if not options:
             return None
-        best=max(valid,key=height)
-        return best if height(best)>=10 else None
+        return min(options)[2]
 
     def schedule(self, now):
         """Bound outstanding work, serialize each directed link and pin the exact peer."""
@@ -364,7 +408,10 @@ class Network:
             return False
         j,delay=route
         window=self.radio.quote(i,j,t.size,now)
-        if window[1]>now+(.024 if self.full else 0) or self.used[j]>=2000 or self.used[i]>2048:
+        # Keep the Earth downlink busy over variable database commit times.
+        # station() has checked the entire reservation against the contact mask.
+        horizon=.072 if j in SITES else .024
+        if window[1]>now+(horizon if self.full else 0) or self.used[j]>=2000 or self.used[i]>2048:
             return False
         if tuple(sorted((i,j))) not in self.sessions:
             self.radio.attach(self.sockets,i,j,self.pair)
@@ -375,6 +422,12 @@ class Network:
         q.popleft()
         self.used[j]+=1
         self.dirty.add(i)
+        if j in SITES and (i==3 or i in RELAYS):
+            self.downlinks["records"]+=1
+            if self.radio.rx[j,window[2]]>now:
+                self.downlinks["queued"]+=1
+            if any(self.radio.rx[s,window[2]]>window[1] for s in self.sites if s!=j):
+                self.downlinks["parallel"]+=1
         finish=self.radio.book(i,j,t.size,window)
         self.useful[f"{i}-{j}"]+=int.from_bytes(t.meta[17:19],"big")
         self.sent[i,j,t.identity,True]=now
@@ -519,7 +572,7 @@ class Network:
             raise RuntimeError("Incomplete hop accounting")
         if self.full:
             result["flight_check"] = flight.check(self.folder,self.processes)
-        return dict(result,views=playback,source_lag_ms=span(self.source_lag),commits_ms=span(self.commits),edges=edges,
+        return dict(result,contact_cpu=self.contact_cpu,downlinks=self.downlinks,views=playback,source_lag_ms=span(self.source_lag),commits_ms=span(self.commits),edges=edges,
                     controller_cpu_s=time.process_time()-self.cpu_start,
                     mbps=self.offer_bytes*8e-6/elapsed,offered_bytes=self.offer_bytes,
                     efficiency_pct=sum(self.useful.values())*100/sum(self.traffic.values()),

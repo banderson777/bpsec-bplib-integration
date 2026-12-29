@@ -2,7 +2,9 @@
 
 SPDX-License-Identifier: Apache-2.0
 
-**Use the reference profile for live viewing.** On AlmaLinux open [COSMOS](http://127.0.0.1:2900/) → **Live Video** → **Agency video** → **Configure & launch**. In the new tab select **NASA · ESA · JAXA**, keep **cFS flight**, set **Source duration (s)** from 3 to 30 and click **Launch scenario**. Return to Agency video immediately. The first frames publish about 2.25 s after traffic starts, while the 18 nodes are still forwarding. The Houston button returns to the independent adaptive mission. Refresh the tool if a cached version lacks Agency video.
+For current mixed-link operation, see the [5 Mbps playback fix, results and reproduction steps](lunar-playback.md). The measurements below predate the fix.
+
+**Reference profile.** On AlmaLinux open [COSMOS](http://127.0.0.1:2900/) → **Live Video** → **Agency video** → **Configure & launch**. In the new tab select **NASA · ESA · JAXA**, keep **cFS flight**, set **Source duration (s)** from 3 to 30 and click **Launch scenario**. Return to Agency video immediately. The first frames publish about 2.25 s after traffic starts, while the 18 nodes are still forwarding. The Houston button returns to the independent adaptive mission. Refresh the tool if a cached version lacks Agency video.
 
 Without COSMOS, open the [viewer](http://127.0.0.1:46882/video) and [console](http://127.0.0.1:46882/) on the guest. Use **Import JSON** with [mixed interfaces](lunar-interfaces.json) for a constrained run and again choose 30 s. See [link configuration](lunar-scenarios.md) for editing individual nodes. Export the evidence before launching another run.
 

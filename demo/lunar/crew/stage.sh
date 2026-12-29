@@ -23,7 +23,7 @@ cp src/build/native/integration/libbplib_bsl_security.so "$target/runtime/src/bu
 cp mission/target/rust_bpnode_app.so "$target/runtime/mission/target/"
 cd "$LAB"
 cp crew/{audit_custody,native,adaptive,camera,receiver,downlink,tracker,server,channel,uhd_results,compare_adaptive,compare_stalls,compare_fps,compare_downlink,compare_routes,compare_triple,diagnostics,test_adaptive}.py crew/pass.sh "$target/crew/"
-cp crew/{flight.py,agency_video.py,agency.html,radio.py,check_links.py} "$target/crew/"
+cp crew/{flight.py,agency_video.py,agency.html,radio.py,check_links.py,audit_agency.py} "$target/crew/"
 cp ../../docs/lunar-agencies.json "$target/crew/"
 B="$T/src/build/native" C="$T/src" R="$T/rust" CARGO_TARGET_DIR="$T/mission/target" bash crew/build_flight.sh "$target/flight"
 cp crew/{scenario.py,scenario_server.py,scenario_bridge.py,scenario.html,lunar-scenarios.service,compare_telemetry.py,watch_wall.py} "$target/crew/"

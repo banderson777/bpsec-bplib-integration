@@ -32,10 +32,12 @@ async function view(run,key,suit,agency){
  panel.dataset.key=key;
  async function paint(){
   if(run!==token)return;
+  const began=performance.now();
   try{
    const r=await fetch('/frame/'+run+'/'+key+'/'+frame);
    if(r.status===200){
     const image=await createImageBitmap(await r.blob());
+    if(run!==token){image.close();return}
     ctx.drawImage(image,0,0);image.close();
     frame=Number(r.headers.get('X-Frame'));last=performance.now();
     panel.dataset.frame=frame;panel.dataset.draws=++draws;num.textContent='Frame '+frame;
@@ -43,9 +45,10 @@ async function view(run,key,suit,agency){
    state.textContent=!active?'Ended':!frame?'Acquiring':performance.now()-last>600?'Buffering':'Live';
    if(!active&&frame&&r.status===204)return;
   }catch(e){state.textContent='Reconnecting'}
-  setTimeout(paint,active?45:600);
+  // Include fetch and bitmap decode in the preview interval. Never overlap requests.
+  setTimeout(paint,active?Math.max(1,50-(performance.now()-began)):600);
  }
- paint();
+ setTimeout(paint,(suit-1)*16);
 }
 async function poll(){
  try{

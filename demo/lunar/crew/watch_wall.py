@@ -216,6 +216,18 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                 cmd("SwitchToFrame",element=frame)
                 time.sleep(1)
                 assert js("return document.querySelector('#stage') !== null")
+                js("""
+                    window.drawStats = {};
+                    new MutationObserver(entries=>{
+                      for(const item of entries){
+                        const key=item.target.dataset.key;
+                        if(!key || !item.target.closest('#streams'))continue;
+                        const count=+item.target.dataset.draws;
+                        if(count===1)window.drawStats[key]=[];
+                        if(window.drawStats[key])window.drawStats[key].push(performance.now());
+                      }
+                    }).observe(document.querySelector('#streams'),{subtree:true,attributes:true,attributeFilter:['data-draws']});
+                """)
                 print("Agency ready",flush=True)
                 rows = []
                 for _ in range(240):
@@ -232,12 +244,13 @@ with tempfile.TemporaryDirectory(prefix="moc-web-check-") as d:
                         rows.append(row)
                     if rows and row["state"]=="complete":
                         break
+                rows[-1]['draws']=js("return window.drawStats")
                 pathlib.Path(os.environ["T"],"agency-wall.json").write_text(json.dumps(rows,indent=2)+"\n")
                 assert rows and rows[-1]["state"]=="complete"
                 assert {x[0] for x in rows[-1]["panels"]}=={"1-11","12-17","13-18"}
                 assert any(r["state"]=="running" and len(r["panels"])==3 and
                            all(x[2]>3 for x in r["panels"]) for r in rows)
-                print("PASS agency video",rows[-1],flush=True)
+                print("PASS agency video",rows[-1]["panels"],flush=True)
                 cmd("DeleteSession")
                 raise SystemExit(0)
             for count in range(1,7):
