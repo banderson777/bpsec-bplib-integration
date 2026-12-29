@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # TCPCL interoperability and progress on AlmaLinux
 
+[Follow-up timing investigation and current 114-case rerun](alma-tcpcl-latency.md)
+
 29 December 2026 UTC · AlmaLinux 10.3 x86-64 · four shared vCPUs · FIPS enabled · SELinux enforcing · lab user in `unconfined_t`.
 
 [Per-case metrics](alma-tcpcl-progress/metrics.csv) · [Main sweep](alma-tcpcl-progress/original.jsonl) · [Expansion](alma-tcpcl-progress/expanded.jsonl) · [Stress runs](alma-tcpcl-progress/stress.jsonl) · [Unpatched controls](alma-tcpcl-progress/controls.csv) · [Thread and ACK evidence](alma-tcpcl-progress/diagnostics.txt)

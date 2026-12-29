@@ -1,0 +1,17 @@
+variant,trial,flight,partial_bytes,to_tcp_ack_us,ack_to_next_data_us,next_bytes
+baseline,1,1,10,40249,13,4325
+baseline,1,2,10,40541,22,17330
+baseline,1,3,10,40730,15,8660
+baseline,1,4,10,40647,9,8660
+baseline,2,1,10,40375,28,4325
+baseline,2,2,10,40967,21,8660
+baseline,2,3,10,40839,12,8660
+baseline,3,1,10,40835,12,4325
+baseline,3,2,17,40208,47,8643
+baseline,4,1,10,40858,11,4325
+baseline,4,2,10,40505,3,4325
+baseline,4,3,10,40147,16,4325
+packed,1,0,,,,
+packed,2,0,,,,
+packed,3,0,,,,
+packed,4,0,,,,

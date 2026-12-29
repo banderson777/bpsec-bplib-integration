@@ -1,0 +1,3 @@
+method,bursts,timed,bursts_over_30ms,aggregate_mbps,rate_cv_pct,min_mbps,mean_mbps,max_mbps,min_latency_ms,mean_latency_ms,max_latency_ms,min_cpu_pct,mean_cpu_pct,max_cpu_pct,min_useful_pct,mean_useful_pct,max_useful_pct,min_rss_kib,mean_rss_kib,max_rss_kib,p95_ms,p99_ms
+baseline,60,960,8,55.0028,38.5438,11.38421,112.36893,175.48925,0.59535,3.12906,42.28627,11.34274,121.73285,170.50343,78.73516,81.59036,87.66185,32908,33024.24,33188,3.93362,41.36545
+packed,60,960,0,137.4639,16.138,40.53342,144.09051,195.37805,0.36555,1.75562,10.91271,30.67998,157.82158,184.23458,78.73516,79.75994,85.87002,32952,33016.96,33116,3.3184,8.84476

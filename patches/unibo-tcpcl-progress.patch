@@ -1,5 +1,5 @@
 SPDX-License-Identifier: GPL-3.0-or-later
-Unibo-BP 756a2e8e, TCPCL session progress and acknowledgment accounting.
+Unibo-BP 756a2e8e, TCPCL session progress and acknowledgment accounting and bounded v4 segment writes.
 Upstream copyright (c) 2021 Alma Mater Studiorum, University of Bologna.
 
 diff --git a/src/cla/src/cla/tcpcla/tcpclav3_ack.h b/src/cla/src/cla/tcpcla/tcpclav3_ack.h
@@ -275,10 +275,20 @@ index a15a693..99581b4 100644
                                       data->config.planned,
                                       data->status.do_not_reconnect,
 diff --git a/src/cla/src/cla/tcpcla/tcpclav4_session.cpp b/src/cla/src/cla/tcpcla/tcpclav4_session.cpp
-index 61acdea..f8c065d 100644
+index 61acdea..f3bc1d3 100644
 --- a/src/cla/src/cla/tcpcla/tcpclav4_session.cpp
 +++ b/src/cla/src/cla/tcpcla/tcpclav4_session.cpp
-@@ -249,16 +249,20 @@ namespace unibo::cla {
+@@ -48,8 +48,9 @@
+ #include <chrono>
+ #include <condition_variable>
+ #include <cstdint>
+ #include <limits>
++#include "io/stream/MemoryOutputStream.h"
+ #include <list>
+ #include <memory>
+ #include <mutex>
+ #include <optional>
+@@ -249,16 +250,20 @@ namespace unibo::cla {
              }
          }
      };
@@ -306,7 +316,7 @@ index 61acdea..f8c065d 100644
  
      static void send_shutdown(io::IOutputStream& ostream, tcpclav4_util::SessTermReason reason, bool reply = false) {
          tcpclav4_util::encode_sess_term(ostream, reason, reply);
-@@ -301,9 +305,9 @@ namespace unibo::cla {
+@@ -301,9 +306,9 @@ namespace unibo::cla {
              data->status.cv.wait(status_lck, stoken, [data] {
                  return !data->status.outbound_pdu.empty() || data->status.closing_requested;
              });
@@ -317,7 +327,19 @@ index 61acdea..f8c065d 100644
              }
  
              auto pdu = std::move(data->status.outbound_pdu.front());
-@@ -330,9 +334,9 @@ namespace unibo::cla {
+@@ -323,16 +328,20 @@ namespace unibo::cla {
+ 
+             std::uint64_t written = 0;
+             try {
+                 io::FileReader file_istream{pdu->file};
+-                io::BufferedInputStream<4096> file_reader{file_istream}; 
++                constexpr std::size_t chunk_limit = 4096;
++                io::BufferedInputStream<chunk_limit> file_reader{file_istream};
++                // Preamble, optional Transfer Length item including list size,
++                // length field and one bounded file chunk. No peer-sized allocation.
++                std::array<std::uint8_t, 10 + 17 + 8 + chunk_limit> segment;
+                 // file_reader is used to read the data from the PDU file; it is a buffered input stream that reads the data in chunks of 4096 bytes
+                 std::uint64_t remaining = pdu->length;
                  bool aborted_by_ack_queue = false;
                  while (remaining > 0) {
                      if (stoken.stop_requested()) { // if the session is stopped, cleanup the sender thread
@@ -328,7 +350,40 @@ index 61acdea..f8c065d 100644
                      }
  
                      file_reader.zero_copy_read(); // read the data from the PDU file in chunks of 4096 bytes
-@@ -409,14 +413,14 @@ namespace unibo::cla {
+@@ -378,21 +387,27 @@ namespace unibo::cla {
+                             if ((flags & 0x02) && data->status.closing_requested) {
+                                 THROW_UNIBO_BP(UniboBPError,
+                                     "new TCPCLv4 transfer prohibited while terminating");
+                             }
++                            // Each encoder can flush. Finish the complete frame in memory
++                            // before writing it through the negotiated TCP or TLS stream.
++                            io::MemoryOutputStream frame{segment};
+                             tcpclav4_util::encode_xfer_segment_preamble(
+-                                data->socket.ostream, flags, pdu->id);
++                                frame, flags, pdu->id);
+                             if (flags & 0x02) {
+                                 std::optional<std::uint64_t> total_length = pdu->length;
+                                 if ((flags & 0x01) != 0) {
+                                     total_length.reset();
+                                 }
+-                                tcpclav4_util::encode_transfer_extension_items(data->socket.ostream, total_length);
++                                tcpclav4_util::encode_transfer_extension_items(frame, total_length);
+                             }
+-                            tcpclav4_util::encode_data_length(data->socket.ostream, chunk);
+-                            io::FixedOutputStream fixed_ostream{data->socket.ostream};
+-                            fixed_ostream.write(std::span{buffered.data() + consumed,
++                            tcpclav4_util::encode_data_length(frame, chunk);
++                            io::FixedOutputStream append{frame};
++                            append.write(std::span{buffered.data() + consumed,
+                                                           static_cast<std::size_t>(chunk)});
++                            io::FixedOutputStream stream{data->socket.ostream};
++                            stream.write(std::span{segment.data(),
++                                                   static_cast<std::size_t>(frame.get_cursor())});
+                         }
+                         consumed += chunk;
+                         written += chunk;
+                         remaining -= chunk;
+@@ -409,14 +424,14 @@ namespace unibo::cla {
                      try {
                          data->socket.socket->shutdown_both();
                      } catch (const std::exception&) {}
@@ -345,7 +400,7 @@ index 61acdea..f8c065d 100644
                  }
                  // failure will be signaled by receiver thread if acks don't complete
              }
-@@ -562,24 +566,20 @@ namespace unibo::cla {
+@@ -562,24 +577,20 @@ namespace unibo::cla {
          if (data->status.ack_queue.empty()) {
              return; // if the ack queue is empty, return
          }
@@ -380,7 +435,7 @@ index 61acdea..f8c065d 100644
          (void) stoken;
          auto& manager = tcpcla_manager::instance();
          tcpclav4_util::XferRefuseReason reason{};
-@@ -588,11 +588,12 @@ namespace unibo::cla {
+@@ -588,11 +599,12 @@ namespace unibo::cla {
          (void) reason;
  
          std::unique_lock lck(data->status.mtx); // lock the mutex
@@ -396,7 +451,7 @@ index 61acdea..f8c065d 100644
      }
  
  
-@@ -654,11 +655,12 @@ namespace unibo::cla {
+@@ -654,11 +666,12 @@ namespace unibo::cla {
          if (rejected == tcpclav4_util::MessageType::XFER_SEGMENT ||
              rejected == tcpclav4_util::MessageType::XFER_ACK) {
              std::unique_lock lck(data->status.mtx);
@@ -411,7 +466,7 @@ index 61acdea..f8c065d 100644
          }
      }
  
-@@ -716,8 +718,9 @@ namespace unibo::cla {
+@@ -716,8 +729,9 @@ namespace unibo::cla {
                      const bool deadline_passed = std::chrono::steady_clock::now() >=
                          data->status.termination_deadline;
                      if ((data->status.peer_responded && transfers_finished) || deadline_passed) {
@@ -421,7 +476,7 @@ index 61acdea..f8c065d 100644
                                  fmt::format("TCPCLv4: SESS_TERM reply timeout with {} (session {})",
                                              *data->config.peer_eid, data->config.session_id));
                          }
-@@ -830,12 +833,12 @@ namespace unibo::cla {
+@@ -830,12 +844,12 @@ namespace unibo::cla {
          }
          data->status.cv.notify_all();
          {
