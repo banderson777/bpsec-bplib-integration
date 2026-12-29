@@ -46,6 +46,17 @@ class Expanded(unittest.TestCase):
                         with self.assertRaises(AssertionError):
                             collect(b, False)
 
+    def test_tail(self):
+        """A retry after the last expected bundle still fails qualification."""
+        edge = Access.__new__(Access)
+        a, b = socket.socketpair(type=socket.SOCK_DGRAM)
+        with a, b:
+            edge.sock = a
+            edge.check_tail()
+            b.send(b'late retry')
+            with self.assertRaisesRegex(AssertionError, 'extra delivery'):
+                edge.check_tail()
+
     def test_injection(self):
         """Honor the 4096-byte access MRU and reject a false acknowledgment."""
         stream = Access.__new__(Access)

@@ -1,0 +1,439 @@
+SPDX-License-Identifier: GPL-3.0-or-later
+Unibo-BP 756a2e8e, TCPCL session progress and acknowledgment accounting.
+Upstream copyright (c) 2021 Alma Mater Studiorum, University of Bologna.
+
+diff --git a/src/cla/src/cla/tcpcla/tcpclav3_ack.h b/src/cla/src/cla/tcpcla/tcpclav3_ack.h
+new file mode 100644
+index 0000000..affe123
+--- /dev/null
++++ b/src/cla/src/cla/tcpcla/tcpclav3_ack.h
+@@ -0,0 +1,54 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++
++#include <algorithm>
++#include <cstdint>
++
++namespace unibo::cla {
++    // Access only under the session mutex. A fast peer can ACK a segment
++    // before the sending thread returns from writing it. Never report
++    // completion until both the write and the cumulative ACK are confirmed.
++    struct tcpclav3_ack {
++        std::uint64_t transmission_id = 0;
++        std::uint64_t length = 0;
++        std::uint64_t acked = 0;
++        std::uint64_t sent = 0;
++        std::uint64_t writing_to = 0;
++        std::uint64_t provisional = 0;
++        bool failed = false;
++
++        bool begin(std::uint64_t size) noexcept {
++            if (failed || writing_to != sent || !size || size > length - sent) {
++                failed = true;
++                return false;
++            }
++            writing_to = sent + size;
++            return true;
++        }
++
++        bool commit(std::uint64_t written) noexcept {
++            if (failed || written != writing_to || written <= sent) {
++                failed = true;
++                return false;
++            }
++            sent = written;
++            acked = std::max(acked, provisional);
++            provisional = 0;
++            return true;
++        }
++
++        bool observe(std::uint64_t cumulative) noexcept {
++            if (failed || cumulative <= std::max(acked, provisional) || cumulative > writing_to) {
++                failed = true;
++                return false;
++            }
++            if (cumulative > sent) provisional = cumulative;
++            else acked = cumulative;
++            return true;
++        }
++
++        bool complete() const noexcept {
++            return !failed && length && sent == length && acked == length;
++        }
++    };
++}
+diff --git a/src/cla/src/cla/tcpcla/tcpclav3_session.cpp b/src/cla/src/cla/tcpcla/tcpclav3_session.cpp
+index a15a693..99581b4 100644
+--- a/src/cla/src/cla/tcpcla/tcpclav3_session.cpp
++++ b/src/cla/src/cla/tcpcla/tcpclav3_session.cpp
+@@ -34,8 +34,9 @@
+  *  23/05/2026 | I. Batrak       |  Added "[tcpclv3]" tag to connect/disconnect
+  *             |                 |  log messages, for symmetry with tcpclv4.
+  */
+ 
++#include "tcpclav3_ack.h"
+ #include <memory>
+ #include <mutex>
+ #include <condition_variable>
+ #include <queue>
+@@ -58,15 +59,8 @@ namespace unibo::cla {
+ 
+     static constexpr std::int64_t max_reconnect_interval_seconds = 24*3600;
+     static constexpr std::int64_t max_idle_seconds = 0; // <= 0 means disabled
+ 
+-    struct tcpclav3_ack {
+-        std::uint64_t transmission_id = 0;
+-        std::uint64_t length = 0;
+-        std::uint64_t acked = 0;
+-        std::uint64_t sent = 0;
+-    };
+-
+     struct tcpclav3_session_socket {
+         std::mutex mtx; // used only for serialize ostream usage
+         std::unique_ptr<io::Socket> socket;
+         io::ConnectionOrientedSocketReader istream;
+@@ -140,40 +134,43 @@ namespace unibo::cla {
+             }
+         }
+     };
+ 
+-    static void cleanup_sender_thread(tcpclav3_session_data* data) {
+-        auto& manager = tcpcla_manager::instance();
+-        while (!data->status.outbound_pdu.empty()) {
+-            auto& pdu = data->status.outbound_pdu.front();
+-            manager.notify_transmission_failure(data->config.session_id, pdu->id);
+-            data->status.outbound_pdu.pop();
+-        }
++    // IPC can synchronously depend on the BP-to-CLA thread calling send_pdu.
++    // Detach work under the session lock and release it before any callback.
++    static void cleanup_sender_thread(tcpclav3_session_data* data,
++                                      std::unique_lock<std::mutex>& lock) {
+         data->status.have_sender = false;
++        auto pending = std::move(data->status.outbound_pdu);
++        lock.unlock();
++        while (!pending.empty()) {
++            tcpcla_manager::instance().notify_transmission_failure(
++                data->config.session_id, pending.front()->id);
++            pending.pop();
++        }
+     }
+ 
+     static void sender_thread(std::stop_token stoken, tcpclav3_session_data* data) {
+         auto& manager = tcpcla_manager::instance();
+         while (true) {
+             std::unique_lock status_lck(data->status.mtx);
+             data->status.cv.wait(status_lck, stoken, [data] { return !data->status.outbound_pdu.empty(); });
+             if (stoken.stop_requested()) {
+-                cleanup_sender_thread(data);
++                cleanup_sender_thread(data, status_lck);
+                 return;
+             }
+ 
+             auto pdu = std::move(data->status.outbound_pdu.front());
+             data->status.outbound_pdu.pop();
+             status_lck.unlock();
+             if (data->config.have_ack) {
+                 try {
+-                    status_lck.lock();
++                    std::lock_guard guard(data->status.mtx);
+                     auto& to_ack = data->status.ack_queue.emplace_back();
+                     to_ack.transmission_id = pdu->id;
+                     to_ack.length = pdu->length;
+                     to_ack.sent = 0;
+                     to_ack.acked = 0;
+-                    status_lck.unlock();
+                 } catch (std::exception& ex) {
+                     manager.notify_transmission_failure(data->config.session_id, pdu->id);
+                     continue;
+                 }
+@@ -192,42 +189,62 @@ namespace unibo::cla {
+                         if (!data->config.have_ack) {
+                             manager.notify_transmission_failure(data->config.session_id, pdu->id);
+                         }
+                         status_lck.lock();
+-                        cleanup_sender_thread(data);
++                        cleanup_sender_thread(data, status_lck);
+                         return;
+                     }
+                     file_reader.zero_copy_read();
+                     auto buffered = file_reader.get_buffered();
+-                    std::uint64_t segment_data_written = written;
+-                    if (!buffered.empty()) {
+-                        { // scope lock
+-                            std::unique_lock socket_lck(data->socket.mtx);
+-                            tcpclav3_util::encode_data_segment(data->socket.ostream,
+-                                                               buffered,
+-                                                               written,
+-                                                               pdu->length);
+-                        }
+-                        segment_data_written = written - segment_data_written;
+-
++                    const auto previous = written;
++                    if (buffered.empty()) {
++                        THROW_UNIBO_BP(UniboBPError, "short TCPCLv3 PDU file");
++                    }
++                    {
++                        std::unique_lock socket_lck(data->socket.mtx);
+                         if (data->config.have_ack) {
+-                            status_lck.lock();
+-                            auto& ack = data->status.ack_queue.back();
+-                            ack.sent += segment_data_written;
+-                            status_lck.unlock();
++                            std::lock_guard guard(data->status.mtx);
++                            auto& queue = data->status.ack_queue;
++                            const auto size = std::min<std::uint64_t>(buffered.size(), pdu->length);
++                            if (queue.empty() || queue.back().transmission_id != pdu->id ||
++                                !queue.back().begin(size)) {
++                                THROW_UNIBO_BP(UniboBPError, "invalid TCPCLv3 segment state");
++                            }
+                         }
++                        tcpclav3_util::encode_data_segment(data->socket.ostream,
++                                                           buffered,
++                                                           written,
++                                                           pdu->length);
+                     }
+-                    file_reader.commit_read(segment_data_written);
++                    if (data->config.have_ack) {
++                        std::unique_lock guard(data->status.mtx);
++                        auto& queue = data->status.ack_queue;
++                        if (queue.empty() || queue.back().transmission_id != pdu->id ||
++                            !queue.back().commit(written)) {
++                            THROW_UNIBO_BP(UniboBPError, "invalid TCPCLv3 segment commit");
++                        }
++                        if (queue.back().complete()) {
++                            // Only the FIFO head can have a provisional ACK.
++                            queue.pop_back();
++                            guard.unlock();
++                            manager.notify_transmission_success(data->config.session_id, pdu->id);
++                        }
++                    }
++                    file_reader.commit_read(written - previous);
+                 }
+                 if (!data->config.have_ack) {
+                     manager.notify_transmission_success(data->config.session_id, pdu->id);
+                 }
+             } catch (const std::exception& ex) {
+                 if (!data->config.have_ack) {
+                     manager.notify_transmission_failure(data->config.session_id, pdu->id);
+                 }
+-                // note: if ack are requested the transmission failure will be notified by the receiver thread
+-                continue;
++                // Never commit a provisional ACK on write failure. Stop the
++                // stream and let receiver teardown fail the outstanding FIFO.
++                try { data->socket.socket->shutdown_both(); } catch (const std::exception&) {}
++                status_lck.lock();
++                cleanup_sender_thread(data, status_lck);
++                return;
+             }
+ 
+         }
+     }
+@@ -296,19 +313,17 @@ namespace unibo::cla {
+             return; // ignore ack (?)
+         }
+         auto& ack = data->status.ack_queue.front();
+ 
+-        if (length <= ack.acked || length > ack.sent) {
+-            // invalid ack
+-            manager.notify_transmission_failure(data->config.session_id, ack.transmission_id);
++        if (!ack.observe(length)) {
++            // v3 has no transfer ID. An invalid ACK breaks FIFO correlation.
++            THROW_UNIBO_BP(UniboBPError, "invalid TCPCLv3 cumulative ACK");
++        }
++        if (ack.complete()) {
++            const auto id = ack.transmission_id;
+             data->status.ack_queue.pop_front();
+-        } else {
+-            // valid ack
+-            ack.acked = length;
+-            if (ack.length == ack.acked) {
+-                manager.notify_transmission_success(data->config.session_id, ack.transmission_id);
+-                data->status.ack_queue.pop_front();
+-            }
++            lck.unlock();
++            manager.notify_transmission_success(data->config.session_id, id);
+         }
+     }
+ 
+     static void recv_refuse_segment(std::stop_token& stoken, tcpclav3_session_data* data, std::uint8_t flags) {
+@@ -450,14 +465,13 @@ namespace unibo::cla {
+ 
+         sender->request_stop();
+ 
+         std::unique_lock lck(data->status.mtx);
+-        while (!data->status.ack_queue.empty()) {
+-            auto& ack = data->status.ack_queue.front();
++        auto outstanding = std::move(data->status.ack_queue);
++        lck.unlock();
++        for (const auto& ack : outstanding) {
+             manager.notify_transmission_failure(data->config.session_id, ack.transmission_id);
+-            data->status.ack_queue.pop_front();
+         }
+-        lck.unlock();
+         manager.notify_session_close(data->config.session_id,
+                                      *data->config.peer_eid,
+                                      data->config.planned,
+                                      data->status.do_not_reconnect,
+diff --git a/src/cla/src/cla/tcpcla/tcpclav4_session.cpp b/src/cla/src/cla/tcpcla/tcpclav4_session.cpp
+index 61acdea..f8c065d 100644
+--- a/src/cla/src/cla/tcpcla/tcpclav4_session.cpp
++++ b/src/cla/src/cla/tcpcla/tcpclav4_session.cpp
+@@ -249,16 +249,20 @@ namespace unibo::cla {
+             }
+         }
+     };
+ 
+-    static void cleanup_sender_thread(tcpclav4_session_data* data) { // cleanup the sender thread; it is used to clean up the sender thread when the session is stopped
+-        auto& manager = tcpcla_manager::instance();
+-        while (!data->status.outbound_pdu.empty()) {
+-            auto& pdu = data->status.outbound_pdu.front();
+-            manager.notify_transmission_failure(data->config.session_id, pdu->id); // notify the manager that the transmission has failed
+-            data->status.outbound_pdu.pop();
++    // IPC can synchronously depend on the BP-to-CLA thread calling send_pdu.
++    // Detach work under the session lock and release it before any callback.
++    static void cleanup_sender_thread(tcpclav4_session_data* data,
++                                      std::unique_lock<std::mutex>& lock) {
++        data->status.have_sender = false;
++        auto pending = std::move(data->status.outbound_pdu);
++        lock.unlock();
++        while (!pending.empty()) {
++            tcpcla_manager::instance().notify_transmission_failure(
++                data->config.session_id, pending.front()->id);
++            pending.pop();
+         }
+-        data->status.have_sender = false; // set the have_sender flag to false so that send_pdu will reject new transfers
+     }
+ 
+     static void send_shutdown(io::IOutputStream& ostream, tcpclav4_util::SessTermReason reason, bool reply = false) {
+         tcpclav4_util::encode_sess_term(ostream, reason, reply);
+@@ -301,9 +305,9 @@ namespace unibo::cla {
+             data->status.cv.wait(status_lck, stoken, [data] {
+                 return !data->status.outbound_pdu.empty() || data->status.closing_requested;
+             });
+             if (stoken.stop_requested() || data->status.closing_requested) {
+-                cleanup_sender_thread(data); // cleanup the sender thread
++                cleanup_sender_thread(data, status_lck); // cleanup the sender thread
+                 return;
+             }
+ 
+             auto pdu = std::move(data->status.outbound_pdu.front());
+@@ -330,9 +334,9 @@ namespace unibo::cla {
+                 bool aborted_by_ack_queue = false;
+                 while (remaining > 0) {
+                     if (stoken.stop_requested()) { // if the session is stopped, cleanup the sender thread
+                         status_lck.lock();
+-                        cleanup_sender_thread(data);
++                        cleanup_sender_thread(data, status_lck);
+                         return;
+                     }
+ 
+                     file_reader.zero_copy_read(); // read the data from the PDU file in chunks of 4096 bytes
+@@ -409,14 +413,14 @@ namespace unibo::cla {
+                     try {
+                         data->socket.socket->shutdown_both();
+                     } catch (const std::exception&) {}
+                     status_lck.lock();
+-                    cleanup_sender_thread(data);
++                    cleanup_sender_thread(data, status_lck);
+                     return;
+                 }
+                 if (stoken.stop_requested() || data->status.closing_requested) {
+                     status_lck.lock();
+-                    cleanup_sender_thread(data);
++                    cleanup_sender_thread(data, status_lck);
+                     return;
+                 }
+                 // failure will be signaled by receiver thread if acks don't complete
+             }
+@@ -562,24 +566,20 @@ namespace unibo::cla {
+         if (data->status.ack_queue.empty()) {
+             return; // if the ack queue is empty, return
+         }
+         auto& ack = data->status.ack_queue.front();
+-        if (ack.transfer_id != transfer_id || length <= ack.acked || length > ack.sent) {
+-            // if the transfer ID is not the same as the transfer ID in the ack, or the length is less than the acked length or greater than the sent length, notify the manager that the transmission has failed
+-            manager.notify_transmission_failure(data->config.session_id, ack.transmission_id);
+-            data->status.ack_queue.pop_front(); // remove the transfer from the ack queue
+-            return;
+-        }
+-        ack.acked = length;
+-        if (ack.length == ack.acked) { // if the length of the transfer is equal to the acked length, notify the manager that the transmission has succeeded
+-            manager.notify_transmission_success(data->config.session_id, ack.transmission_id); 
+-            data->status.ack_queue.pop_front(); // remove the transfer from the ack queue
+-        }
++        const auto id = ack.transmission_id;
++        const bool valid = ack.transfer_id == transfer_id && length > ack.acked && length <= ack.sent;
++        if (valid) {
++            ack.acked = length;
++            if (ack.acked != ack.length) return;
++        }
++        data->status.ack_queue.pop_front();
++        lck.unlock();
++        if (valid) manager.notify_transmission_success(data->config.session_id, id);
++        else manager.notify_transmission_failure(data->config.session_id, id);
+     }
+ 
+-
+-
+-    // recv_xfer_refuse; it is used to receive the transfer refuse message from the peer: 
+     static void recv_xfer_refuse(std::stop_token& stoken, tcpclav4_session_data* data) {
+         (void) stoken;
+         auto& manager = tcpcla_manager::instance();
+         tcpclav4_util::XferRefuseReason reason{};
+@@ -588,11 +588,12 @@ namespace unibo::cla {
+         (void) reason;
+ 
+         std::unique_lock lck(data->status.mtx); // lock the mutex
+         if (!data->status.ack_queue.empty() && data->status.ack_queue.front().transfer_id == transfer_id) { 
+-            // if the transfer ID is the same as the transfer ID in the ack, notify the manager that the transmission has failed
+-            manager.notify_transmission_failure(data->config.session_id, data->status.ack_queue.front().transmission_id); // notify the manager that the transmission has failed
+-            data->status.ack_queue.pop_front(); // remove the transfer from the ack queue
++            const auto id = data->status.ack_queue.front().transmission_id;
++            data->status.ack_queue.pop_front();
++            lck.unlock();
++            manager.notify_transmission_failure(data->config.session_id, id);
+         }
+     }
+ 
+ 
+@@ -654,11 +655,12 @@ namespace unibo::cla {
+         if (rejected == tcpclav4_util::MessageType::XFER_SEGMENT ||
+             rejected == tcpclav4_util::MessageType::XFER_ACK) {
+             std::unique_lock lck(data->status.mtx);
+             if (!data->status.ack_queue.empty()) {
+-                manager.notify_transmission_failure(data->config.session_id,
+-                                                    data->status.ack_queue.front().transmission_id);
++                const auto id = data->status.ack_queue.front().transmission_id;
+                 data->status.ack_queue.pop_front();
++                lck.unlock();
++                manager.notify_transmission_failure(data->config.session_id, id);
+             }
+         }
+     }
+ 
+@@ -716,8 +718,9 @@ namespace unibo::cla {
+                     const bool deadline_passed = std::chrono::steady_clock::now() >=
+                         data->status.termination_deadline;
+                     if ((data->status.peer_responded && transfers_finished) || deadline_passed) {
+                         if (deadline_passed && !data->status.peer_responded) {
++                            status_lck.unlock();
+                             manager.write_log(logger::warning,
+                                 fmt::format("TCPCLv4: SESS_TERM reply timeout with {} (session {})",
+                                             *data->config.peer_eid, data->config.session_id));
+                         }
+@@ -830,12 +833,12 @@ namespace unibo::cla {
+         }
+         data->status.cv.notify_all();
+         {
+             std::unique_lock status_lck(data->status.mtx);
+-            while (!data->status.ack_queue.empty()) {
+-                auto& ack = data->status.ack_queue.front();
++            auto outstanding = std::move(data->status.ack_queue);
++            status_lck.unlock();
++            for (const auto& ack : outstanding) {
+                 manager.notify_transmission_failure(data->config.session_id, ack.transmission_id);
+-                data->status.ack_queue.pop_front();
+             }
+         }
+ 
+         // Signal before notifying the manager: join thread may be waiting.

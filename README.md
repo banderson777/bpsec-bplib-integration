@@ -74,6 +74,8 @@ follow the separate-terminal instructions below.
 
 ## Further reading
 
+[TCPCL fixes, 114-case AlmaLinux matrix and per-route metrics](docs/alma-tcpcl-progress.md)
+
 [LTP client services, SPP sequence counts and conformance limits](docs/packet-profile.md) · [AlmaLinux qualification and test results](docs/alma-packet-qualification.md)
 
 [Mixed C and Rust protected LTP tests](docs/ltp-interop.md) · [Lunar LTP timers, segmentation and outage tests](docs/ltp-lunar.md)

@@ -106,7 +106,7 @@ def collect(conn, stream):
 class Access:
     """Use native ingress and egress only at the two outside edges of a trial."""
 
-    def __init__(self, stack, base, source, sink, via=False):
+    def __init__(self, stack, base, source, sink, via=False, rounds=ROUNDS):
         """Arm the collector before any outduct is created."""
         self.bridge_in = via and sink == 'ud3tn'
         end = 36 if sink in ('C', 'Rust') else 100
@@ -126,7 +126,7 @@ class Access:
                 """Acknowledge collector traffic independently while injection continues."""
                 with ExitStack() as sessions, udp() as out:
                     sockets = [listener]
-                    left = 1+COUNT*ROUNDS
+                    left = 1+COUNT*rounds
                     try:
                         while left and not stop.is_set():
                             for ready in select.select(sockets, [], [], .1)[0]:
@@ -152,6 +152,10 @@ class Access:
             worker.start()
             stack.callback(worker.join, 9)
             stack.callback(stop.set)
+
+    def check_tail(self):
+        """Reject extra datagrams at native UDP egress after the last timed burst."""
+        require(not select.select([self.sock], [], [], 0.2)[0], 'extra delivery after final burst')
 
     def connect(self, stack, base):
         """Connect directly to the first router after its induct starts."""
@@ -290,6 +294,7 @@ cla:
 
 def measure(args, row, folder, base):
     """Require successful delivery through the actual two-node convergence layer."""
+    rounds = args.rounds
     mode, source, sink = case = row['case']
     via = mode == 'via'
     if via:
@@ -304,14 +309,14 @@ def measure(args, row, folder, base):
     profile = Profile(('tcp' if mode == 'mtcp' else mode, source, sink), folder, base,
                       private_network(), row)
     with ExitStack() as stack:
-        access = Access(stack, base, source, sink, via)
+        access = Access(stack, base, source, sink, via, rounds)
         if via:
             first = source == 'ION'
             path = folder/'adapter'
             path.mkdir()
             exe = args.c_peer if edge == 'C' else args.rust_peer
             extra = launch(stack, path, [exe, '15' if first else '18', 'udp', 'udp',
-                                         str(base if first else base+64), str(1+COUNT*ROUNDS),
+                                         str(base if first else base+64), str(1+COUNT*rounds),
                                          'relay'], [b'ready\n'])
         for node, name, incoming, outgoing in [(17, sink, mode, 'udp'), (16, source, 'udp', mode)]:
             path = folder/str(node)
@@ -324,7 +329,7 @@ def measure(args, row, folder, base):
             else:
                 exe = args.c_peer if name == 'C' else args.rust_peer
                 launch(stack, path, [exe, str(node), incoming, outgoing, str(base),
-                                     str(1+COUNT*ROUNDS), 'relay'], [b'ready\n'],
+                                     str(1+COUNT*rounds), 'relay'], [b'ready\n'],
                        dict(os.environ, LAB_HDTN_V4='1') if args.wide_c or
                        (incoming == 'v4' and source == 'HDTN' and name == 'C') else None)
         time.sleep(.6)
@@ -336,13 +341,17 @@ def measure(args, row, folder, base):
         warm = batch(access, base, 1)
         profile.sample(clocks, warm[0])
         cpu, samples = [], []
-        for i in range(ROUNDS):
-            active = i < ROUNDS-1
+        for i in range(rounds):
+            active = i < rounds-1
             samples.append(batch(access, base, COUNT, clocks if active else None, cpu, profile=profile))
             if active:
                 profile.sample(clocks)
-        profile.finish(case, COUNT, SIZE, ROUNDS)
-        require(profile.data['crc_checked'] == COUNT*ROUNDS, 'missing payload CRC')
+        profile.finish(case, COUNT, SIZE, rounds)
+        require(profile.data['crc_checked'] == COUNT*rounds, 'missing payload CRC')
+        if sink not in NEW:
+            # The final ACK race can cause a retry after the last expected frame.
+            # Observe this outside the timers and only on direct UDP collectors.
+            access.check_tail()
         row.update(cpu_ns=cpu, processes=list(map(len, clocks)), samples=samples)
 
 
@@ -358,6 +367,7 @@ def run(args):
     if args.via:
         cases = [('via', a, b) for peer in ('C', 'Rust')
                  for a, b in ((peer, 'ud3tn'), ('ud3tn', peer))]
+    require(args.rounds == ROUNDS or args.select, 'extra rounds only in focused tests')
     if args.select:
         cases = [case for case in cases if '-'.join(case) in args.select]
         require(len(cases) == len(args.select), 'unknown or duplicate case')
@@ -385,6 +395,8 @@ if __name__ == '__main__':
     for field in ['out', 'ion-root', 'hdtn-root', 'c-peer', 'rust-peer']:
         parser.add_argument('--'+field, type=Path, required=True)
     parser.add_argument('--ion-libs', default='')
+    parser.add_argument('--rounds', type=int, default=ROUNDS, choices=range(ROUNDS, 7),
+                        help='bursts per selected diagnostic case, up to 97 total deliveries')
     parser.add_argument('--select', nargs='+')
     parser.add_argument('--reference', action='store_true', help='include existing v3 and v4 cases')
     parser.add_argument('--skip-hdtn-unibo', action='store_true', help='reserve this v4 pair for bounded Unibo')

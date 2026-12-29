@@ -2,5 +2,6 @@
 patches/hdtn-ccsds.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
 patches/hdtn-mtls.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
 patches/ud3tn-tcpclv3-rx.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
+patches/unibo-tcpcl-progress.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
 demo/lunar/lab.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
 demo/lunar/crew/independent.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

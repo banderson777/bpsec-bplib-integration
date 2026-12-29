@@ -4,6 +4,16 @@ The root Apache-2.0 LICENSE applies to local integration additions. Each upstrea
 component retains its own copyright headers, licenses and notices. Retain those
 files when redistributing source or binary packages.
 
+## Unibo-BP interoperability patch
+
+The [TCPCL progress patch](patches/unibo-tcpcl-progress.patch) is for the
+separate [Unibo-BP test peer at 756a2e8e](https://gitlab.com/unibo-dtn/unibo-bp/-/tree/756a2e8eff9b2f1da568e59c02588e9d1ac9f964).
+The upstream TCPCLA sources are copyright Alma Mater Studiorum, University
+of Bologna. The patch including its ACK helper is provided under
+[GPL-3.0-or-later](https://gitlab.com/unibo-dtn/unibo-bp/-/blob/756a2e8eff9b2f1da568e59c02588e9d1ac9f964/LICENSE).
+It is applied to a separate test installation and is not linked to BPNode.
+See the [qualification and reproduction steps](docs/alma-tcpcl-progress.md).
+
 ## Changes to NASA code
 
 The optional [HDTN CCSDS patch](patches/hdtn-ccsds.patch) and

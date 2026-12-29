@@ -1,0 +1,21 @@
+uu4 tcp-ud3tn-Unibo
+live.trace
+  __GI___lll_lock_wait <- __pthread_mutex_lock@GLIBC_2.2.5 <- cla::CLAManager::lock <- cla::acquire_thread
+  __GI___lll_lock_wait <- __pthread_mutex_lock@GLIBC_2.2.5 <- cla::CLAManager::lock <- cla::handle_request_cla_to_bp <- cla::cla_to_bp_thread
+  __recv <- io::recv <- io::BufferedInputStream<4096ul>::read <- io::FixedInputStream::read <- io::CborDecoder::p_read_info_byte <- io::CborDecoder::check_major_type <- io::CborDecoder::decode_bool <- ipc::ipc_request_bp_to_cla::encode_send_pdu <- cla::CLA::send <- cla::Link::send <- cla::link_multiplexer_thread
+unibo-bp-tcpcl.trace
+  __GI___lll_lock_wait <- __pthread_mutex_lock@GLIBC_2.2.5 <- cla::tcpclav4_session::send_pdu <- cla::BPToTCPCLAController::outbound_pdu <- cla::bp_to_cla_thread
+  __GI___lll_lock_wait <- __pthread_mutex_lock@GLIBC_2.2.5 <- cla::CLAOverIPC::transmission_success <- cla::tcpcla_manager::notify_transmission_success <- cla::receiver_thread
+  __recv <- io::recv <- io::BufferedInputStream<4096ul>::read <- io::FixedInputStream::read <- io::CborDecoder::p_read_info_byte <- io::CborDecoder::check_major_type <- io::CborDecoder::decode_bool <- ipc::ipc_request_cla_to_bp::encode_send_pdu <- cla::CLAOverIPC::inbound_pdu <- cla::tcpcla_manager::notify_inbound_pdu <- cla::recv_data_segment <- cla::receiver_thread
+vv17 v4-Unibo-C
+live.trace
+  __GI___lll_lock_wait <- __pthread_mutex_lock@GLIBC_2.2.5 <- cla::CLAManager::lock <- cla::handle_request_cla_to_bp <- cla::cla_to_bp_thread
+  __recv <- io::recv <- io::BufferedInputStream<4096ul>::read <- io::FixedInputStream::read <- io::CborDecoder::p_read_info_byte <- io::CborDecoder::check_major_type <- io::CborDecoder::decode_bool <- ipc::ipc_request_bp_to_cla::encode_send_pdu <- cla::CLA::send <- cla::Link::send <- cla::link_multiplexer_thread
+unibo-bp-tcpcl.trace
+  __GI___lll_lock_wait <- __pthread_mutex_lock@GLIBC_2.2.5 <- cla::tcpclav4_session::send_pdu <- cla::BPToTCPCLAController::outbound_pdu <- cla::bp_to_cla_thread
+  __GI___lll_lock_wait <- __pthread_mutex_lock@GLIBC_2.2.5 <- cla::CLAOverIPC::transmission_success <- cla::tcpcla_manager::notify_transmission_success <- cla::receiver_thread
+  __recv <- io::recv <- io::BufferedInputStream<4096ul>::read <- io::FixedInputStream::read <- io::CborDecoder::p_read_info_byte <- io::CborDecoder::check_major_type <- io::CborDecoder::decode_bool <- ipc::ipc_request_cla_to_bp::encode_send_pdu <- cla::CLAOverIPC::inbound_pdu <- cla::tcpcla_manager::notify_inbound_pdu <- cla::receiver_thread
+r1 ACK-MISMATCH id=49 len=4156 acked=4096 sent=4096 total=4156
+r3 ACK-MISMATCH id=49 len=4156 acked=4096 sent=4096 total=4156
+r7 ACK-MISMATCH id=48 len=4156 acked=4096 sent=4096 total=4156
+r8 ACK-MISMATCH id=49 len=4156 acked=4096 sent=4096 total=4156

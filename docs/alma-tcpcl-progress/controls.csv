@@ -1,0 +1,49 @@
+run,affinity,cla,source,sink,result
+s1,default,v4,Unibo,C,pass
+s1,default,tcp,ud3tn,Unibo,TimeoutError
+s1,default,tcp,Unibo,HDTN,pass
+s2,CPU 1,v4,Unibo,C,pass
+s2,CPU 1,tcp,ud3tn,Unibo,pass
+s2,CPU 1,tcp,Unibo,HDTN,AssertionError
+s3,default,v4,Unibo,C,pass
+s3,default,tcp,ud3tn,Unibo,TimeoutError
+s3,default,tcp,Unibo,HDTN,pass
+s4,CPU 1,v4,Unibo,C,pass
+s4,CPU 1,tcp,ud3tn,Unibo,pass
+s4,CPU 1,tcp,Unibo,HDTN,pass
+s5,default,v4,Unibo,C,pass
+s5,default,tcp,ud3tn,Unibo,pass
+s5,default,tcp,Unibo,HDTN,pass
+s6,CPU 1,v4,Unibo,C,pass
+s6,CPU 1,tcp,ud3tn,Unibo,pass
+s6,CPU 1,tcp,Unibo,HDTN,pass
+s7,default,v4,Unibo,C,pass
+s7,default,tcp,ud3tn,Unibo,TimeoutError
+s7,default,tcp,Unibo,HDTN,pass
+s8,CPU 1,v4,Unibo,C,pass
+s8,CPU 1,tcp,ud3tn,Unibo,pass
+s8,CPU 1,tcp,Unibo,HDTN,AssertionError
+s9,default,v4,Unibo,C,pass
+s9,default,tcp,ud3tn,Unibo,TimeoutError
+s9,default,tcp,Unibo,HDTN,pass
+vv1,default,v4,Unibo,C,pass
+vv2,default,v4,Unibo,C,pass
+vv3,default,v4,Unibo,C,pass
+vv4,default,v4,Unibo,C,pass
+vv5,default,v4,Unibo,C,pass
+vv6,default,v4,Unibo,C,pass
+vv7,default,v4,Unibo,C,pass
+vv8,default,v4,Unibo,C,pass
+vv9,default,v4,Unibo,C,pass
+vv10,default,v4,Unibo,C,pass
+vv11,default,v4,Unibo,C,pass
+vv12,default,v4,Unibo,C,pass
+vv13,default,v4,Unibo,C,pass
+vv14,default,v4,Unibo,C,pass
+vv15,default,v4,Unibo,C,pass
+vv16,default,v4,Unibo,C,pass
+vv17,default,v4,Unibo,C,TimeoutError
+uu1,default,tcp,ud3tn,Unibo,pass
+uu2,default,tcp,ud3tn,Unibo,pass
+uu3,default,tcp,ud3tn,Unibo,pass
+uu4,default,tcp,ud3tn,Unibo,TimeoutError

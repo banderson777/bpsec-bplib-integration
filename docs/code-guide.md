@@ -544,6 +544,7 @@ See [confined DTN reproduction and measurements](alma10-confined.md).
 - `demo/report_qualification.py` combines the [114 current results](alma-qualification.md). `demo/test_qualification.py` checks the evidence gates and TCPCLv4 collector.
 - `integration/tcpclv3_induct.h` reassembles bounded TCPCLv3 records on optional passive contacts with [the µD3TN patch](../patches/ud3tn-tcpclv3-rx.patch). `demo/test_tcpclv3_induct.c` exercises the reader using socket pairs.
 - `demo/expanded_relays.py` tests Hardy, µD3TN and Unibo-BP. `demo/report_expanded.py` exports the [expanded matrix](alma-expanded.md). `demo/test_expanded.py` verifies framing and case coverage.
+- `demo/test_unibo_progress.cpp` tests the [Unibo-BP TCPCL patch](../patches/unibo-tcpcl-progress.patch) with early, invalid and repeated ACKs and a short write.
 - `demo/compare_relays.py` runs the [two-node relay grid](alma-relays.md) with C, Rust, HDTN and ION.
 - `scripts/alternate_custody_windows.sh` rotates protected LTP offer windows. `demo/report_custody_windows.py` exports the [storage measurements](alma-custody-windows.md) and `demo/test_custody_windows.py` verifies both campaigns.
 - `demo/secure_relays.py` coordinates the [protected relay matrix](alma-secure-relays.md) with the Rust endpoints in `scripts/secure_relay.rs`.

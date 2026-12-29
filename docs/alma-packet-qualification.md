@@ -47,6 +47,8 @@ The CSV includes CPU, latency, useful byte fraction at the measured boundary, me
 
 ### Repeatability and setup
 
+**Follow-up.** The [TCPCL investigation](alma-tcpcl-progress.md) reproduced these failures, identified two Unibo-BP scheduling defects and tested the fixes. The observations below describe the original run.
+
 | Complete expansion attempt | Result | Observation |
 |---|---:|---|
 | [First](alma-packet-qualification/complete29.jsonl) | 28/29 | µD3TN → Unibo-BP TCPCLv3 timed out after 38 deliveries |
