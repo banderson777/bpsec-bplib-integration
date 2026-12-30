@@ -45,36 +45,37 @@ static int transmit(int fd,''').replace('    struct msghdr msg = {.msg_iov = vec
     if (bind(fd, (struct sockaddr *)&local, sizeof(local)) == 0 &&''')
 p.write_text(s)
 p=Path("rust/src/ltp.rs")
-s=p.read_text().replace("initial(u32::MAX)?", 'initial(if std::env::var_os("LAB_ION_REPORT_PORT").is_some() {i32::MAX as u32} else {u32::MAX})?')
-# Bind/connect only on first use, but make the lab send adapter visible
-# for both new and reused sockets. Leave unrelated functions untouched.
-start=s.index('fn exchange(')
-end=s.index('struct Block {', start)
-body=s[start:end]
-connect='        socket.connect(peer)?;'
-ready='    let session = session_id()?;'
-assert body.count(connect)==body.count(ready)==1
-body=body.replace(connect, '''        let mut reports = peer;
-        if let Ok(value) = std::env::var("LAB_ION_REPORT_PORT") {
-            reports.set_port(value.parse::<u16>().expect("test report port"));
-        }
-        socket.connect(reports)?;''')
-body=body.replace('socket.send(', 'send_lab(').replace(ready,
-    '    let send_lab = |data: &[u8]| socket.send_to(data, peer);\n'+ready)
-# Connected UDP receives from ION's report port. Keep sending raw LTP
-# data and retries to its separate data port after the vectored refactor.
-# The wrapped link has no split-port peer and retains its native path.
-for part,retry in [("start..end","false"),("cp.clone()","true")]:
-    original=f"link.send_data(&socket, &mut packet, &wire[{part}], {retry})?;"
-    assert body.count(original)==1,original
-    append="packet.extend_from_slice(&wire[start..end]);" if retry=="false" else ""
-    body=body.replace(original, f"""if matches!(link, Link::Raw) {{
-                    {append}
-                    send_lab(&packet)?;
-                }} else {{
-                    {original}
-                }}""")
-s=s[:start]+body+s[end:]
+s=p.read_text()
+# Patch the isolated lab copy only. Both serial and windowed senders now
+# use SenderIo. Keep the connected socket filtered to the report source.
+def replace_one(old, new):
+    global s
+    if s.count(old) != 1:
+        raise SystemExit("unexpected Rust LTP adapter anchor: " + old)
+    s = s.replace(old, new)
+
+replace_one("initial(u32::MAX)?", 'initial(if std::env::var_os("LAB_ION_REPORT_PORT").is_some() {i32::MAX as u32} else {u32::MAX})?')
+replace_one("socket.connect(sender.peer)?;", '''let mut reports = sender.peer;
+                if let Ok(port) = std::env::var("LAB_ION_REPORT_PORT") {
+                    reports.set_port(port.parse().expect("lab report port"));
+                }
+                socket.connect(reports)?;''')
+# The loopback data port is one above the local bind, even on a cached
+# socket. Keep raw segment assembly, length checks and retry logic intact.
+s += '''
+fn lab_send(socket: &UdpSocket, data: &[u8]) -> io::Result<usize> {
+    if std::env::var_os("LAB_ION_REPORT_PORT").is_none() {
+        return socket.send(data);
+    }
+    let port = socket.local_addr()?.port().checked_add(1)
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    socket.send_to(data, (Ipv4Addr::LOCALHOST, port))
+}
+'''
+replace_one("socket.send(packet)?", "lab_send(socket, packet)?")
+replace_one("socket.send(&packet)?", "lab_send(socket, &packet)?")
+replace_one("self.socket.send(&self.link.packet(header(kind, fields))?)?",
+            "lab_send(&self.socket, &self.link.packet(header(kind, fields))?)?")
 p.write_text(s)
 PY
 export CPATH="${JANSSON_HEADER:-/usr/include}:$MLIB" LD_LIBRARY_PATH="$T/base/src/BSL/build/default/src:$QCBOR/lib"

@@ -207,7 +207,7 @@ git -C "$UD3TN" apply --check "$PWD/patches/ud3tn-tcpclv3-rx.patch"
 git -C "$UD3TN" apply "$PWD/patches/ud3tn-tcpclv3-rx.patch"
 (cd "$UD3TN" && ARCH=x86-64 make posix -j2)
 export PATH="$STAGE/new/bin:$UD3TN/build/posix:$PATH"
-export LD_LIBRARY_PATH="$STAGE/new/lib:$STAGE/new/lib64:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$STAGE/new/lib:$STAGE/new/lib64:$STAGE/new/lib/Unibo-BP:${LD_LIBRARY_PATH:-}"
 export PYTHONPATH="$UD3TN/python-ud3tn-utils:$UD3TN/pyd3tn:$PWD/scripts:${PYTHONPATH:-}"
 export LAB_CUSTODY_WINDOW=4 LAB_PUBLISH=1 LAB_ION_DIRECT=1
 cc -std=c11 -Wall -Wextra -Werror demo/test_tcpclv3_induct.c -o "$OUT/induct"

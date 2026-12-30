@@ -16,6 +16,8 @@ The AI disclaimer applies to this project's original work. NASA and other
 third-party components retain their own authorship, licenses and notices.
 See [source provenance and licenses](THIRD_PARTY.md) for details.
 
+[C and Rust regression with HDTN and ION](docs/alma-four-peer-regression.md) covers 114 direct cases, protected delivery, custody restart, SPP and mutual TLS.
+
 This project runs a delay-tolerant network (DTN) on a Linux workstation.
 NASA BPLib handles bundles, the Bundle Security Library (BSL) protects
 payloads, and BPNode runs inside NASA's core Flight System (cFS).
