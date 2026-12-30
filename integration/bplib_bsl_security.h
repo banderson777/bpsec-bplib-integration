@@ -18,10 +18,14 @@
 /** Pinned role in a concurrent LTP mission. Worker slots are 1, 2 and 5. */
 typedef struct {
     unsigned source, destination, local, previous, next, ingress;
-} BPLib_RoverPath;
-int BPLib_BSL_RoverPath(const char *flow, unsigned slot, BPLib_RoverPath *path);
-int BPLib_BSL_RoverInit(const char *flow, unsigned slot, const uint8_t *aes,
-                        const uint8_t *up, const uint8_t *down);
+} BPLib_FlowPath;
+/** Parse source,destination[,relay] for source slot 1, relay 2 or destination 5.
+ * Each node ID is a distinct nonzero decimal uint32. Returns 0 or -1. */
+int BPLib_BSL_FlowPath(const char *text, unsigned slot, BPLib_FlowPath *path);
+/** Initialize before starting workers. Provide 32 AES bytes at endpoints only.
+ * Supply a distinct 64-byte key for each adjacent side and NULL for absent sides. */
+int BPLib_BSL_FlowInit(const char *text, unsigned slot, const uint8_t *aes,
+                       const uint8_t *up, const uint8_t *down);
 
 /** Initialize the five-node direct EPP or LTP custody policy.
  * Keep the original Epp API names for compatibility. These transforms
@@ -63,12 +67,7 @@ int BPLib_BSL_SecurityInitWithIntegrity(const uint8_t key[32], const uint8_t int
  * Source and security-source identities remain in allocator zero. */
 int BPLib_BSL_SecurityInitForAllocator(const uint8_t key[32], const uint8_t integrity_key[64], uint32_t allocator);
 
-/** Experimental combined profile only. Configure the four-source native lab with required BIB and BCB group keys.
- * Pass a source node (10–13), or zero for the shared receiver. */
-int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_key[64], unsigned source);
-
-/** Experimental combined profile only. Bind the protected payload to LUN(pair) and MOC(pair), for pair 1 through 4. */
-int BPLib_BSL_SecurityInitLunarPair(const uint8_t key[32], const uint8_t integrity_key[64], unsigned pair);
+#include "legacy_profiles.h"
 
 /** Release the library and its key store. Safe to call when uninitialized. */
 void BPLib_BSL_SecurityClose(void);

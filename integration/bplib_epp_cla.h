@@ -39,6 +39,7 @@ int BP_SppBuffer(BP_EppLink *link, unsigned slots, unsigned bytes);
 /** Drain at most 32 datagrams into free slots, without running BP or changing
  * custody. Returns pending entries. A malformed packet costs one entry. */
 unsigned BP_SppPrefetch(BP_EppLink *link);
+/* Report queued space packets still available for processing. */
 unsigned BP_SppQueued(const BP_EppLink *link);
 #endif
 /** Return the local port or zero on failure. */
@@ -53,6 +54,7 @@ int BP_EppPoll(BP_EppLink *link, void *wire, size_t capacity);
  * NULL. Return 1 on readiness, 0 on timeout/interruption, -1 on error.
  * The owner must keep the channels open. wait_ms may be 0..INT_MAX. */
 int BP_EppWaitPair(const BP_EppLink *first, const BP_EppLink *second, unsigned wait_ms);
+/* Wait for readable packets without consuming the next datagram. */
 int BP_EppWait(const BP_EppLink *link, unsigned wait_ms);
 /** Create an independent Linux readiness watch or return -1. The caller
  * closes the descriptor. Detach on channel close without pinning the port. */

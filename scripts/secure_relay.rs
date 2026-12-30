@@ -23,6 +23,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const PEER: &str = "ipn:50.0";
 
+// Read the clock for the current operation.
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -31,6 +32,7 @@ fn now() -> u64 {
         - 946684800000
 }
 
+// Run the protected forwarding trial and report failure to the caller.
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().collect();
     let source = match args[1].as_str() {

@@ -9,7 +9,9 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <BaseTsd.h>
+/* Use the platform's result type for a socket byte count. */
 typedef SSIZE_T bplib_socket_count_t;
+/* Store the native handle returned by the socket API. */
 typedef SOCKET bplib_socket_t;
 #define BPLIB_INVALID_SOCKET INVALID_SOCKET
 #define BPLIB_SOCKET_ERROR SOCKET_ERROR
@@ -20,7 +22,9 @@ typedef SOCKET bplib_socket_t;
 #else
 #include <errno.h>
 #include <sys/types.h>
+/* Use the platform's result type for a socket byte count. */
 typedef ssize_t bplib_socket_count_t;
+/* Store the native handle returned by the socket API. */
 typedef int bplib_socket_t;
 #define BPLIB_INVALID_SOCKET (-1)
 #define BPLIB_SOCKET_ERROR (-1)

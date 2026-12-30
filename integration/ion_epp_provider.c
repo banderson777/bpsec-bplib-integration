@@ -7,6 +7,7 @@
 
 static BP_EppLink *link_handle;
 
+/* Open the selected underlying channel for the EPP adapter. */
 static void open_channel(int receiver)
 {
     const char *value = getenv("PAIR_EPP_PORT");
@@ -16,17 +17,23 @@ static void open_channel(int receiver)
     link_handle = BP_EppOpen("127.0.0.1", port - !receiver, "127.0.0.1", port - receiver);
 }
 
+/* Prepare the outbound channel before requesting encapsulation. */
 void init_epp_sender(void) { open_channel(0); }
+/* Initialize the adapter before exchanging packets. */
 void epp_provider_init(void) { open_channel(1); }
+/* Release the outbound EPP sender resources. */
 void finalize_epp_sender(void) { BP_EppClose(link_handle); link_handle = NULL; }
+/* Release the provider's channel state after use. */
 void epp_provider_cleanup(void) { finalize_epp_sender(); }
 
+/* Wrap an outgoing payload using the selected encapsulation protocol. */
 int encapsulation_request(unsigned char *data, size_t size, int channel, int epi)
 {
     if (channel != 1 || epi != BP_EPP_BUNDLE || BP_EppSend(link_handle, data, size)) return -1;
     return (int)size;
 }
 
+/* Receive an encapsulated packet and return the indicated payload. */
 size_t encapsulation_indication(char *buffer, int *channel, int *epi)
 {
     /* ION's EPPCLA_BUFSZ is 1 MiB. Only admit the smaller lab limit. */

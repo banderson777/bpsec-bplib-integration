@@ -49,7 +49,7 @@ static void pending_unlock(BPLib_TCPCLA_t *cla)
 #endif
 }
 
-#ifdef BPLIB_LUNAR_TRACE
+#ifdef BPLIB_CONTACT_TRACE
 #include "bplib_lab_trace.h"
 /* Only the current dispatcher owns its operation. Preserve the first underlying
  * failure until finish_io decides whether the connection must be discarded. */
@@ -150,6 +150,7 @@ static void begin_io(BPLib_TCPCLA_t *cla, uint32_t timeout_ms)
     cla->Deadline = timeout_ms ? now_ms() + timeout_ms : 0;
 }
 
+/* Close the contact while the caller owns synchronization. */
 static void close_unlocked(BPLib_TCPCLA_t *cla);
 
 /** Return the operation status and discard an unusable connection. An idle timeout may keep the
@@ -424,7 +425,7 @@ static BPLib_Status_t dispatch(BPLib_TCPCLA_t *cla, bool expecting_ack,
     if (status != BPLIB_SUCCESS) return status;
     uint8_t flags = header[0];
     uint64_t segment_id = get64(header + 1);
-#ifdef BPLIB_LUNAR_TRACE
+#ifdef BPLIB_CONTACT_TRACE
     if ((flags & START_FLAG) && lab_ground_contact(cla->ContactId))
         BPLAB("ground_read", "xfer=%llu duplex=%u", (unsigned long long)segment_id, (unsigned)expecting_ack);
 #endif
@@ -616,7 +617,7 @@ static BPLib_Status_t send_v4(BPLib_TCPCLA_t *cla, const uint8_t *bundle,
     if (!cla->SessionReady) return BPLIB_APP_STATE_ERR;
     if ((uint64_t)size > cla->TransferMru) return BPLIB_BUF_LEN_ERROR;
     uint64_t id = cla->NextTransferId++;
-#ifdef BPLIB_LUNAR_TRACE
+#ifdef BPLIB_CONTACT_TRACE
     bool trace = lab_egress_contact(cla->ContactId);
     if (trace) BPLAB("orb_send", "xfer=%llu thread=%lu", (unsigned long long)id, (unsigned long)pthread_self());
 #endif
@@ -645,7 +646,7 @@ static BPLib_Status_t send_v4(BPLib_TCPCLA_t *cla, const uint8_t *bundle,
         offset += chunk;
         status = receive_ack(cla, id, offset, timeout_ms);
         if (status != BPLIB_SUCCESS) return status;
-#ifdef BPLIB_LUNAR_TRACE
+#ifdef BPLIB_CONTACT_TRACE
         if (trace && last) BPLAB("orb_ack", "xfer=%llu thread=%lu", (unsigned long long)id, (unsigned long)pthread_self());
 #endif
     } while (offset < size);
@@ -909,7 +910,7 @@ BPLib_Status_t BPLib_TCPCLA_Send(BPLib_TCPCLA_t *cla, const void *bundle,
     if (cla->SocketFd == BPLIB_INVALID_SOCKET) { unlock(cla); return BPLIB_APP_STATE_ERR; }
     if (size > cla->MaxBundleSize || (cla->Protocol == BPLib_TCPCLA_TCPCLV4 && size > cla->TransferMru))
     { unlock(cla); return BPLIB_BUF_LEN_ERROR; }
-#ifdef BPLIB_LUNAR_TRACE
+#ifdef BPLIB_CONTACT_TRACE
     lab_reason = NULL; lab_detail = 0; lab_operation = "send";
 #endif
     begin_io(cla, timeout_ms);
@@ -960,7 +961,7 @@ static BPLib_Status_t receive_bundle(BPLib_TCPCLA_t *cla, void *bundle,
             return BPLIB_OS_ERROR;
         }
     }
-#ifdef BPLIB_LUNAR_TRACE
+#ifdef BPLIB_CONTACT_TRACE
     lab_reason = NULL; lab_detail = 0; lab_operation = "receive";
 #endif
     begin_io(cla, timeout_ms);

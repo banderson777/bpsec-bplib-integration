@@ -5,6 +5,7 @@ typedef struct {
     Byte node, slots[2], data[NODES][32], signal[NODES][32];
 } Config;
 
+/* Own the worker state for one running instance. */
 typedef struct {
     Config config;
 #ifdef SCENARIO
@@ -16,12 +17,14 @@ typedef struct {
     unsigned held, released, delivered;
 } Worker;
 
+/* Represent one managed SPP contact table entry. */
 typedef struct {
     Meta meta;
     Byte wire[LIMIT], ack[256], digest[HASH];
     int size, ack_size, upstream, peer, state;
 } Row;
 
+/* Prepare a database query on the open custody store. */
 static sqlite3_stmt *prepare(Worker *w, const char *sql, uint64_t id)
 {
     sqlite3_stmt *s = NULL;
@@ -33,6 +36,7 @@ static sqlite3_stmt *prepare(Worker *w, const char *sql, uint64_t id)
     return s;
 }
 
+/* Read a binary record from the active statement. */
 static bool read_blob(sqlite3_stmt *s, int i, void *out, int size)
 {
     const void *p = sqlite3_column_blob(s, i);
@@ -41,6 +45,7 @@ static bool read_blob(sqlite3_stmt *s, int i, void *out, int size)
     return true;
 }
 
+/* Open the persistent custody store before admitting data. */
 static bool open_store(Worker *w, const char *path)
 {
     Byte pin[HASH], saved[HASH];
@@ -117,6 +122,7 @@ static int lookup(Worker *w, uint64_t id, Row *r, bool resume)
     return found;
 }
 
+/* Refresh route state before the next scheduling pass. */
 static bool update(Worker *w, uint64_t id, int peer, bool release)
 {
     sqlite3_stmt *s = prepare(w, release ?
@@ -132,6 +138,7 @@ static bool update(Worker *w, uint64_t id, int peer, bool release)
     return ok;
 }
 
+/* Create a local offer and track it for acknowledgment. */
 static bool originate(Worker *w, Row *r, Byte *body, size_t len, Byte kind)
 {
     Byte node = w->config.node;
@@ -156,6 +163,7 @@ static bool originate(Worker *w, Row *r, Byte *body, size_t len, Byte kind)
 #endif
 }
 
+/* Handle incoming data under the configured custody policy. */
 static bool accept_data(Worker *w, Row *r, Byte peer, Byte *wire, size_t size, Byte *plain)
 {
     Byte node = w->config.node, src = read64(r->meta.id)>>48;
@@ -182,6 +190,7 @@ static bool accept_data(Worker *w, Row *r, Byte peer, Byte *wire, size_t size, B
     return crypt_body(ack, w->config.signal[peer], signal, bytes, true) && commit(w, r);
 }
 
+/* Process release of a previously retained custody offer. */
 static bool release_data(Worker *w, Row *r, Byte peer, Byte *wire, size_t size)
 {
     Byte expected[32], plain[32], canonical[256];

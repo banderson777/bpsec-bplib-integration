@@ -19,6 +19,7 @@ static int output = -1, sync_output = -1, data_port;
 static _Thread_local uint64_t last_ack;
 static int sink_profile, late_ccs, reverse_report_port;
 
+/* Record the current timing sample for later comparison. */
 static uint64_t stamp(void)
 {
     struct timespec ts;
@@ -58,9 +59,12 @@ static int time_sync(int fd, int operation)
     return result;
 }
 
+/* Observe fsync calls while forwarding them to the system implementation. */
 int fsync(int fd) { return time_sync(fd, SYS_fsync); }
+/* Observe fdatasync calls while forwarding them to the system implementation. */
 int fdatasync(int fd) { return time_sync(fd, SYS_fdatasync); }
 
+/* Start the measurement log for this process. */
 __attribute__((constructor)) static void init_meter(void)
 {
     const char *port = getenv("METER_PORT");
@@ -88,6 +92,7 @@ __attribute__((constructor)) static void init_meter(void)
     if (output < 0 || sync_output < 0) _exit(93);
 }
 
+/* Update the recorded state for this observation. */
 static void record(int fd, const struct sockaddr *addr, ssize_t sent, const unsigned char *bytes)
 {
     if (sent <= 0 || output < 0) return;
@@ -114,6 +119,7 @@ static void record(int fd, const struct sockaddr *addr, ssize_t sent, const unsi
     errno = saved;
 }
 
+/* Observe sendmsg calls while forwarding them to the system implementation. */
 ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
 {
     /* Separate stress runs only. Delay the first reverse checkpoint after
@@ -136,6 +142,7 @@ ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
     return n;
 }
 
+/* Observe sendto calls while forwarding them to the system implementation. */
 ssize_t sendto(int fd, const void *buf, size_t len, int flags, const struct sockaddr *addr, socklen_t size)
 {
     ssize_t n = syscall(SYS_sendto, fd, buf, len, flags, addr, size);
@@ -143,6 +150,7 @@ ssize_t sendto(int fd, const void *buf, size_t len, int flags, const struct sock
     return n;
 }
 
+/* Observe send calls while forwarding them to the system implementation. */
 ssize_t send(int fd, const void *buf, size_t len, int flags)
 {
     return sendto(fd, buf, len, flags, NULL, 0);

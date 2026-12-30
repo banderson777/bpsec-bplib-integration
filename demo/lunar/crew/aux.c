@@ -16,9 +16,11 @@
 #include <unistd.h>
 
 enum { MAX_ROWS = 512, BODY = 12288 };
+/* Represent one octet of encoded data. */
 typedef unsigned char Byte;
 static const Byte eid[] = {0,10,20,30,40,41,42,70,80,43,44,50,11,12,45,46,47,51,52};
 
+/* Read a 64-bit wire value at the supplied offset. */
 static uint64_t read64(const Byte *p)
 {
     uint64_t v;
@@ -26,6 +28,7 @@ static uint64_t read64(const Byte *p)
     return be64toh(v);
 }
 
+/* Store a 64-bit value in the outgoing record. */
 static void write64(Byte *p, uint64_t v)
 {
     v = htobe64(v);
@@ -46,8 +49,10 @@ static Byte *arg(Byte *p, unsigned major, uint64_t n)
 }
 
 #ifdef RUST_RECORDS
+/* Process one record in the scenario's application format. */
 extern size_t lunar_record(Byte *, size_t, Byte, Byte, const Byte *, size_t);
 #else
+/* Order the supplied entries for the scenario's selection step. */
 static int compare(const void *x, const void *y)
 {
     return memcmp(x, y, 9);
@@ -105,6 +110,7 @@ static size_t lunar_record(Byte *out, size_t capacity, Byte node, Byte kind,
 }
 #endif
 
+/* Return I/O state to the outduct once the exchange is complete. */
 static Byte *finish(Byte *first, Byte *p)
 {
     *p++ = 0x42;
@@ -120,6 +126,7 @@ static Byte *finish(Byte *first, Byte *p)
     return p;
 }
 
+/* Handle the numeric endpoint in the scenario's IPN encoding. */
 static Byte *ipn(Byte *p, Byte id, Byte service)
 {
     memcpy(p, "\x82\x02\x82", 3);
@@ -134,11 +141,13 @@ static Byte *ipn(Byte *p, Byte id, Byte service)
 #endif
 #include "custody.h"
 
+/* Prepare the response to the received request. */
 static int reply(int fd, const Byte *p, size_t len)
 {
     return send(fd, p, len, MSG_NOSIGNAL) == (ssize_t)len;
 }
 
+/* Process the next request for the scenario service. */
 static ssize_t request(int fd, Byte *p, size_t max)
 {
     ssize_t n;
@@ -271,6 +280,7 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
         if (!size || !SHA256(wire, size, digest) ||
             CRYPTO_memcmp(digest, in+2+META, HASH)) return false;
 #ifdef FLIGHT
+        /* Check received data through the flight decoder. */
         extern bool Agency_Check(Byte *, size_t, unsigned, unsigned);
         if (!Agency_Check(wire, size, eid[read64(m.id)>>48], eid[destination(&m)])) return false;
 #endif
@@ -322,6 +332,7 @@ static bool command(Worker *w, int fd, Byte *in, ssize_t n)
     return false;
 }
 
+/* Handle incoming exchanges until the service stops. */
 static int serve(int fd)
 {
     Worker w = {0};
@@ -399,14 +410,17 @@ done:
 }
 
 #ifdef ADAPTER
+/* Run the supporting scenario service and report failure to the caller. */
 int main(void) { return serve(0); }
 #else
+/* Run the assigned contact or application task. */
 static void *worker(void *arg)
 {
     serve((int)(intptr_t)arg);
     return NULL;
 }
 
+/* Initialize the application before processing mission traffic. */
 int32_t Lunar_Init(void)
 {
     const char *value = getenv("LUNAR_AUX_FD");

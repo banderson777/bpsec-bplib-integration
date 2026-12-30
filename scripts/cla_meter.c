@@ -16,6 +16,7 @@
 
 static int trace = -1, hops;
 
+/* Start the configured operation after initialization. */
 __attribute__((constructor)) static void start(void)
 {
     if (!getenv("CLA_METER")) return;
@@ -24,6 +25,7 @@ __attribute__((constructor)) static void start(void)
     if (trace < 0) _exit(91);
 }
 
+/* Record the current timing sample for later comparison. */
 static uint64_t stamp(void)
 {
     struct timespec t;
@@ -45,6 +47,7 @@ static uint64_t number(const unsigned char **p, const unsigned char *end)
     _exit(93);
 }
 
+/* Update the recorded state for this observation. */
 static ssize_t record(int fd, const struct sockaddr *addr, const void *data,
                       size_t size, ssize_t n, uint64_t time)
 {
@@ -73,6 +76,7 @@ static ssize_t record(int fd, const struct sockaddr *addr, const void *data,
     return n;
 }
 
+/* Observe sendto calls while forwarding them to the system implementation. */
 ssize_t sendto(int fd, const void *data, size_t len, int flags,
                const struct sockaddr *dest, socklen_t size)
 {
@@ -81,11 +85,13 @@ ssize_t sendto(int fd, const void *data, size_t len, int flags,
     return record(fd, dest, data, len, n, t);
 }
 
+/* Observe send calls while forwarding them to the system implementation. */
 ssize_t send(int fd, const void *data, size_t len, int flags)
 {
     return sendto(fd, data, len, flags, NULL, 0);
 }
 
+/* Observe sendmsg calls while forwarding them to the system implementation. */
 ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
 {
     uint64_t t = stamp();
@@ -94,12 +100,14 @@ ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
     return record(fd, msg->msg_name, msg->msg_iov[0].iov_base, msg->msg_iov[0].iov_len, n, t);
 }
 
+/* Write the supplied bytes to the active stream and report the number consumed. */
 ssize_t write(int fd, const void *data, size_t len)
 {
     uint64_t t = stamp();
     return record(fd, NULL, data, len, syscall(SYS_write, fd, data, len), t);
 }
 
+/* Observe writev calls while forwarding them to the system implementation. */
 ssize_t writev(int fd, const struct iovec *iov, int count)
 {
     uint64_t t = stamp();

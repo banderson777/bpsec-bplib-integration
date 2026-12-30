@@ -16,6 +16,7 @@ int BP_LtpWatch(BP_LtpRx *rx, unsigned *wait)
     assert(rx && *wait > 0);
     return watch_fd;
 }
+/* Simulate the worker delay for the scheduling regression. */
 int32 OS_TaskDelay(uint32 ms) { assert(ms == 1); delays++; return OS_SUCCESS; }
 struct BP_LtpRx { int token; };
 static BP_LtpRx fixture;
@@ -26,6 +27,7 @@ int64_t BPLib_TIME_GetMonotonicTime(void) { return now_ms; }
 
 /** No socket is needed to test send completion, pause and generation invalidation. */
 void BP_LtpClose(BP_LtpRx *rx) { assert(rx == receiver); }
+/* Supply controlled receive readiness to the worker under test. */
 void BP_LtpAvailable(BP_LtpRx *rx, int available) { assert(rx == receiver); (void)available; }
 
 /** Synchronous sends must never complete a deferred egress ticket. */

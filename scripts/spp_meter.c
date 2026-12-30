@@ -12,12 +12,14 @@
 #include <unistd.h>
 
 static int trace = -1;
+/* Start the configured operation after initialization. */
 __attribute__((constructor)) static void start(void)
 {
     trace = open("spp.trace", O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (trace < 0) _exit(84);
 }
 
+/* Read the clock for the current operation. */
 static uint64_t now(void)
 {
     struct timespec t;
@@ -25,6 +27,7 @@ static uint64_t now(void)
     return t.tv_sec * 1000000000ULL + t.tv_nsec;
 }
 
+/* Collect a sample for later assertions. */
 static ssize_t observe(int fd, const unsigned char *data, size_t available, ssize_t n,
                        uint64_t when, unsigned tx)
 {
@@ -44,6 +47,7 @@ static ssize_t observe(int fd, const unsigned char *data, size_t available, ssiz
     return n;
 }
 
+/* Observe send calls while forwarding them to the system implementation. */
 ssize_t send(int fd, const void *buf, size_t size, int flags)
 {
     uint64_t t = now();
@@ -51,6 +55,7 @@ ssize_t send(int fd, const void *buf, size_t size, int flags)
     return observe(fd, buf, size, n, t, 1);
 }
 
+/* Observe writev calls while forwarding them to the system implementation. */
 ssize_t writev(int fd, const struct iovec *iov, int count)
 {
     uint64_t t = now();
@@ -59,12 +64,14 @@ ssize_t writev(int fd, const struct iovec *iov, int count)
     return observe(fd, iov[0].iov_base, iov[0].iov_len, n, t, 1);
 }
 
+/* Observe recv calls while forwarding them to the system implementation. */
 ssize_t recv(int fd, void *buf, size_t size, int flags)
 {
     ssize_t n = syscall(SYS_recvfrom, fd, buf, size, flags, NULL, NULL);
     return observe(fd, buf, size, n, now(), 0);
 }
 
+/* Observe recvfrom calls while forwarding them to the system implementation. */
 ssize_t recvfrom(int fd, void *buf, size_t size, int flags, struct sockaddr *from, socklen_t *len)
 {
     ssize_t n = syscall(SYS_recvfrom, fd, buf, size, flags, from, len);

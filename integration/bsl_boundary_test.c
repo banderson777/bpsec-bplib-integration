@@ -40,12 +40,14 @@ static void inject(enum fault point, unsigned call)
     countdown = call;
 }
 
+/* Call the original MockBPA_KeyStore_AddKey when the fault injector passes through. */
 int __real_MockBPA_KeyStore_AddKey(const BSL_Data_t *, BSL_Crypto_KeyHandle_t);
 /** Exercise cleanup after installing the first of two keys. */
 int __wrap_MockBPA_KeyStore_AddKey(const BSL_Data_t *name, BSL_Crypto_KeyHandle_t handle)
 {
     return fail(KEY) ? -1 : __real_MockBPA_KeyStore_AddKey(name, handle);
 }
+/* Call the original BSL_API_RegisterSecurityContext when the fault injector passes through. */
 int __real_BSL_API_RegisterSecurityContext(BSL_LibCtx_t *, int64_t, BSL_SecCtxDesc_t);
 /** Fail registration after the first security context is live. */
 int __wrap_BSL_API_RegisterSecurityContext(BSL_LibCtx_t *lib, int64_t id, BSL_SecCtxDesc_t desc)
@@ -58,18 +60,21 @@ void *__wrap_BSL_calloc(size_t n, size_t size)
 {
     return fail(ALLOC) ? NULL : __real_BSL_calloc(n, size);
 }
+/* Call the original BSL_Data_CopyFrom when the fault injector passes through. */
 int __real_BSL_Data_CopyFrom(BSL_Data_t *, size_t, BSL_DataConstPtr_t);
 /** Simulate failure to acquire the private copy of input wire bytes. */
 int __wrap_BSL_Data_CopyFrom(BSL_Data_t *out, size_t n, BSL_DataConstPtr_t in)
 {
     return fail(COPY) ? -1 : __real_BSL_Data_CopyFrom(out, n, in);
 }
+/* Call the original MockBPA_CreateBlock when the fault injector passes through. */
 int __real_MockBPA_CreateBlock(BSL_BundleRef_t *, uint64_t, uint64_t *);
 /** Refuse a new security block after the first operation has succeeded. */
 int __wrap_MockBPA_CreateBlock(BSL_BundleRef_t *ref, uint64_t type, uint64_t *number)
 {
     return fail(CREATE) ? -1 : __real_MockBPA_CreateBlock(ref, type, number);
 }
+/* Call the original MockBPA_RemoveBlock when the fault injector passes through. */
 int __real_MockBPA_RemoveBlock(BSL_BundleRef_t *, uint64_t);
 /** Refuse a receiver-side removal after an earlier target was processed. */
 int __wrap_MockBPA_RemoveBlock(BSL_BundleRef_t *ref, uint64_t number)
@@ -84,6 +89,7 @@ static void await(sem_t *sem)
     do { rc = sem_wait(sem); } while (rc && errno == EINTR);
     assert(rc == 0);
 }
+/* Call the original mock_bpa_ctr_encode when the fault injector passes through. */
 int __real_mock_bpa_ctr_encode(mock_bpa_ctr_t *);
 /** Pause inside an active transform or fail just before output publication. */
 int __wrap_mock_bpa_ctr_encode(mock_bpa_ctr_t *ctr)
@@ -94,6 +100,7 @@ int __wrap_mock_bpa_ctr_encode(mock_bpa_ctr_t *ctr)
     }
     return fail(ENCODE) ? -1 : __real_mock_bpa_ctr_encode(ctr);
 }
+/* Call the original pthread_mutex_lock when the fault injector passes through. */
 int __real_pthread_mutex_lock(pthread_mutex_t *);
 /** Establish that close and a queued transform both encounter the held lock. */
 int __wrap_pthread_mutex_lock(pthread_mutex_t *lock)

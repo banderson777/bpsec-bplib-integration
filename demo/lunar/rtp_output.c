@@ -11,11 +11,13 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Decode a 16-bit field from the incoming packet. */
 static unsigned read16(const unsigned char *p)
 {
     return ((unsigned)p[0] << 8) | p[1];
 }
 
+/* Run the RTP output adapter and report failure to the caller. */
 int main(void)
 {
     const char *index = getenv("SUIT_INDEX");

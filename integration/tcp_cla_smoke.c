@@ -30,6 +30,7 @@ static int test_stcp(void)
     return 0;
 }
 
+/* Pass connection state and results to a smoke-test thread. */
 typedef struct
 {
     int fd;

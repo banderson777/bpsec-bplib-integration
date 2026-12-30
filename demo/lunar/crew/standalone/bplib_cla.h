@@ -3,6 +3,7 @@
 // bplib/inc/bplib_api_types.h. All local sessions use contact index zero.
 #pragma once
 typedef int BPLib_Status_t;
+/* Refer to the BPLib instance owned by the caller. */
 typedef struct LunarUnusedInstance BPLib_Instance_t;
 enum {
     BPLIB_MAX_NUM_CONTACTS = 1, BPLIB_SUCCESS = 0, BPLIB_UNIMPLEMENTED = -2,

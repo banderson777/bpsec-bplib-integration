@@ -13,6 +13,7 @@
 static int64_t now_ms;
 static bool fail_submit;
 static unsigned submissions;
+/* Provide a controlled monotonic clock to the custody test. */
 int64_t BPLib_TIME_GetMonotonicTime(void) { return now_ms; }
 
 /** A failed queue operation must leave the collection available for retry. */
@@ -116,6 +117,7 @@ static void sequence_rollover(BPLib_Instance_t *inst)
     allocator_status=BPLIB_SUCCESS;
 }
 static unsigned offers;
+/* Collect a sample for later assertions. */
 static void observe(uint64_t stream, uint64_t number)
 {
     assert(stream==7 && number==43);

@@ -14,6 +14,7 @@
 #define WAIT 5000
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "CLA trial failed at %d: %s\n", __LINE__, #x); abort(); } } while (0)
 
+/* Hold peer and transport state for one contact. */
 typedef struct {
     BPLib_TCPCLA_t tcp;
     BP_EppLink *packet;

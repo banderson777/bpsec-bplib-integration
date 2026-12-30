@@ -82,6 +82,7 @@ static void check_schedule(bool four, unsigned contact, unsigned period)
     assert(wakes == (contact == 0 ? 1 + 400 / period : 0));
 }
 
+/* Run the scheduler assertions and report failure to the caller. */
 int main(void)
 {
     unsetenv("BPNODE_DEMO_DISABLE_CONTACT");

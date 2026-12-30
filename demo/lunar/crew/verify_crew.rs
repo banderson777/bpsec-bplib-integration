@@ -3,6 +3,7 @@
 use bpsec_crypto::bpk1::verify_suit;
 use std::{fs, path::PathBuf};
 
+// Run the crew delivery checks and report failure to the caller.
 fn main() {
     let runtime = PathBuf::from(std::env::args().nth(1).unwrap());
     for id in 10..=12 {

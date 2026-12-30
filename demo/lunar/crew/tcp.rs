@@ -6,6 +6,7 @@ mod memory;
 mod tcpcl;
 use std::{net::TcpStream, os::fd::FromRawFd, time::Duration};
 
+// Hold peer and transport state for one contact.
 struct Link {
     stream: TcpStream,
     local: tcpcl::SessionInit,
@@ -41,6 +42,7 @@ unsafe extern "C" fn connect_link(fd: i32, node: u8, remote: u8, active: bool) -
     }))
 }
 
+// Serialize the current data extent and update send progress after submission.
 #[no_mangle]
 unsafe extern "C" fn transmit(link: &mut Link, data: *const u8, size: usize) -> bool {
     let bytes = std::slice::from_raw_parts(data, size);
@@ -49,6 +51,7 @@ unsafe extern "C" fn transmit(link: &mut Link, data: *const u8, size: usize) -> 
     tcpcl::send_single_segment(&mut link.stream, &link.peer, id, bytes).is_ok()
 }
 
+// Read the next framed unit from this connection.
 #[no_mangle]
 unsafe extern "C" fn receive_link(link: &mut Link, out: *mut u8, capacity: usize) -> usize {
     match tcpcl::receive_single_segment(&mut link.stream, &link.local, capacity) {
@@ -60,6 +63,7 @@ unsafe extern "C" fn receive_link(link: &mut Link, out: *mut u8, capacity: usize
     }
 }
 
+// Release the connection after the exchange ends.
 #[no_mangle]
 unsafe extern "C" fn close_link(link: *mut Link) {
     drop(Box::from_raw(link));

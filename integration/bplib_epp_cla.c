@@ -12,6 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 
+/* Build the encapsulation header for the selected protocol and payload length. */
 size_t BP_EppHeader(uint8_t header[8], unsigned epi, size_t size)
 {
     if (!header || (epi != BP_EPP_BUNDLE && epi != BP_EPP_LTP) ||
@@ -42,6 +43,7 @@ static size_t packet_header(const uint8_t *packet, size_t size)
     return total == size ? h : 0;
 }
 
+/* Validate packet framing and determine where the encapsulated payload starts. */
 size_t BP_EppOffset(const uint8_t *packet, size_t size, unsigned expected)
 {
     size_t h = packet_header(packet, size);
@@ -61,6 +63,7 @@ size_t BP_EppOffset(const uint8_t *packet, size_t size, unsigned expected)
 static pthread_mutex_t spp_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint16_t spp_sequence[2047];
 
+/* Keep received data and length together in a queued slot. */
 typedef struct
 {
     int length;
@@ -78,6 +81,7 @@ struct BP_EppLink
     uint8_t packet[BP_EPP_LINK_MAX + 8];
 };
 
+/* Bind a managed UDP packet channel before starting the poll loop. */
 BP_EppLink *BP_EppOpen(const char *bind_ip, uint16_t port, const char *peer_ip, uint16_t peer_port)
 {
     struct sockaddr_in local = {.sin_family = AF_INET, .sin_port = htons(port)};
@@ -97,6 +101,7 @@ BP_EppLink *BP_EppOpen(const char *bind_ip, uint16_t port, const char *peer_ip, 
 }
 
 #ifdef BPNODE_ENABLE_SPP
+/* Maintain the bounded receive buffer for one SPP contact. */
 int BP_SppBuffer(BP_EppLink *link, unsigned slots, unsigned bytes)
 {
     if (!link || !link->spp || link->queue || slots > BP_SPP_RX_MAX_SLOTS ||
@@ -110,11 +115,13 @@ int BP_SppBuffer(BP_EppLink *link, unsigned slots, unsigned bytes)
     return effective;
 }
 
+/* Report queued space packets still available for processing. */
 unsigned BP_SppQueued(const BP_EppLink *link)
 {
     return link ? link->pending : 0;
 }
 
+/* Apply managed channel and buffering settings before receiving packets. */
 int BP_SppConfigure(BP_EppLink *link, unsigned apid, unsigned type)
 {
     if (!link || link->spp || apid >= 2047 || type > 1) return -1;
@@ -125,6 +132,7 @@ int BP_SppConfigure(BP_EppLink *link, unsigned apid, unsigned type)
 }
 #endif
 
+/* Report the port assigned when the packet channel was bound. */
 uint16_t BP_EppPort(const BP_EppLink *link)
 {
     struct sockaddr_in addr;
@@ -132,6 +140,7 @@ uint16_t BP_EppPort(const BP_EppLink *link)
     return link && !getsockname(link->fd, (struct sockaddr *)&addr, &len) ? ntohs(addr.sin_port) : 0;
 }
 
+/* Release the managed channel after all readers and writers have stopped. */
 void BP_EppClose(BP_EppLink *link)
 {
     if (link)
@@ -144,6 +153,7 @@ void BP_EppClose(BP_EppLink *link)
     }
 }
 
+/* Send one payload using the configured packet service. */
 int BP_EppSend(BP_EppLink *link, const void *wire, size_t size)
 {
 #ifdef BPNODE_ENABLE_SPP
@@ -184,6 +194,7 @@ int BP_EppWatch(const BP_EppLink *link)
     return fd;
 }
 
+/* Wait on either of two managed channels within a single receive deadline. */
 int BP_EppWaitPair(const BP_EppLink *first, const BP_EppLink *second, unsigned wait_ms)
 {
     if (!first || wait_ms > INT_MAX) return -1;
@@ -198,6 +209,7 @@ int BP_EppWaitPair(const BP_EppLink *first, const BP_EppLink *second, unsigned w
     return (events & POLLIN) != 0;
 }
 
+/* Wait for readable packets without consuming the next datagram. */
 int BP_EppWait(const BP_EppLink *link, unsigned wait_ms)
 {
     return BP_EppWaitPair(link, NULL, wait_ms);
@@ -235,6 +247,7 @@ static int read_socket(BP_EppLink *link, const uint8_t **wire, int strict)
 }
 
 #ifdef BPNODE_ENABLE_SPP
+/* Fill the bounded read-ahead queue without exceeding the configured packet budget. */
 unsigned BP_SppPrefetch(BP_EppLink *link)
 {
     if (!link) return 0;
@@ -256,6 +269,7 @@ unsigned BP_SppPrefetch(BP_EppLink *link)
 }
 #endif
 
+/* Read a complete packet and check its framing before handing it up. */
 static int receive_packet(BP_EppLink *link, const uint8_t **wire, int strict)
 {
 #ifdef BPNODE_ENABLE_SPP
@@ -271,6 +285,7 @@ static int receive_packet(BP_EppLink *link, const uint8_t **wire, int strict)
     return read_socket(link, wire, strict);
 }
 
+/* Process queued packets up to the supplied turn budget and propagate admission failure. */
 int BP_EppDrain(BP_EppLink *link, unsigned budget, BP_EppAdmit admit, void *context)
 {
     if (!link || !admit || !budget || budget > 32) return -1;
@@ -288,6 +303,7 @@ int BP_EppDrain(BP_EppLink *link, unsigned budget, BP_EppAdmit admit, void *cont
     return count;
 }
 
+/* Process one available packet and pass a complete payload to the configured consumer. */
 int BP_EppPoll(BP_EppLink *link, void *wire, size_t capacity)
 {
     if (!link || !wire) return -1;

@@ -2,11 +2,13 @@
 #include "bplib_spp_cla.h"
 #include <string.h>
 
+/* Check the managed parameters before processing a space packet. */
 static int managed(unsigned apid, unsigned type)
 {
     return apid < 0x7ffu && type <= 1;
 }
 
+/* Frame a payload with the managed APID and sequence fields within caller capacity. */
 size_t BP_SppEncode(uint8_t *out, size_t capacity, unsigned apid, unsigned type,
                     unsigned sequence, const uint8_t *bundle, size_t length)
 {
@@ -23,6 +25,7 @@ size_t BP_SppEncode(uint8_t *out, size_t capacity, unsigned apid, unsigned type,
     return length + BP_SPP_HEADER;
 }
 
+/* Check managed packet identity, framing and sequence data before exposing payload bytes. */
 size_t BP_SppDecode(const uint8_t *packet, size_t length, unsigned apid,
                     unsigned type, unsigned *sequence, const uint8_t **bundle)
 {

@@ -25,6 +25,7 @@
 #define WAIT_MS 30000
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
+/* Hold peer and transport state for one contact. */
 typedef struct {
     BPLib_TCPCLA_t tcp;
     BP_EppLink *packet;
@@ -63,6 +64,7 @@ static void place_peer(void)
     CHECK(!sched_setaffinity(0, sizeof(mask), &mask));
 }
 
+/* Read monotonic milliseconds for elapsed-time measurements. */
 static uint64_t monotonic_ms(void)
 {
     struct timespec now;
@@ -205,6 +207,7 @@ typedef struct {
     uint8_t wire[LIMIT];
 } ForwardSlot;
 
+/* Hold received blocks until forwarding capacity is available. */
 typedef struct {
     Link *out;
     ForwardSlot *ring;
@@ -223,6 +226,7 @@ static void acquire(sem_t *sem)
     CHECK(!status);
 }
 
+/* Read wall-clock nanoseconds for comparison with recorded timestamps. */
 static unsigned long long realtime_ns(void)
 {
     struct timespec ts;
@@ -234,6 +238,7 @@ static unsigned long long realtime_ns(void)
  * fails the peer process, including a producer blocked on a full ring. */
 static unsigned traffic_mode;
 
+/* Forward queued blocks over the active LTP contact. */
 static void *forward_ltp(void *arg)
 {
     ForwardQueue *q = arg;

@@ -13,11 +13,13 @@
 #include <unistd.h>
 
 enum { PORTS = 8, CLASSES = 3, MAP = 128, MTU = 1472, OVERHEAD = 28 };
+/* Keep per-session state until the contact completes or fails. */
 typedef struct {
     uint64_t engine, id;
     uint16_t port;
 } Session;
 
+/* Keep queued datagram bytes with their length. */
 typedef struct {
     uint64_t arrival, due;
     unsigned link, size;
@@ -25,6 +27,7 @@ typedef struct {
     unsigned char data[MTU];
 } Packet;
 
+/* Hold pending work in insertion order. */
 typedef struct {
     Packet *ring;
     unsigned start, size, cap;
@@ -39,12 +42,14 @@ static const uint64_t engines[] = {2100000,2100001,2100010,2100011,2100011,21000
 static unsigned base, latency[4];
 static Queue queued[CLASSES], flight[4];
 
+/* Report the configuration or I/O failure and stop the driver. */
 static void fail(const char *reason)
 {
     fprintf(stderr, "contact: %s\n", reason);
     exit(2);
 }
 
+/* Read the clock for the current operation. */
 static uint64_t now(void)
 {
     struct timespec t;
@@ -52,6 +57,7 @@ static uint64_t now(void)
     return (uint64_t)t.tv_sec*1000000000 + t.tv_nsec;
 }
 
+/* Parse a numeric setting within the supported range. */
 static unsigned number(const char *s, unsigned lo, unsigned hi)
 {
     if (!*s || s[strspn(s,"0123456789")]) fail("expected decimal number");
@@ -60,6 +66,7 @@ static unsigned number(const char *s, unsigned lo, unsigned hi)
     return (unsigned)n;
 }
 
+/* Allocate storage for a bounded packet queue. */
 static Queue make_queue(unsigned cap)
 {
     Packet *slots = calloc(cap, sizeof(Packet));
@@ -67,23 +74,27 @@ static Queue make_queue(unsigned cap)
     return (Queue){slots, 0, 0, cap};
 }
 
+/* Inspect the next packet without consuming it. */
 static Packet *front(Queue *q)
 {
     return q->size ? &q->ring[q->start] : NULL;
 }
 
+/* Retire the current packet after processing it. */
 static void pop(Queue *q)
 {
     q->start = (q->start + 1) % q->cap;
     --q->size;
 }
 
+/* Append the next packet subject to available capacity. */
 static void push(Queue *q, const Packet *p)
 {
     if (q->size >= q->cap) fail("queue accounting");
     q->ring[(q->start + q->size++) % q->cap] = *p;
 }
 
+/* Process a self-delimiting numeric value in the LTP header. */
 static int sdnv(const uint8_t **p, const uint8_t *end, uint64_t *out)
 {
     uint64_t n = 0;
@@ -128,12 +139,14 @@ static int route(Packet *p, uint16_t from)
     return 1;
 }
 
+/* Resolve the selected peer or endpoint for this exchange. */
 static struct sockaddr_in endpoint(unsigned port)
 {
     return (struct sockaddr_in){.sin_family=AF_INET, .sin_port=htons(port),
                                .sin_addr.s_addr=htonl(INADDR_LOOPBACK)};
 }
 
+/* Read incoming data for the current exchange. */
 static void receive(unsigned k)
 {
     for (unsigned i = 0; i < 16; ++i)
@@ -161,6 +174,7 @@ static void receive(unsigned k)
     }
 }
 
+/* Run the shared contact scheduler and report failure to the caller. */
 int main(int argc, char **argv)
 {
     if (argc != 14) fail("base gateway bit/s slots science suit command reserve earth_ms suit_ms orbit_ms command_ms fifo");

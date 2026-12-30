@@ -47,6 +47,7 @@ static int scalar(unsigned node,const char *sql)
     assert(sqlite3_step(statement)==SQLITE_ROW);result=sqlite3_column_int(statement,0);
     assert(sqlite3_finalize(statement)==SQLITE_OK);return result;
 }
+/* Keep per-thread inputs and results separate in the concurrency test. */
 typedef struct{unsigned node,first,count;BPLib_Status_t status;} Task;
 /** Store a batch of numbered fixture bundles on the worker’s assigned instance. */
 static void *store(void *arg)

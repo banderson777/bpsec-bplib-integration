@@ -2,6 +2,7 @@
 //! Native rover and Australia record generation for the lunar cFE library.
 use std::collections::{BTreeMap, BTreeSet};
 
+// Read the requested scenario argument.
 fn arg(out: &mut Vec<u8>, major: u8, value: u64) {
     let (additional, width) = match value {
         0..=23 => (value as u8, 0),
@@ -14,6 +15,7 @@ fn arg(out: &mut Vec<u8>, major: u8, value: u64) {
     out.extend_from_slice(&value.to_be_bytes()[8 - width..]);
 }
 
+// Construct the wire representation used by the peer.
 fn encode(node: u8, kind: u8, data: &[u8]) -> Option<Vec<u8>> {
     if kind == b'T' && data.len() == 40 {
         let mut out = vec![0x86, node];

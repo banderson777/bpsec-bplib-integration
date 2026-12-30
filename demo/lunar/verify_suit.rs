@@ -2,6 +2,7 @@
 //! Run from a fresh private test folder containing only public pins and the session.
 use bpsec_crypto::bpk1::verify_relay;
 use std::{fs, path::PathBuf};
+// Run the source delivery checks and report failure to the caller.
 fn main() {
     let root = PathBuf::from(std::env::var("T").unwrap());
     let pass = root.join("moon0/runtime");

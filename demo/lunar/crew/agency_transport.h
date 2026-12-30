@@ -7,6 +7,7 @@
 #include <sys/time.h>
 
 enum { TCPCL, UDPCL, STCP, MTCP, SPP, EPP, LTP, LTP_EPP };
+/* Keep the agency peer's transport state across exchanges. */
 typedef struct {
     Byte kind;
     int fd;
@@ -15,12 +16,14 @@ typedef struct {
     BP_LtpRx *rx;
 } AgencyLink;
 
+/* Close the selected agency link at shutdown. */
 static void agency_close(AgencyLink *a)
 {
     if (a->rx) BP_LtpClose(a->rx);
     if (a->kind && a->kind < LTP) close(a->fd);
 }
 
+/* Transmit one record over the agency link. */
 static bool agency_send(AgencyLink *a, Link *tcp, const Byte *data, size_t n)
 {
     if (!a->kind) return tcp && transmit(tcp,data,n);
@@ -57,6 +60,7 @@ static bool agency_send(AgencyLink *a, Link *tcp, const Byte *data, size_t n)
     return send(a->fd,packet,n+header,MSG_NOSIGNAL)==(ssize_t)(n+header);
 }
 
+/* Read one record from the agency link. */
 static size_t agency_recv(AgencyLink *a, Link *tcp, Byte *data, size_t cap)
 {
     if (!a->kind) return tcp ? receive_link(tcp,data,cap) : 0;

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <sys/socket.h>
 
+/* Supply the peer settings and result slot for the session thread. */
 typedef struct
 {
     BPLib_TCPCLA_t *cla;
@@ -12,6 +13,7 @@ typedef struct
     BPLib_Status_t status;
 } SessionArgs_t;
 
+/* Pass one framed exchange to a transfer worker. */
 typedef struct
 {
     BPLib_TCPCLA_t *cla;

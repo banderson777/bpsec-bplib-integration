@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <unistd.h>
 
+/* Check the observed protocol state against the expected result. */
 static void check(const uint8_t *data, size_t size, bool ack,
                   const uint8_t *reply, size_t n, size_t payload)
 {
@@ -38,6 +39,7 @@ static void check(const uint8_t *data, size_t size, bool ack,
 #define REJECT(...) do { const uint8_t bad[] = {__VA_ARGS__}; \
     check(bad, sizeof(bad), true, NULL, 0, 0); } while (0)
 
+/* Run the TCPCLv3 receiver regression and report failure to the caller. */
 int main(void)
 {
     const uint8_t split[] = {0x12, 2, 'a', 'b', 0x40, 0x11, 1, 'c'};

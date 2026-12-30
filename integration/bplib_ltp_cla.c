@@ -78,6 +78,7 @@ static size_t wrap_items(uint8_t *out, const BP_LtpFrame *items, unsigned count)
     return n;
 }
 
+/* Process the next field of the LTP message. */
 static size_t item(const Block *b, size_t *at)
 {
     if (*at >= b->size) return 0;
@@ -152,6 +153,7 @@ static uint64_t initial(unsigned mask)
     return n;
 }
 
+/* Allocate a session identifier for a new outbound block, preserving the engine's numbering policy. */
 static uint64_t session_id(void)
 {
     static _Atomic uint32_t counter;
@@ -164,6 +166,7 @@ static uint64_t session_id(void)
     }
 }
 
+/* Allocate the next report serial number for the receiver. */
 static uint64_t next_report(const Block *b)
 {
     return b->serial ? b->serial + 1 : initial(16383);
@@ -222,6 +225,7 @@ static size_t encode(uint8_t *p, unsigned type, const uint64_t *fields, unsigned
  * their acknowledgments, to exactly one EPP data unit on enabled links. */
 static _Thread_local unsigned traffic_mode;
 
+/* Select traffic marking for subsequent transmissions by the calling thread. */
 int BP_LtpSetThreadTraffic(unsigned mode)
 {
     if (mode > 2) return -1;
@@ -229,6 +233,7 @@ int BP_LtpSetThreadTraffic(unsigned mode)
     return 0;
 }
 
+/* Serialize the current data extent and update send progress after submission. */
 static int transmit(int fd, int epp, const struct sockaddr_in *dest, const uint8_t *header,
                     size_t h, const void *body, size_t size)
 {
@@ -302,6 +307,7 @@ static int read_number(const uint8_t *p, size_t n, size_t *at, uint64_t *out)
     return 1;
 }
 
+/* Validate block numbers and singleton constraints while advancing to the payload. */
 static int skip_extensions(const uint8_t *p, size_t n, size_t *pos, unsigned count)
 {
     while (count--)
@@ -314,6 +320,7 @@ static int skip_extensions(const uint8_t *p, size_t n, size_t *pos, unsigned cou
     return 1;
 }
 
+/* Process one segment within its transfer boundaries. */
 static size_t segment(int epp, uint8_t *p, size_t size)
 {
     size_t n = unwrap(epp,p,size), at = 1;
@@ -454,6 +461,7 @@ void BP_LtpAvailable(BP_LtpRx *rx, int available)
     rx->paused = !available;
 }
 
+/* Create a UDP induct for the chosen engine. Release it with BP_LtpClose after polling stops. */
 BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, uint64_t peer)
 {
     struct sockaddr_in local = {.sin_family = AF_INET, .sin_port = htons(port)};
@@ -478,6 +486,7 @@ BP_LtpRx *BP_LtpOpen(const char *bind_ip, uint16_t port, const char *peer_ip, ui
     return rx;
 }
 
+/* Cap socket sleep at the next protocol deadline. */
 static void limit_wait(const BP_LtpRx *rx, unsigned *wait_ms)
 {
     if (rx->queued) { *wait_ms = 0; return; }
@@ -496,6 +505,7 @@ static void limit_wait(const BP_LtpRx *rx, unsigned *wait_ms)
     }
 }
 
+/* Wait for receive readiness within the caller's deadline before polling the induct. */
 int BP_LtpWait(BP_LtpRx *rx, unsigned wait_ms)
 {
     if (!rx || rx->pending || rx->paused || wait_ms > INT_MAX) return -1;
@@ -529,6 +539,7 @@ int BP_LtpWatch(BP_LtpRx *rx, unsigned *wait_ms)
     return fcntl(rx->watch, F_DUPFD_CLOEXEC, 0);
 }
 
+/* Report the actual bound local port for configuring the adjacent engine. */
 uint16_t BP_LtpPort(const BP_LtpRx *rx)
 {
     struct sockaddr_in addr;
@@ -536,6 +547,7 @@ uint16_t BP_LtpPort(const BP_LtpRx *rx)
     return rx && !getsockname(rx->fd, (struct sockaddr *)&addr, &len) ? ntohs(addr.sin_port) : 0;
 }
 
+/* Release socket and session storage after all users have stopped. */
 void BP_LtpClose(BP_LtpRx *rx)
 {
     if (rx)
@@ -559,6 +571,7 @@ static void control(int fd, int epp, const struct sockaddr_in *to, unsigned type
     (void)transmit(fd, epp, to, buf, n, NULL, 0);
 }
 
+/* Initiate receiver cancellation for the active session. */
 static void receiver_cancel(BP_LtpRx *rx, Block *b, unsigned reason)
 {
     b->awaiting = 0;
@@ -726,17 +739,20 @@ static int poll_one(BP_LtpRx *rx, void *wire, size_t capacity, int *consumed)
     return result;
 }
 
+/* Advance the induct and deliver completed blocks through the admission callback. */
 int BP_LtpPoll(BP_LtpRx *rx, void *wire, size_t capacity)
 {
     int consumed;
     return poll_one(rx, wire, capacity, &consumed);
 }
 
+/* Service a bounded burst of pending LTP traffic before returning to the scheduler. */
 int BP_LtpPollBurst(BP_LtpRx *rx, void *wire, size_t capacity)
 {
     return BP_LtpPollLimited(rx, wire, capacity, 32);
 }
 
+/* Apply the caller's processing budget to one LTP turn. */
 int BP_LtpPollLimited(BP_LtpRx *rx, void *wire, size_t capacity, unsigned budget)
 {
     if (!budget || budget > 32) return -1;
@@ -764,11 +780,13 @@ void BP_LtpFinish(BP_LtpRx *rx, int accepted)
     if (!prepare_report(rx, b)) report(rx, b);
 }
 
+/* Represent a contiguous region of received data. */
 typedef struct { size_t start, end; } Range;
 
 /* One checkpoint may elicit several disjoint reports in any order.
  * Only complete, independently validated scope coverage authorizes progress. */
 enum { PARTS = 32, WAIT_PARTS = CLAIMS + 1 };
+/* Retain report state while acknowledgment is outstanding. */
 typedef struct {
     struct { uint64_t serial; uint16_t lo, hi; } part[PARTS];
     struct { uint16_t lo, hi; } holes[CLAIMS];
@@ -776,6 +794,7 @@ typedef struct {
     size_t covered;
 } Reports;
 
+/* Return the gaps still requiring transmission after accounting for reception claims. */
 static int missing(const uint8_t *p, size_t n, uint64_t engine, uint64_t session,
                    uint64_t checkpoint, size_t total, Range cp, Range *gaps, uint64_t *serial, Reports *rs)
 {
@@ -991,6 +1010,7 @@ static int open_outduct(const char *ip, uint16_t port)
     return -1;
 }
 
+/* Track work that still needs a response or retransmission. */
 typedef struct
 {
     uint64_t id, checkpoint, deadline;
@@ -1084,6 +1104,7 @@ static int run_window(int fd, int epp, unsigned service, uint64_t engine, const 
     return 0;
 }
 
+/* Send the supplied frame window and report transport completion separately from BP custody. */
 int BP_LtpSendWindow(int epp, const char *ip, uint16_t port, uint64_t engine,
                      const BP_LtpFrame *frames, unsigned count, unsigned timeout_ms, unsigned *repeats)
 {
@@ -1124,6 +1145,7 @@ static int send_block(unsigned service, int epp, const char *ip, uint16_t port, 
     return result;
 }
 
+/* Submit multiple complete BP images under the configured session limits. */
 int BP_LtpTransferBundles(int epp, const char *ip, uint16_t port, uint64_t engine,
                           const BP_LtpFrame *frames, unsigned count, const BP_LtpOptions *options,
                           BP_LtpGate gate, void *context)
@@ -1137,6 +1159,7 @@ int BP_LtpTransferBundles(int epp, const char *ip, uint16_t port, uint64_t engin
     return result;
 }
 
+/* Run an LTP block transfer using the selected contact. */
 int BP_LtpTransfer(int epp, const char *ip, uint16_t port, uint64_t engine,
                    const void *wire, size_t size, const BP_LtpOptions *options,
                    BP_LtpGate gate, void *context)
@@ -1159,6 +1182,7 @@ static int legacy(int epp, const char *ip, uint16_t port, uint64_t engine,
     return send_block(1,epp, ip, port, engine, wire, size, &o, NULL, NULL, 0);
 }
 
+/* Submit the caller's buffer as an outbound LTP block. */
 int BP_LtpSend(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
                unsigned timeout_ms)
 {
@@ -1166,6 +1190,7 @@ int BP_LtpSend(const char *ip, uint16_t port, uint64_t engine, const void *wire,
 }
 
 #ifdef BPNODE_ENABLE_EPP
+/* Open an LTP contact using the encapsulation packet service. */
 BP_LtpRx *BP_LtpOpenEpp(const char *bind_ip, uint16_t port, const char *peer_ip, uint64_t peer)
 {
     BP_LtpRx *rx = BP_LtpOpen(bind_ip, port, peer_ip, peer);
@@ -1173,6 +1198,7 @@ BP_LtpRx *BP_LtpOpenEpp(const char *bind_ip, uint16_t port, const char *peer_ip,
     return rx;
 }
 
+/* Send an LTP segment using the configured EPP channel. */
 int BP_LtpSendEpp(const char *ip, uint16_t port, uint64_t engine, const void *wire, size_t size,
                   unsigned timeout_ms)
 {

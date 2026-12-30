@@ -38,6 +38,7 @@ static void init_primary(MockBPA_PrimaryBlock_t *p)
     BSL_Data_Init(&p->encoded);
 }
 
+/* Prepare the primary block for the unprotected test path. */
 static void clear_primary(MockBPA_PrimaryBlock_t *p)
 {
     BSL_HostEID_Deinit(&p->dest_eid);
@@ -99,6 +100,7 @@ static uint64_t hold(uint8_t *wire, size_t len)
     return reopened;
 }
 
+/* Connect the selected endpoint to the test transport. */
 static void attach(BPLib_TCPCLA_t *link, int fd, size_t cap)
 {
     CHECK(fd >= 3 && BPLib_TCPCLA_Init(link, cap, 0) == BPLIB_SUCCESS);

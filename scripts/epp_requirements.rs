@@ -6,10 +6,13 @@ use std::ffi::c_uint;
 
 #[link(name = "bplib_epp_cla")]
 extern "C" {
+    // Build the encapsulation header for the selected protocol and payload length.
     fn BP_EppHeader(out: *mut u8, epi: c_uint, size: usize) -> usize;
+    // Validate packet framing and determine where the encapsulated payload starts.
     fn BP_EppOffset(packet: *const u8, size: usize, epi: c_uint) -> usize;
 }
 
+// Check the payload returned through the packet indication interface.
 fn indication(packet: &[u8], p: Protocol, expected: Option<usize>) {
     // The C API borrows exactly packet.len() readable bytes.
     let offset = unsafe { BP_EppOffset(packet.as_ptr(), packet.len(), p as c_uint) };
@@ -25,6 +28,7 @@ fn indication(packet: &[u8], p: Protocol, expected: Option<usize>) {
     }
 }
 
+// Check inclusive lengths for both service identifiers.
 #[test]
 fn inclusive_lengths_and_both_service_identifiers() {
     for p in [Protocol::Ltp, Protocol::Bundle] {
@@ -64,6 +68,7 @@ fn inclusive_lengths_and_both_service_identifiers() {
     }
 }
 
+// Check protocol selection for all first octets with a one-byte payload.
 #[test]
 fn every_first_octet_with_one_payload_byte() {
     for p in [Protocol::Ltp, Protocol::Bundle] {
@@ -87,6 +92,7 @@ fn every_first_octet_with_one_payload_byte() {
     }
 }
 
+// Check that ancillary fields and idle are not payload.
 #[test]
 fn ancillary_fields_and_idle_are_not_payload() {
     for p in [Protocol::Ltp, Protocol::Bundle] {

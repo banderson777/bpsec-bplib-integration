@@ -69,6 +69,7 @@ static void transfer_length(void)
 enum { ENCODED_LIMIT = 10 * 1024 * 1024 };
 struct limit_sink { BPLib_TCPCLA_t link; uint8_t *data; };
 
+/* Set up the receive-side size limit for the regression. */
 static void *receive_limit(void *arg)
 {
     struct limit_sink *sink = arg;
@@ -79,6 +80,7 @@ static void *receive_limit(void *arg)
     return NULL;
 }
 
+/* Check the limit on the complete encoded transfer. */
 static void encoded_limit(void)
 {
     int fd[2];
@@ -225,6 +227,7 @@ static void limits_and_disconnect(void)
     puts("PASS cumulative transfer MRU; closed peer returns error without SIGPIPE");
 }
 
+/* Own the worker state for one running instance. */
 typedef struct { BPLib_TCPCLA_t *cla; bool sending; int status; char data[16]; uint32_t timeout_ms; } Worker;
 /** Run the selected send or receive role. Retry busy or idle receive timeouts,
  * verify delivered bytes, and save the final transport status. */

@@ -3,6 +3,7 @@
 use bpsec_bplib_rust::host_custody::Store;
 use std::path::Path;
 
+// Run the handover validation and report failure to the caller.
 fn main() {
     let inbox = Path::new("crew-in.db");
     let outbox = Path::new("crew-out.db");

@@ -54,6 +54,7 @@ static void reset(void)
         instances[n].BundleStorage.BundleCountNotEgressed=3;
     }
 }
+/* Keep per-thread inputs and results separate in the concurrency test. */
 typedef struct{unsigned node,kind;BPLib_Status_t status;size_t count;} Task;
 /** Apply a custody batch under the selected instance’s storage lock and record its status. */
 static void *run(void *arg)

@@ -75,6 +75,7 @@ fn sample(reuse: bool) {
     });
 }
 
+// Run the outbound LTP test peer and report failure to the caller.
 fn main() {
     println!("reuse,sessions,cpu_ns,elapsed_ns");
     for _ in 0..3 {

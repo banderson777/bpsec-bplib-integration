@@ -1,3 +1,7 @@
+/* Accept the former trace switch for existing scenario builds. */
+#if defined(BPLIB_LUNAR_TRACE) && !defined(BPLIB_CONTACT_TRACE)
+#define BPLIB_CONTACT_TRACE 1
+#endif
 /*
  * Host-side TCP convergence-layer adapter for BPLib.
  *
@@ -17,8 +21,10 @@
 #include <pthread.h>
 #endif
 
+/* Track an outstanding TCP transfer until completion. */
 typedef struct BPLib_TCPCLA_Pending BPLib_TCPCLA_Pending_t;
 
+/* Select the negotiated stream framing protocol. */
 typedef enum
 {
     BPLib_TCPCLA_STCP = 0,

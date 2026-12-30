@@ -8,20 +8,27 @@
 #include <sqlite3.h>
 
 #ifdef RUST_RECORDS
+/* Hold peer and transport state for one contact. */
 typedef struct Link Link;
 extern Link *connect_link(int, Byte, Byte, bool);
+/* Serialize the current data extent and update send progress after submission. */
 extern bool transmit(Link *, const Byte *, size_t);
+/* Read the next framed unit from this connection. */
 extern size_t receive_link(Link *, Byte *, size_t);
+/* Release the connection after the exchange ends. */
 extern void close_link(Link *);
 #else
 #include "bplib_tcp_cla.h"
+/* Hold peer and transport state for one contact. */
 typedef BPLib_TCPCLA_t Link;
+/* Release the connection after the exchange ends. */
 static void close_link(Link *link)
 {
     BPLib_TCPCLA_Destroy(link);
     free(link);
 }
 
+/* Establish the outbound connection to the selected peer. */
 static Link *connect_link(int fd, Byte node, Byte remote, bool active)
 {
     (void)remote; // socket pairs are provisioned by the private supervisor
@@ -40,11 +47,13 @@ static Link *connect_link(int fd, Byte node, Byte remote, bool active)
     return NULL;
 }
 
+/* Serialize the current data extent and update send progress after submission. */
 static bool transmit(Link *link, const Byte *p, size_t len)
 {
     return BPLib_TCPCLA_Send(link, p, len, 2000) == BPLIB_SUCCESS;
 }
 
+/* Read the next framed unit from this connection. */
 static size_t receive_link(Link *link, Byte *p, size_t cap)
 {
     size_t size = 0;
@@ -58,6 +67,7 @@ enum { NODES = 19, META = 20 };
 #else
 enum { NODES = 17, META = 19 };
 #endif
+/* Keep parsed metadata with the received application record. */
 typedef struct {
     Byte kind, stamp[8], id[8], length[2];
 #ifdef SCENARIO
@@ -66,9 +76,12 @@ typedef struct {
 } Meta;
 _Static_assert(sizeof(Meta) == META, "unexpected ticket padding");
 
+/* Decode a 16-bit field from the frame. */
 static unsigned get16(const Byte *p) { return 256u*p[0]+p[1]; }
+/* Write a 16-bit field to the outgoing frame. */
 static void put16(Byte *p, unsigned n) { p[0] = n >> 8; p[1] = n; }
 
+/* Read the current timestamp relative to the DTN epoch. */
 static uint64_t dtn_now(void)
 {
     struct timespec now;
@@ -76,6 +89,7 @@ static uint64_t dtn_now(void)
     return (now.tv_sec-946684800ULL)*1000 + now.tv_nsec/1000000;
 }
 
+/* Resolve the destination for this scenario message. */
 static Byte destination(const Meta *m)
 {
 #ifdef SCENARIO
@@ -86,6 +100,7 @@ static Byte destination(const Meta *m)
 #endif
 }
 
+/* Check the record against the scenario wire format. */
 static bool valid(const Meta *m)
 {
     uint64_t stamp = read64(m->stamp), now = dtn_now();
@@ -122,6 +137,7 @@ static size_t primary(Byte *start, const Meta *m, Byte source, Byte dest, bool s
     return finish(start, arg(p, 0, 600000)) - start;
 }
 
+/* Process the custody transfer extension for the current bundle. */
 static Byte *cte(Byte *p, const Meta *m, Byte custodian)
 {
     Byte data[40], *q = data;
@@ -136,6 +152,7 @@ static Byte *cte(Byte *p, const Meta *m, Byte custodian)
     return finish(start, p+(q-data));
 }
 
+/* Construct a custody acceptance for the specified offer. */
 static size_t acceptance(Byte *out, const Meta *m)
 {
     memcpy(out, "\x82\x0d\xa1\x01\x81\x83", 6);
@@ -146,6 +163,7 @@ static size_t acceptance(Byte *out, const Meta *m)
     return p-out;
 }
 
+/* Identify the encoded regions used during bundle processing. */
 typedef struct {
     Byte *iv, *tag, *payload;
     Byte aad[128];
@@ -187,6 +205,7 @@ static Layout layout(Byte *out, const Meta *m, Byte holder, Byte responder, size
     return l;
 }
 
+/* Apply the selected protection operation to the record body. */
 static bool crypt_body(Layout l, const Byte key[32], Byte *body, int len, bool seal)
 {
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();

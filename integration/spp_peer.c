@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Parse a numeric setting within the supported range. */
 static unsigned number(const char *s, unsigned limit)
 {
     if (!*s || strspn(s, "0123456789") != strlen(s)) exit(2);
@@ -14,6 +15,7 @@ static unsigned number(const char *s, unsigned limit)
     return (unsigned)value;
 }
 
+/* Run the configured SPP peer and report failure to the caller. */
 int main(int argc, char **argv)
 {
     if (argc != 5 || (strcmp(argv[1], "tx") && strcmp(argv[1], "rx")))

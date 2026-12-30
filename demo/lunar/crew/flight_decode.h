@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Invoked on the BPNode mission thread before admitting any protected record.
 #include "bplib_bi.h"
+/* Check received data through the flight decoder. */
 bool Agency_Check(uint8_t *wire, size_t size, unsigned source, unsigned dest)
 {
     BPLib_Instance_t *inst = &BPNode_AppData.BplibInst;

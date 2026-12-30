@@ -24,12 +24,19 @@ const TIMER: u64 = 1000;
 const PEER: &str = "ipn:50.0";
 
 extern "C" {
+    // Initialize the native contact for the selected trial.
     fn iso_open(port: u16, peer: u64) -> *mut c_void;
+    // Poll the test contact for incoming traffic.
     fn iso_poll(rx: *mut c_void, out: *mut u8, cap: usize, ms: u32) -> i32;
+    // Complete the current native LTP exchange before cleanup.
     fn BP_LtpFinish(rx: *mut c_void, ok: i32);
+    // Release socket and session storage after all users have stopped.
     fn BP_LtpClose(rx: *mut c_void);
+    // Submit the current test payload to the native contact.
     fn iso_send(port: u16, engine: u64, wire: *const u8, size: usize) -> i32;
+    // Initialize the measurement or protection context for this run.
     fn iso_init(source: i32, aes: *const u8, mac: *const u8) -> i32;
+    // Apply the selected protection mode to the test payload.
     fn iso_transform(
         ccs: i32,
         protect: i32,
@@ -38,8 +45,11 @@ extern "C" {
         out: *mut u8,
         cap: usize,
     ) -> usize;
+    // Release the active BSL security context.
     fn BPLib_BSL_SecurityClose();
+    // Read the measured outbound byte count.
     fn iso_bytes() -> u64;
+    // Read the measured outbound packet count.
     fn iso_packets() -> u64;
 }
 
@@ -53,9 +63,11 @@ fn ns(id: libc::clockid_t) -> u64 {
     assert_eq!(unsafe { libc::clock_gettime(id, &mut t) }, 0);
     t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
 }
+// Read the clock used to measure elapsed time in this test.
 fn clock() -> u64 {
     ns(libc::CLOCK_MONOTONIC)
 }
+// Read the clock for the current operation.
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -64,11 +76,13 @@ fn now() -> u64 {
         - 946684800000
 }
 
+// Manage protection state for the selected cost measurement.
 enum Crypto {
     C,
     Rust(KeyHandle, KeyHandle),
 }
 impl Crypto {
+    // Initialize the requested resource before processing records.
     fn open(c: bool, source: bool) -> Self {
         if c {
             let aes: [u8; 32] = fs::read("aes").unwrap().try_into().unwrap();
@@ -86,6 +100,7 @@ impl Crypto {
             )
         }
     }
+    // Transform a record according to the selected security mode.
     fn apply(&self, ccs: bool, protect: bool, wire: &[u8]) -> Option<Vec<u8>> {
         match self {
             Self::C => {
@@ -121,6 +136,7 @@ impl Crypto {
     }
 }
 impl Drop for Crypto {
+    // Release owned resources when the value leaves scope.
     fn drop(&mut self) {
         if matches!(self, Self::C) {
             // SAFETY: the only owner closes the process-wide bridge after all calls.
@@ -129,11 +145,13 @@ impl Drop for Crypto {
     }
 }
 
+// Hold peer and transport state for one contact.
 enum Link {
     C(*mut c_void, u16, u64),
     Rust(Box<ltp::Receiver>, ltp::Outduct),
 }
 impl Drop for Link {
+    // Release owned resources when the value leaves scope.
     fn drop(&mut self) {
         if let Self::C(rx, ..) = self {
             // SAFETY: the induct is non-null, uniquely owned and no calls are outstanding.
@@ -142,6 +160,7 @@ impl Drop for Link {
     }
 }
 impl Link {
+    // Initialize the requested resource before processing records.
     fn open(c: bool, source: bool, base: u16) -> Self {
         let (local, remote, engine, peer) = if source {
             (base + 1, base, 10, 50)
@@ -168,6 +187,7 @@ impl Link {
             )
         }
     }
+    // Observe send calls while forwarding them to the system implementation.
     fn send(&mut self, data: &[u8]) {
         match self {
             Self::C(_, port, engine) => {
@@ -237,6 +257,7 @@ fn writes() -> u64 {
         .unwrap()
 }
 
+// Run one LTP cost trial and report failure to the caller.
 fn main() {
     let args: Vec<_> = env::args().collect();
     assert_eq!(args.len(), 9);

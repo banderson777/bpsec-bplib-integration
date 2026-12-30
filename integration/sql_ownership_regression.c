@@ -71,6 +71,7 @@ static void reset(unsigned kind)
         instances[n].BundleStorage.BytesStorageInUse=19+20*n;
     }
 }
+/* Keep per-thread inputs and results separate in the concurrency test. */
 typedef struct{unsigned node,kind;BPLib_Status_t status;size_t count;uint32_t total;uint64_t bytes;BPLib_STOR_LoadBatch_t batch;} Task;
 /** Perform the selected SQL operation under the instance lock and capture its status and
  * accounting. */
@@ -137,6 +138,7 @@ static void overlap(unsigned kind,unsigned failure)
 }
 /* Actual SQLite geometry and failure paths for storage telemetry. */
 static int interrupt_query(void *unused){(void)unused;return 1;}
+/* Track the controlled interruption of a storage query. */
 typedef struct{sqlite3 *db;const char *query;} SizeInterrupt;
 /** Interrupt the selected database-size query when its statement begins. */
 static int interrupt_size_step(unsigned event,void *arg,void *statement,void *unused)

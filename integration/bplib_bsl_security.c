@@ -37,7 +37,7 @@ static const char integrity_name[] = "five-node-integrity";
 static const char upstream_name[] = "epp-ccs-sign";
 static const char downstream_name[] = "epp-ccs-verify";
 static unsigned epp_node, next_custodian;
-static BPLib_RoverPath rover;
+static BPLib_FlowPath path_policy;
 #endif
 
 /** Mock BPA callback that constructs the security-source EID pinned for the current transform. */
@@ -156,37 +156,62 @@ int BPLib_BSL_SecurityInitProfile(const uint8_t key[32], const uint8_t integrity
 }
 
 #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
-/** Provision one directed contact group. Do not infer a peer from a packet. */
-int BPLib_BSL_RoverPath(const char *flow, unsigned slot, BPLib_RoverPath *path)
+/** Build one directed service-1 flow with distinct endpoints and an optional custodian. */
+static int assign_path(unsigned src, unsigned dst, unsigned via, unsigned slot, BPLib_FlowPath *path)
 {
-    if (!flow || !path) return -1;
-    unsigned src, dst, via = 0;
-    if (!strcmp(flow, "science")) { src = 20; dst = 50; }
-    else if (!strcmp(flow, "command")) { src = 50; dst = 20; }
-    else if (!strcmp(flow, "suit")) { src = 10; dst = 40; via = 20; }
-    else return -1;
-
-    if (slot == 1) *path = (BPLib_RoverPath){src, dst, src, 0, via ? via : dst, 0};
-    else if (slot == 2 && via) *path = (BPLib_RoverPath){src, dst, via, src, dst, 2};
-    else if (slot == 5) *path = (BPLib_RoverPath){src, dst, dst, via ? via : src, 0, via ? 3 : 2};
+    if (!path || !src || !dst || src == dst || via == src || via == dst) return -1;
+    if (slot == 1) *path = (BPLib_FlowPath){src, dst, src, 0, via ? via : dst, 0};
+    else if (slot == 2 && via) *path = (BPLib_FlowPath){src, dst, via, src, dst, 2};
+    else if (slot == 5) *path = (BPLib_FlowPath){src, dst, dst, via ? via : src, 0, via ? 3 : 2};
     else return -1;
     return 0;
 }
 
-/** Independent process-local keys for a single rover flow. */
-int BPLib_BSL_RoverInit(const char *flow, unsigned slot, const uint8_t *aes,
-                        const uint8_t *up, const uint8_t *down)
+/** Parse canonical unsigned decimal IDs. Reject empty fields, signs and overflow. */
+static int node_number(const char **text, unsigned *out)
 {
-    BPLib_RoverPath p;
-    if (BPLib_BSL_RoverPath(flow, slot, &p) ||
-        (aes != NULL) != (slot != 2) || (up != NULL) != (p.previous != 0) ||
+    const char *p = *text;
+    if (*p < '1' || *p > '9') return -1;
+    unsigned n = 0;
+    do {
+        unsigned digit = (unsigned)(*p++ - '0');
+        if (n > (UINT32_MAX - digit) / 10) return -1;
+        n = 10 * n + digit;
+    } while (*p >= '0' && *p <= '9');
+    *text = p;
+    *out = n;
+    return 0;
+}
+
+/** Resolve source,destination[,relay] without consulting received traffic. */
+int BPLib_BSL_FlowPath(const char *text, unsigned slot, BPLib_FlowPath *path)
+{
+    unsigned src, dst, via = 0;
+    if (!text || node_number(&text, &src) || *text++ != ',' || node_number(&text, &dst)) return -1;
+    if (*text && (*text++ != ',' || node_number(&text, &via))) return -1;
+    return *text ? -1 : assign_path(src, dst, via, slot, path);
+}
+
+/** Bind keys exclusively to the active sides of a validated flow. */
+static int init_path(BPLib_FlowPath p, const uint8_t *aes, const uint8_t *up, const uint8_t *down)
+{
+    if ((aes != NULL) != (p.local == p.source || p.local == p.destination) ||
+        (up != NULL) != (p.previous != 0) ||
         (down != NULL) != (p.next != 0) || (up && down && !memcmp(up, down, 64)) ||
         init_profile(aes, NULL, 0, false, up, down)) return -1;
-    rover = p;
+    path_policy = p;
     epp_node = p.local;
     first_source = last_source = p.source;
     destination_node = p.destination;
     return 0;
+}
+
+/** Initialize one numeric path before any ingress or egress thread starts. */
+int BPLib_BSL_FlowInit(const char *flow, unsigned slot, const uint8_t *aes,
+                       const uint8_t *up, const uint8_t *down)
+{
+    BPLib_FlowPath p;
+    return BPLib_BSL_FlowPath(flow, slot, &p) ? -1 : init_path(p, aes, up, down);
 }
 
 /** The linear lab numbers its IPN nodes 10 through 50 in steps of ten.
@@ -203,9 +228,10 @@ int BPLib_BSL_EppInit(unsigned local, const uint8_t *aes, const uint8_t *up, con
     return 0;
 }
 
+/* Pin the permitted downstream custodian for the existing transit profile before starting workers. */
 int BPLib_BSL_NextCustodian(unsigned next)
 {
-    if (!initialized || rover.local || epp_node != 20 || next != 40) return -1;
+    if (!initialized || path_policy.local || epp_node != 20 || next != 40) return -1;
     next_custodian = next;
     return 0;
 }
@@ -218,25 +244,7 @@ int BPLib_BSL_SecurityInitExperimental(const uint8_t key[32], const uint8_t inte
     return key ? BPLib_BSL_SecurityInitProfile(key, integrity_key, 0, integrity_key != NULL) : -1;
 }
 
-/** Initialize the opt-in lunar lab group keys before workers start. Source
- * endpoints can protect only their own node; the sink verifies nodes 10–13. */
-int BPLib_BSL_SecurityInitLunar(const uint8_t key[32], const uint8_t integrity_key[64], unsigned source)
-{
-    if (!integrity_key || (source != 0 && (source < 10 || source > 13))) return -1;
-    if (BPLib_BSL_SecurityInitExperimental(key, integrity_key)) return -1;
-    first_source = source ? source : 10;
-    last_source = source ? source : 13;
-    return 0;
-}
-
-/** Pin a dedicated native MOC and its sole lunar source before workers start.
- * The pair index is one-based; both endpoints load the same pair-specific keys. */
-int BPLib_BSL_SecurityInitLunarPair(const uint8_t key[32], const uint8_t integrity_key[64], unsigned pair)
-{
-    if (pair < 1 || pair > 4 || BPLib_BSL_SecurityInitLunar(key, integrity_key, 9 + pair)) return -1;
-    destination_node = 49 + pair;
-    return 0;
-}
+#include "legacy_profiles.inc"
 
 /** Release the process-local context, key store, and host descriptors once workers have
  * stopped. */
@@ -256,7 +264,7 @@ void BPLib_BSL_SecurityClose(void)
     initialized = false;
 #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
     epp_node = 0;
-    rover = (BPLib_RoverPath){0};
+    path_policy = (BPLib_FlowPath){0};
 #endif
     pthread_mutex_unlock(&mutex);
 }
@@ -452,7 +460,7 @@ static int transform(bool protect, bool bcb_only, bool append_tag, const void *i
     pthread_mutex_lock(&mutex);
     if (!initialized ||
 #if defined(BPNODE_ENABLE_EPP) || defined(BPNODE_ENABLE_LTP)
-        (rover.local ? (protect ? rover.local != rover.source : rover.local != rover.destination)
+        (path_policy.local ? (protect ? path_policy.local != path_policy.source : path_policy.local != path_policy.destination)
                      : (epp_node && epp_node != 10 && epp_node != 50)) ||
 #endif
         (bcb_only && (integrity_only || integrity_enabled)))
@@ -469,10 +477,13 @@ static int transform(bool protect, bool bcb_only, bool append_tag, const void *i
      * Both supported endpoint profiles protect the payload. The mock decoder
      * already validates the value of any supplied CRC before this check. */
     if (bundle->primary_block.crc_type == BSL_BUNDLECRCTYPE_NONE) goto done;
-    for (wire_source = first_source; wire_source <= last_source; ++wire_source)
-        if (ipn(&bundle->primary_block.src_node_id, 0, wire_source, 1)) break;
-    if (wire_source > last_source ||
-        !ipn(&bundle->primary_block.dest_eid, destination_allocator, destination_node, 1) || bundle->primary_block.flags & 3) goto done;
+    wire_source = first_source;
+    while (!ipn(&bundle->primary_block.src_node_id, 0, wire_source, 1))
+    {
+        if (wire_source == last_source) goto done;
+        ++wire_source;
+    }
+    if (!ipn(&bundle->primary_block.dest_eid, destination_allocator, destination_node, 1) || bundle->primary_block.flags & 3) goto done;
     uint64_t next_number = 2, bib_number = 0;
     uint64_t bcb_numbers[2], bcb_targets[2];
     uint8_t nonces[2][12];
@@ -618,16 +629,16 @@ int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,
     int status = -1;
     mock_bpa_ctr_t ctr;
     if (!initialized || !epp_node ||
-        (rover.local ? !(sign ? rover.previous : rover.next)
+        (path_policy.local ? !(sign ? path_policy.previous : path_policy.next)
                      : (sign ? epp_node == 10 : epp_node == 50))) goto unlock;
     mock_bpa_ctr_init(&ctr);
     if (BSL_Data_CopyFrom(&ctr.encoded, size, input) || mock_bpa_ctr_decode(&ctr)) goto done;
     MockBPA_Bundle_t *bundle = ctr.bundle;
     unsigned receiver;
-    if (rover.local)
+    if (path_policy.local)
     {
-        wire_source = sign ? rover.local : rover.next;
-        receiver = sign ? rover.previous : rover.local;
+        wire_source = sign ? path_policy.local : path_policy.next;
+        receiver = sign ? path_policy.previous : path_policy.local;
     }
     else
     {
@@ -643,7 +654,7 @@ int BPLib_BSL_EppCcs(bool sign, const void *input, size_t size, void *output,
     /* ION at ipn:30.0 adds Previous Node and Age after the BIB.
      * Never use these mutable link blocks to authorize a custody release.
      * Only the configured transit path may supply this exact pair. */
-    const bool transit = !sign && !rover.local && epp_node == 20 && next_custodian == 40;
+    const bool transit = !sign && !path_policy.local && epp_node == 20 && next_custodian == 40;
     const uint8_t via[] = {0x82, 2, 0x82, 0x18, 30, 0};
     bool previous = false, added_age = false, age = false;
     MockBPA_BlockList_it_t it;

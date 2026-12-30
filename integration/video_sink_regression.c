@@ -12,6 +12,7 @@
 
 static char output_path[128];
 static BPLib_Instance_t instance;
+/* Own the test payload and its accompanying metadata. */
 typedef struct { BPLib_Bundle_t bundle; size_t size; uint8_t bytes[2048]; } TestBundle;
 
 /** Map the fixture OSAL file open to a local POSIX descriptor. */

@@ -3,6 +3,7 @@
 // Return an index, never an arbitrary contact or the identity of a different peer.
 #include <stdint.h>
 
+/* Choose the next hop for the scenario destination. */
 uint32_t lunar_route(const uint64_t *wait_us, uint32_t count, uint32_t stream,
                      uint64_t tolerance_us)
 {

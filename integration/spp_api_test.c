@@ -11,6 +11,7 @@
 #define CHECK(expr) do { if (!(expr)) return __LINE__; } while (0)
 
 #ifdef BPNODE_ENABLE_SPP
+/* Construct a managed channel fixture for the SPP tests. */
 static int managed_link(void)
 {
     int peer = socket(AF_INET, SOCK_DGRAM, 0);
@@ -85,6 +86,7 @@ static int managed_link(void)
 }
 #endif
 
+/* Run the managed SPP API checks and report failure to the caller. */
 int main(void)
 {
 #ifdef BPNODE_ENABLE_SPP

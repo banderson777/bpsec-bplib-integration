@@ -8,7 +8,9 @@
 #include <string.h>
 #include <unistd.h>
 
+/* Run the control center monitor for the configured scenario. */
 void Moc_Main(void);
+/* Run the control center monitor for the configured scenario. */
 void Moc_Main(void)
 {
     uint32 run = CFE_ES_RunStatus_APP_RUN;

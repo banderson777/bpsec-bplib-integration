@@ -20,6 +20,7 @@ struct bplab_v3_rx {
     uint8_t frame[BPLAB_V3_HEADER + BPLAB_V3_LIMIT];
 };
 
+/* Transfer the requested byte count or report a stream failure. */
 static bool bplab_v3_exact(int fd, uint8_t *bytes, size_t n, bool writing)
 {
     while (n) {
@@ -42,6 +43,7 @@ static size_t bplab_v3_encode(uint8_t *p, size_t n)
     return used;
 }
 
+/* Process the record framing for an incoming TCPCLv3 transfer. */
 static bool bplab_v3_record(struct bplab_v3_rx *rx, int fd)
 {
     size_t total = 0;

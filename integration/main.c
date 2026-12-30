@@ -7,6 +7,7 @@
 #include "bplib_mem.h"
 #include "bsl/BPSecLib_Public.h"
 
+/* Provide the mock agent descriptors needed by the standalone harness. */
 BSL_HostDescriptors_t MockBPA_Agent_Descriptors(void *agent);
 #include <stdio.h>
 

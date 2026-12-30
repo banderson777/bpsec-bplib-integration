@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Make the prepared result visible to the consumer.
 fn publish(n: u32, session: &[u8], payload: &[u8]) -> io::Result<()> {
     let eof = payload.is_empty();
     let mut data = Vec::with_capacity(40 + payload.len());
@@ -28,6 +29,7 @@ fn publish(n: u32, session: &[u8], payload: &[u8]) -> io::Result<()> {
     fs::rename("input/live.tmp", format!("input/{n:08}.adu"))
 }
 
+// Run the RTP input adapter and report failure to the caller.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let session = fs::read("session")?;
     let budget: u64 = std::env::args().nth(1).unwrap_or("60".into()).parse()?;

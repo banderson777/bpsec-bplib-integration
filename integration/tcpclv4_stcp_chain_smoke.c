@@ -5,6 +5,7 @@
 #include <string.h>
 #include <sys/socket.h>
 
+/* Supply the expected input and result slot to the receiving thread. */
 typedef struct
 {
     BPLib_TCPCLA_t *cla;
@@ -14,6 +15,7 @@ typedef struct
     BPLib_Status_t status;
 } ReceiveArgs_t;
 
+/* Supply the peer settings and result slot for the session thread. */
 typedef struct
 {
     BPLib_TCPCLA_t *cla;

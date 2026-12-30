@@ -30,6 +30,7 @@ const COUNT: u64 = 16;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 extern "C" {
+    // Initialize the native contact for the selected trial.
     fn pair_open(
         mode: *const c_char,
         node: u32,
@@ -38,26 +39,35 @@ extern "C" {
         tx: bool,
         fd: i32,
     ) -> *mut c_void;
+    // Submit the current test payload to the native contact.
     fn pair_send(link: *mut c_void, data: *const u8, n: usize);
+    // Read a payload from the native test peer.
     fn pair_receive(link: *mut c_void, buf: *mut u8, cap: usize) -> usize;
+    // Wait for contact readiness within the trial deadline.
     fn pair_wait(link: *mut c_void, wait_ms: u32) -> i32;
+    // Drain queued work before closing the trial.
     fn pair_drain(
         link: *mut c_void,
         budget: u32,
         admit: unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32,
         ctx: *mut c_void,
     ) -> i32;
+    // Pass the packet slices to the vectored sender.
     fn pair_vector(fd: i32, header: *const u8, h: usize, data: *const u8, n: usize);
+    // Release the native contact at the end of the trial.
     fn pair_close(link: *mut c_void);
 }
+// Carry the native adapter's state across the language boundary.
 struct Native(*mut c_void, bool);
 impl Drop for Native {
+    // Release owned resources when the value leaves scope.
     fn drop(&mut self) {
         // SAFETY: unique non-cloneable handle, destroyed after all synchronous calls.
         unsafe { pair_close(self.0) }
     }
 }
 
+// Hold peer and transport state for one contact.
 enum Link {
     C(Native),
     Stcp(TcpStream),
@@ -217,6 +227,7 @@ impl Link {
         budget: usize,
         verify: &mut F,
     ) -> io::Result<usize> {
+        // Validate the incoming record before adding it to the receiving queue.
         unsafe extern "C" fn admit<F: FnMut(&[u8])>(
             ctx: *mut c_void,
             data: *const u8,
@@ -246,6 +257,7 @@ impl Link {
         usize::try_from(count).map_err(|_| io::Error::other("C EPP receive"))
     }
 
+    // Wait for the next packet within the measurement interval.
     fn wait_packet(&self, end: Instant) -> io::Result<()> {
         let left = end.saturating_duration_since(Instant::now());
         match self {
@@ -369,6 +381,7 @@ fn now() -> u64 {
         - 946684800000
 }
 
+// Collect timing samples for one transport trial.
 struct Timing {
     begin: Instant,
     end: Instant,
@@ -394,6 +407,7 @@ fn memory(key: &str) -> u64 {
 /// POSIX process CPU clock on the Linux x86-64 measurement host.
 fn cpu() -> i64 {
     extern "C" {
+        // Read the clock used to measure elapsed time in this test.
         fn clock() -> std::ffi::c_long;
     }
     // SAFETY: clock has no arguments and returns ticks at 1 MHz on this host.
@@ -572,6 +586,7 @@ fn group(link: &mut Link, i: usize, data: &[Vec<u8>], width: usize) -> Result<us
     }
 }
 
+// Describe the packet buffer passed to the native driver.
 #[repr(C)]
 struct NativeFrame {
     wire: *const u8,
@@ -579,6 +594,7 @@ struct NativeFrame {
 }
 
 extern "C" {
+    // Submit a bounded window of test frames.
     fn pair_window(link: *mut c_void, frames: *const NativeFrame, count: u32) -> u32;
 }
 
@@ -761,6 +777,7 @@ fn stream(args: &[String]) {
     });
 }
 
+// Run one paired transport trial and report failure to the caller.
 fn main() {
     let args: Vec<_> = env::args().collect();
     if args.len() == 9 && args[4] == "stream" {

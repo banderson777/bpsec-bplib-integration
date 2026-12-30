@@ -8,6 +8,7 @@
 static unsigned fail_file_at, starts, output_syncs;
 static pthread_t caller;
 static bool reject_start, reject_output;
+/* Call the original pthread_create when the fault injector passes through. */
 int __real_pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
 /** Simulate an exhausted thread budget without skipping either required file sync. */
 int __wrap_pthread_create(pthread_t *id, const pthread_attr_t *attr, void *(*fn)(void *), void *arg)
@@ -17,7 +18,9 @@ int __wrap_pthread_create(pthread_t *id, const pthread_attr_t *attr, void *(*fn)
 }
 static ino_t failing_directory;
 static unsigned failures_left, injected_failures, skip_matching_syncs;
+/* Call the original fsync when the fault injector passes through. */
 int __real_fsync(int fd);
+/* Call the original fdatasync when the fault injector passes through. */
 int __real_fdatasync(int fd);
 /** Inject an error at the selected directory sync while forwarding other calls unchanged. */
 static int inject_sync(int fd, int (*real_sync)(int))
@@ -43,7 +46,9 @@ static int inject_sync(int fd, int (*real_sync)(int))
     }
     return real_sync(fd);
 }
+/* Intercept fsync to exercise synchronization failure handling. */
 int __wrap_fsync(int fd) { return inject_sync(fd, __real_fsync); }
+/* Intercept fdatasync to exercise synchronization failure handling. */
 int __wrap_fdatasync(int fd) { return inject_sync(fd, __real_fdatasync); }
 /** Arm one sync failure for the inode of the specified directory. */
 static void fail_directory(const char *path)
