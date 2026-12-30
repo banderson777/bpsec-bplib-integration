@@ -78,7 +78,7 @@ static size_t wrap_items(uint8_t *out, const BP_LtpFrame *items, unsigned count)
     return n;
 }
 
-/* Process the next field of the LTP message. */
+/* Read the next CBOR byte-string header. Leave the cursor at the data and return zero on error. */
 static size_t item(const Block *b, size_t *at)
 {
     if (*at >= b->size) return 0;
@@ -233,7 +233,7 @@ int BP_LtpSetThreadTraffic(unsigned mode)
     return 0;
 }
 
-/* Serialize the current data extent and update send progress after submission. */
+/* Send the LTP header and optional body in one datagram with the selected encapsulation. */
 static int transmit(int fd, int epp, const struct sockaddr_in *dest, const uint8_t *header,
                     size_t h, const void *body, size_t size)
 {
@@ -307,7 +307,7 @@ static int read_number(const uint8_t *p, size_t n, size_t *at, uint64_t *out)
     return 1;
 }
 
-/* Validate block numbers and singleton constraints while advancing to the payload. */
+/* Advance across exactly count LTP extension TLVs. Reject reserved tags and truncated values. */
 static int skip_extensions(const uint8_t *p, size_t n, size_t *pos, unsigned count)
 {
     while (count--)

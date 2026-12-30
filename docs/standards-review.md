@@ -2,6 +2,8 @@
 
 27–28 December 2026 UTC · [DIG register](standards-review/dig.csv) · [Standards checks](standards-review/standards.csv) · [Named tests](standards-review/tests.csv) · [Native components](standards-review/components.csv) · [OpenC3 references](standards-review/procedures.csv) · [Source fingerprints](standards-review/sources.csv)
 
+See the [updated RFC and CCSDS traceability matrix](rvtm/README.md) for the 30 December 2026 C and Rust runs and SPP sequence checks.
+
 ## Decision
 
 **The measured profile passed the core regression suite. Full conformance remains open.**

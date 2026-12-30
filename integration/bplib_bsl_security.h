@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 /** @file
- * Process-local BSL wire bridge for the five-node endpoint policy.
+ * Process-local BSL wire bridge for a configured endpoint or custody relay.
  * Transform calls serialize internally. The caller must initialize before
  * starting workers. BPNODE_DEMO_APPEND_AUTHTAG=1 at initialization selects
  * appended tags for a standalone BCB source. Unset or 0 retains ASB tags.

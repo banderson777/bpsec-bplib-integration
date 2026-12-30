@@ -16,6 +16,16 @@ The AI disclaimer applies to this project's original work. NASA and other
 third-party components retain their own authorship, licenses and notices.
 See [source provenance and licenses](THIRD_PARTY.md) for details.
 
+## Start with your task
+
+| Goal | Guide |
+|---|---|
+| Choose an application, install prerequisites, build and run | [Node setup](docs/node-roles.md) |
+| Configure source, space relay, ground relay, cloud or destination | [Rust roles](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/node-roles.md) · [C roles](docs/node-roles.md) |
+| Check a protocol requirement or look up a test | [RFC and CCSDS matrix](docs/rvtm/matrix.md) · [Cases and results](docs/rvtm/README.md) |
+| Review qualification and remaining work | [Class A–D verification and validation](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/assurance/README.md) · [Rust MC/DC](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/npr7150/README.md) |
+| Review code and test documentation | [Comment audit](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/assurance/comments.md) |
+
 [C and Rust regression with HDTN and ION](docs/alma-four-peer-regression.md) covers 114 direct cases, protected delivery, custody restart, SPP and mutual TLS.
 
 This project runs a delay-tolerant network (DTN) on a Linux workstation.
