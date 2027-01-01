@@ -1,0 +1,9 @@
+case,operands_with_new_bits,paired_if_added_alone,pairs_lost_if_removed
+policy_correlation,10,9,7
+policy_fallback,21,6,6
+policy_options,290,79,77
+policy_rejection,29,14,14
+policy_replacement,20,6,3
+variant_ownership,12,11,7
+variant_types,8,8,5
+variant_wire,3,3,1

@@ -36,9 +36,15 @@ def tables(folder):
               and a['after']==b['before'],b)
         if b['configuration']=='bsl' and b['scope']=='all':
             check((b['operands'],b['before'])==('11021','1085'),'remeasured baseline')
+    results['remaining.csv'] = outstanding(results['flight-effects.csv.gz'])
+    return results
+
+
+def outstanding(ledger):
+    """Index the current component ledger without pooling any translation units."""
     # Keep repeated header instantiations separate in the ledger. This index
     # groups outstanding work by source and function without deduplicating it.
-    raw = gzip.decompress(results['flight-effects.csv.gz']).decode()
+    raw = gzip.decompress(ledger).decode()
     gaps = Counter((r['file'],r['function'],r['after']) for r in csv.DictReader(io.StringIO(raw))
                    if r['after']!='3')
     counts = Counter()
@@ -47,8 +53,7 @@ def tables(folder):
     index = [['file','function','open','no_outcome','mask_1_only','mask_2_only']]
     for (path,func),n in sorted(counts.items(),key=lambda x:(-x[1],x[0])):
         index.append([path,func,n,*[gaps[path,func,m] for m in ('0','1','2')]])
-    results['remaining.csv'] = prior.encode(index)
-    return results
+    return prior.encode(index)
 
 
 def verify(folder,write=False):
