@@ -1,0 +1,226 @@
+{
+  "arch": {
+    "epp": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DBPNODE_ENABLE_FIVE_NODE_DEMO -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "full": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DBPNODE_ENABLE_FIVE_NODE_DEMO -DBPNODE_ENABLE_LTP -DBPNODE_ENABLE_SPP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "ltp": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_FIVE_NODE_DEMO -DBPNODE_ENABLE_LTP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "mission-epp": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "mission-full": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DBPNODE_ENABLE_LTP -DBPNODE_ENABLE_SPP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "mission-ltp": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_LTP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "mission-packet": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DBPNODE_ENABLE_LTP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "mission-plain": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "mission-spp": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DBPNODE_ENABLE_SPP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "packet": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DBPNODE_ENABLE_FIVE_NODE_DEMO -DBPNODE_ENABLE_LTP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "plain": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_FIVE_NODE_DEMO -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "pq": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_HOST_GROUPS=1 -DBPLIB_STOR_INSERTBATCHSIZE=64 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DBPNODE_ENABLE_FIVE_NODE_DEMO -DBPNODE_ENABLE_LTP -DBPNODE_ENABLE_SPP -DBPNODE_PQ -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    },
+    "spp": {
+      "bplib": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DCFS_BUILD -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbplib_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror -g"
+      ],
+      "bpnode": [
+        "C_DEFINES = -DBPLIB_QM_TX_QUEUE_DEPTH=64 -DBPLIB_STOR_INSERTBATCHSIZE=1 -DBPLIB_STOR_LOADBATCHSIZE=64 -DBPNODE_ENABLE_EPP -DBPNODE_ENABLE_FIVE_NODE_DEMO -DBPNODE_ENABLE_SPP -DSIMULATION=native -D_LINUX_OS_ -D_POSIX_OS_ -D_XOPEN_SOURCE=600 -Dbpnode_EXPORTS",
+        "C_FLAGS = -fPIC -Wstrict-prototypes -Wwrite-strings -Wpointer-arith -Wno-format-overflow -Wno-format-truncation -Wno-stringop-overflow -Wno-stringop-truncation -O0 --coverage -fcondition-coverage -fprofile-update=atomic -fprofile-abs-path -std=c99 -pedantic -Wall -Werror"
+      ]
+    }
+  },
+  "bsl_memcheck_pass": [
+    5,
+    38,
+    76,
+    20,
+    4,
+    11,
+    68,
+    10,
+    10,
+    4,
+    6,
+    7,
+    12,
+    60,
+    24,
+    3
+  ],
+  "cpu_core_sha256": "30b715056dd60dd44678e57fc4a140e5b7a3d45d8210ff02fcb23c29e2a3b3dc",
+  "ctest_pass": [
+    "epp_regression",
+    "ltp_regression",
+    "video_security_regression",
+    "deployment_health_regression",
+    "five_node_stream_regression",
+    "bpnode_demo_window",
+    "bpsec_bplib_smoke",
+    "bplib_tcp_cla_smoke",
+    "tcpclv4_chain_smoke",
+    "tcpclv4_stcp_chain_smoke",
+    "tcpclv4_stcp_hdtn_chain_smoke",
+    "tcp_cla_regression",
+    "tcp_queue_regression",
+    "memory_regression",
+    "ltp_reply_regression",
+    "bpnode_ingress_regression",
+    "video_sink_regression",
+    "custody_regression",
+    "custody_db_regression",
+    "custody_admission_regression",
+    "demo_delivery_regression",
+    "demo_scheduler_regression",
+    "cbor_bounds_regression",
+    "storage_init_regression",
+    "storage_commit_regression",
+    "storage_group_regression",
+    "sql_ownership_regression",
+    "custody_parallel_regression",
+    "storage_binding_regression",
+    "storage_parallel_regression",
+    "storage_error_active_release_regression",
+    "storage_error_discard_expired_regression",
+    "storage_error_discard_egressed_regression",
+    "storage_error_mark_egress_regression",
+    "storage_error_custody_update_regression",
+    "storage_error_load_regression",
+    "storage_error_custody_queue_regression",
+    "storage_error_lookup_regression",
+    "storage_error_ccs_ranges_regression",
+    "storage_error_ccs_groups_regression",
+    "storage_error_refusal_retry_regression",
+    "storage_error_retry_timer_regression",
+    "flow_policy",
+    "bsl_boundary",
+    "epp_custody_regression",
+    "endpoint_security_regression",
+    "storage_recovery_regression",
+    "storage_durability_regression",
+    "storage_constructed_regression",
+    "storage_ccs_parse_regression",
+    "storage_ccs_sender_regression",
+    "crc_regression"
+  ],
+  "host": [
+    "6.12.0-264.25.1.el10_3.x86_64 x86_64",
+    "Enforcing",
+    "OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)",
+    "1"
+  ],
+  "initial_missing": "client-test/test_security.py",
+  "mixed_direct_epp": [
+    "PASS: Rust endpoints with C peers, signed custody, exact delivery and zero outstanding custody (direct EPP)",
+    "PASS: Rust relay with C peers, signed custody, exact delivery and zero outstanding custody (direct EPP)",
+    "PASS: Rust source with C peers, signed custody, exact delivery and zero outstanding custody (direct EPP)",
+    "PASS: Rust sink with C peers, signed custody, exact delivery and zero outstanding custody (direct EPP)"
+  ],
+  "raw_log_sha256": {
+    "alt": "0c2046167f7b55e1eeb5f720349cf258d90a6ecb329b1b34a8499dcbaf13149c",
+    "nat-retest": "04340281babd5214da27ab9cb1699face07fed9b5812532e506df668c66c0854",
+    "nat-tests": "54834c05e8b22a482d03ecda33e4dcba82ddd37170861186ae012c6fc90f78f7",
+    "valgrind": "655cecd3d37c2d3f8729c34a52f866cc3f0e07bc00b2e92a3a4cd5ba6176f829"
+  }
+}
