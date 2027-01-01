@@ -1,0 +1,13 @@
+test_bad_shape (__main__.Controls.test_bad_shape)
+Reject contradictory counts, repeated operands and illegal indices. ... ok
+test_gcc_short_circuit (__main__.Controls.test_gcc_short_circuit)
+Require all three AND paths and reject each one-path deletion. ... ok
+test_outcome_index (__main__.Controls.test_outcome_index)
+Keep false and true independent even when both terms have one outcome. ... ok
+test_provenance (__main__.Controls.test_provenance)
+Never combine complementary single outcomes from different translation units. ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.045s
+
+OK

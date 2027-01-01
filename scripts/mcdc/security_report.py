@@ -14,12 +14,12 @@ from score import aggregate, encode, inventory
 from security_cases import GROUPS
 
 
-def controls(folder, data):
+def controls(folder, data, caller='security', groups=GROUPS):
     """Require the same inputs, executable and seven module hashes on both systems."""
-    sec = folder/'security'
+    sec = folder/caller
     check((sec/'alma.csv').read_bytes()==(sec/'wsl.csv').read_bytes(),'portable results')
     files = json.loads((sec/'hashes.json').read_bytes())
-    check(hashlib.sha256(json.dumps({g:['security',g] for g in GROUPS},sort_keys=True).encode()
+    check(hashlib.sha256(json.dumps({g:[caller,g] for g in groups},sort_keys=True).encode()
                          ).hexdigest()==files['jobs.json'],'group arguments')
     for image, details in data['images'].items():
         check(files[image+'.0']==details['sha256'],image)
@@ -28,21 +28,22 @@ def controls(folder, data):
     with (sec/'memory.csv').open() as f:
         logs = list(csv.DictReader(f))
     for rows in [tests,logs]:
-        check(Counter(r['case'] for r in rows)==Counter(GROUPS),'control inventory')
+        check(Counter(r['case'] for r in rows)==Counter(groups),'control inventory')
     for row in tests:
-        check(row['exit']=='0' and row['caller_sha256']==files['security']
+        check(row['exit']=='0' and row['caller_sha256']==files[caller]
               and row['inputs_sha256']==digest(sec/'hashes.json') and row['profile']=='bsl',row)
     for row in logs:
-        check(row['errors']=='0' and row['caller_sha256']==files['security']
+        check(row['errors']=='0' and row['caller_sha256']==files[caller]
               and len(bytes.fromhex(row['log_sha256']))==32,row)
-    for source in ['security_cases.c','security_cases.py']:
+    driver = 'security_cases' if caller=='security' else caller
+    for source in [driver+'.c',driver+'.py']:
         check(digest(SRC/'scripts/mcdc'/source)==(sec/(source+'.sha256')).read_text().strip(),source)
 
 
-def collect(data, baseline):
+def collect(data, baseline, groups=GROUPS):
     """Bind mask indices to the measured compiler inventory before computing any delta."""
     check(data['profile']=='bsl' and data['suite']=='security' and
-          set(data['tests'])==set(GROUPS),'incomplete security acquisition')
+          set(data['tests'])==set(groups),'incomplete security acquisition')
     sources = defaultdict(list)
     for name,row in sorted(data['tests'].items()):
         check(row['test']==name and row['profile']=='bsl' and row['suite']=='security' and
@@ -67,6 +68,11 @@ def tables(folder):
     sources = collect(current,base)
     prior = aggregate(base,base['tests'])
     deltas.merge(deltas.read(folder/'extra/bsl.json.gz'),prior,base)
+    return score_cases(folder,base,prior,sources,'security')
+
+
+def score_cases(folder,base,prior,sources,label):
+    """Apply one set of new outcomes to each matching build without pooling profiles."""
     table = [['configuration','scope','operands','before','after','gain','open','percent']]
     ledger = [['object','file','line','function','ordinal','operand','before','after','new_outcomes']]
     for profile in PROFILES:
@@ -98,7 +104,7 @@ def tables(folder):
             if scope=='all':
                 check(a<b<=n,profile)
             table.append([profile,scope,n,a,b,b-a,n-b,f'{100*b/n:.3f}'])
-    return {'security-gains.csv':encode(table),'security-effects.csv.gz':gzip.compress(encode(ledger),mtime=0)}
+    return {label+'-gains.csv':encode(table),label+'-effects.csv.gz':gzip.compress(encode(ledger),mtime=0)}
 
 
 def startup(folder):

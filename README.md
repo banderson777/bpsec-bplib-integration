@@ -23,6 +23,7 @@ See [source provenance and licenses](THIRD_PARTY.md) for details.
 | Choose an application, install prerequisites, build and run | [Node setup](docs/node-roles.md) |
 | Configure source, space relay, ground relay, cloud or destination | [Rust roles](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/node-roles.md) · [C roles](docs/node-roles.md) |
 | Check a protocol requirement or look up a test | [RFC and CCSDS matrix](docs/rvtm/matrix.md) · [Cases and results](docs/rvtm/README.md) |
+| Review flight path MC/DC and remaining work | [BSL results and reproduction](docs/assurance/flight-mcdc-97/README.md) · [Rust configuration and restart tests](https://github.com/banderson777/bpsec-bplib-rust/tree/main/docs/assurance/native-97) |
 | Check security policy and cryptographic processing | [BSL tests, coverage and timing](docs/assurance/flight-mcdc-96/README.md) · [Rust receive, custody and forwarding](https://github.com/banderson777/bpsec-bplib-rust/tree/main/docs/assurance/native-96) |
 | Compare BSL, storage and custody by configuration | [AlmaLinux results and WSL parity](docs/assurance/flight-mcdc-95/README.md) · [Rust flight interfaces](https://github.com/banderson777/bpsec-bplib-rust/tree/main/docs/assurance/native-95) |
 | Inspect condition coverage by native configuration | [C flight and five-node MC/DC](docs/assurance/flight-mcdc-c/README.md) · [Build and test driver](scripts/mcdc/campaign.sh) |
