@@ -1,0 +1,6 @@
+First packet startup console SHA-256 40ab65f8f98a453f55b89c7f885dccd77889899133670c6e9ad43b0673d2e9af
+1980-012-14:03:20.05274 CFE_ES_ParseFileEntry: Loading file: /cf/bpnode.so, APP: BPNODE
+1980-012-14:03:21.08605 CFE_ES_Main: Startup Sync failed - Applications may not have all initialized
+1980-012-14:03:21.55995 CFE_ES_Main: Startup Sync failed - Applications may not have all started
+1980-012-14:03:21.55997 CFE_ES_Main: CFE_ES_Main entering OPERATIONAL state
+EVS Port1 1980-012-14:03:26.21125 185/1/BPNODE 1: BPNode Initialized. Version 7.0.5.255
