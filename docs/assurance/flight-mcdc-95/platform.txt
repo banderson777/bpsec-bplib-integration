@@ -1,0 +1,15 @@
+AlmaLinux release 10.3 (Mauve Lion)
+Enforcing
+1
+gcc (GCC) 14.4.1 20260724 (Red Hat 14.4.1-5)
+gcov (GCC) 14.4.1 20260724 (Red Hat 14.4.1-5)
+cmake version 3.31.8
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+6.12.0-264.25.1.el10_3.x86_64 x86_64

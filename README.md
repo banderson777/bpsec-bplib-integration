@@ -23,6 +23,7 @@ See [source provenance and licenses](THIRD_PARTY.md) for details.
 | Choose an application, install prerequisites, build and run | [Node setup](docs/node-roles.md) |
 | Configure source, space relay, ground relay, cloud or destination | [Rust roles](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/node-roles.md) · [C roles](docs/node-roles.md) |
 | Check a protocol requirement or look up a test | [RFC and CCSDS matrix](docs/rvtm/matrix.md) · [Cases and results](docs/rvtm/README.md) |
+| Compare BSL, storage and custody by configuration | [AlmaLinux results and WSL parity](docs/assurance/flight-mcdc-95/README.md) · [Rust flight interfaces](https://github.com/banderson777/bpsec-bplib-rust/tree/main/docs/assurance/native-95) |
 | Inspect condition coverage by native configuration | [C flight and five-node MC/DC](docs/assurance/flight-mcdc-c/README.md) · [Build and test driver](scripts/mcdc/campaign.sh) |
 | Review qualification and remaining work | [Class A–D verification and validation](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/assurance/README.md) · [Rust MC/DC](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/npr7150/README.md) |
 | Review code and test documentation | [Comment audit](https://github.com/banderson777/bpsec-bplib-rust/blob/main/docs/assurance/comments.md) |
